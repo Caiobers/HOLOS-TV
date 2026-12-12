@@ -364,14 +364,141 @@ public final class Sync {
     /** Completa um filme com sinopse, gênero, ano, duração e arte larga (get_vod_info). */
     public static void vodInfo(Context c, Media m) throws IOException {
         if (m.sid == null || !Store.XTREAM.equals(Store.type(c))) return;
-        org.json.JSONObject info = json(c, api(c, "get_vod_info") + "&vod_id=" + Uri.encode(m.sid)).optJSONObject("info");
-        fillInfo(m, info);
+        org.json.JSONObject info = null;
+        try {
+            info = json(c, api(c, "get_vod_info") + "&vod_id=" + Uri.encode(m.sid)).optJSONObject("info");
+            fillInfo(m, info);
+        } finally {
+            logInfo("vod", m, info);
+            if (m.synopsis == null) m.synopsis = fallbackSynopsis(c, m, false, first(info, "tmdb_id"));
+        }
+    }
+
+    /** Diagnóstico sem dados da conta: que campos vieram e o tamanho da sinopse (logcat HolosInfo). */
+    private static void logInfo(String what, Media m, org.json.JSONObject info) {
+        StringBuilder k = new StringBuilder();
+        if (info != null) for (java.util.Iterator<String> it = info.keys(); it.hasNext(); ) k.append(it.next()).append(',');
+        android.util.Log.i("HolosInfo", what + " " + m.sid + " info=" + (info == null ? "null" : "{" + k + "}")
+                + " plot=" + rawLen(info, "plot") + " desc=" + rawLen(info, "description") + " syn=" + (m.synopsis == null ? 0 : m.synopsis.length()));
+    }
+
+    /** Tamanho cru do campo (-1 = ausente/null), para ver se vem vazio ou só com espaços. */
+    private static int rawLen(org.json.JSONObject o, String k) {
+        if (o == null || !o.has(k) || o.isNull(k)) return -1;
+        return String.valueOf(o.opt(k)).length();
+    }
+
+    /**
+     * Sinopse de reserva quando o servidor manda plot/description vazios: o resumo do artigo da
+     * Wikipédia em português. Filme com tmdb_id: acha o artigo pelo Wikidata (P4947 = id do TMDB);
+     * sem id, ou série, procura o título na Wikipédia. Só o id/título vai na consulta; o resultado
+     * fica guardado (e um "não achou" só é tentado de novo depois de 3 dias).
+     */
+    static String fallbackSynopsis(Context c, Media m, boolean series, String tmdbId) {
+        if (m.title == null || m.skey == null) return null;
+        android.content.SharedPreferences sp = c.getSharedPreferences("synopsis_wiki", Context.MODE_PRIVATE);
+        String cached = sp.getString(m.skey, null);
+        long now = System.currentTimeMillis();
+        if (cached != null) {
+            if (!cached.startsWith("~")) return cached;
+            long at = parseLong(cached.substring(1));
+            if (now - at < 3L * 24 * 3600 * 1000) return null;
+        }
+        String q = cleanTitle(m.title);
+        String found = null;
+        try {
+            String article = null;
+            if (tmdbId != null && tmdbId.matches("[0-9]+")) {
+                String sparql = "SELECT ?a WHERE { ?i wdt:" + (series ? "P4983" : "P4947") + " \"" + tmdbId + "\" . "
+                        + "?a schema:about ?i ; schema:isPartOf <https://pt.wikipedia.org/> . } LIMIT 1";
+                org.json.JSONObject r = wjson("https://query.wikidata.org/sparql?format=json&query=" + Uri.encode(sparql));
+                org.json.JSONArray rows = r.optJSONObject("results") == null ? null : r.optJSONObject("results").optJSONArray("bindings");
+                if (rows != null && rows.length() > 0) {
+                    String url = rows.getJSONObject(0).getJSONObject("a").optString("value", "");
+                    int k = url.indexOf("/wiki/");
+                    if (k >= 0) article = Uri.decode(url.substring(k + 6));
+                }
+            }
+            if (article == null && !q.isEmpty()) article = searchArticle(q, series);
+            if (article != null) {
+                org.json.JSONObject sum = wjson("https://pt.wikipedia.org/api/rest_v1/page/summary/" + Uri.encode(article.replace(' ', '_')));
+                if (!"disambiguation".equals(sum.optString("type"))) {
+                    String ex = sum.optString("extract", "").trim();
+                    if (ex.length() > 40) found = ex;
+                }
+            }
+        } catch (Exception e) {
+            android.util.Log.w("HolosInfo", "wiki " + e.getClass().getSimpleName());
+            return null; // sem rede: não marca como "não achou"
+        }
+        android.util.Log.i("HolosInfo", "wiki " + (series ? "series" : "vod") + " tmdb=" + (tmdbId != null) + " found=" + (found != null));
+        sp.edit().putString(m.skey, found != null ? found : "~" + now).apply();
+        return found;
+    }
+
+    private static String cleanTitle(String t) {
+        return t.replaceAll("\\[[^\\]]*\\]|\\([^)]*\\)", " ")
+                .replaceAll("(?i)\\b(dublado|legendado|dual|4k|fhd|hd|uhd|nacional|leg|dub)\\b", " ")
+                .replaceAll("^[A-Z]{2,3}\\s*[:|-]\\s*", "").replaceAll("[|:\\-]+\\s*$", "").replaceAll("\\s+", " ").trim();
+    }
+
+    /** Artigo da Wikipédia cujo título é o nome (ou "nome (filme)" / "nome (série de televisão)"). */
+    private static String searchArticle(String q, boolean series) throws IOException {
+        org.json.JSONObject r = wjson("https://pt.wikipedia.org/w/rest.php/v1/search/title?limit=10&q=" + Uri.encode(q));
+        org.json.JSONArray pages = r.optJSONArray("pages");
+        if (pages == null) return null;
+        String want = norm(q), exact = null, tagged = null;
+        for (int i = 0; i < pages.length(); i++) {
+            org.json.JSONObject p = pages.optJSONObject(i);
+            if (p == null) continue;
+            String title = p.optString("title", "");
+            String n = norm(title);
+            String tag = title.contains("(") ? norm(title.substring(title.indexOf('(') + 1)) : "";
+            String base = title.contains("(") ? norm(title.substring(0, title.indexOf('('))) : n;
+            if (!base.equals(want)) continue;
+            boolean right = series ? tag.contains("serie") || tag.contains("televis") || tag.contains("desenho") || tag.contains("anime")
+                    : tag.startsWith("filme");
+            if (right && tagged == null) tagged = title;
+            if (tag.isEmpty() && exact == null) exact = title;
+        }
+        return tagged != null ? tagged : exact; // sem rótulo: o resumo de desambiguação é descartado depois
+    }
+
+    private static org.json.JSONObject wjson(String url) throws IOException {
+        HttpURLConnection conn = (HttpURLConnection) new URL(url).openConnection();
+        conn.setConnectTimeout(10000);
+        conn.setReadTimeout(15000);
+        conn.setRequestProperty("User-Agent", "HolosTV/1.0 (Android TV player)");
+        conn.setRequestProperty("Accept", "application/json");
+        try {
+            int code = conn.getResponseCode();
+            if (code == 404) return new org.json.JSONObject();
+            if (code >= 400) throw new IOException("HTTP " + code);
+            try (InputStream in = conn.getInputStream()) {
+                java.io.ByteArrayOutputStream bo = new java.io.ByteArrayOutputStream();
+                byte[] buf = new byte[8192];
+                int k;
+                while ((k = in.read(buf)) > 0) bo.write(buf, 0, k);
+                String t = new String(bo.toByteArray(), StandardCharsets.UTF_8).trim();
+                return t.startsWith("{") ? new org.json.JSONObject(t) : new org.json.JSONObject();
+            }
+        } catch (org.json.JSONException e) {
+            throw new IOException("json");
+        } finally {
+            conn.disconnect();
+        }
+    }
+
+    private static String norm(String s) {
+        String n = java.text.Normalizer.normalize(s.toLowerCase(java.util.Locale.ROOT), java.text.Normalizer.Form.NFD);
+        return n.replaceAll("\\p{M}", "").replaceAll("[^a-z0-9]+", " ").trim();
     }
 
     private static void fillInfo(Media m, org.json.JSONObject info) {
         if (info == null) return;
         m.synopsis = first(info, "plot");
         if (m.synopsis == null) m.synopsis = first(info, "description");
+        if (m.synopsis == null) m.synopsis = first(info, "overview");
         m.genre = first(info, "genre");
         String date = first(info, "releasedate");
         if (date == null) date = first(info, "releaseDate");
@@ -394,8 +521,16 @@ public final class Sync {
     public static java.util.List<Media> seriesInfo(Context c, Media s) throws IOException {
         java.util.List<Media> out = new java.util.ArrayList<>();
         if (s.sid == null) return out;
-        org.json.JSONObject o = json(c, api(c, "get_series_info") + "&series_id=" + Uri.encode(s.sid));
+        org.json.JSONObject o;
+        try {
+            o = json(c, api(c, "get_series_info") + "&series_id=" + Uri.encode(s.sid));
+        } catch (IOException e) {
+            if (s.synopsis == null) s.synopsis = fallbackSynopsis(c, s, true, null);
+            throw e;
+        }
         fillInfo(s, o.optJSONObject("info"));
+        logInfo("series", s, o.optJSONObject("info"));
+        if (s.synopsis == null) s.synopsis = fallbackSynopsis(c, s, true, first(o.optJSONObject("info"), "tmdb_id"));
         org.json.JSONObject eps = o.optJSONObject("episodes");
         if (eps == null) return out;
         java.util.List<String> seasons = new java.util.ArrayList<>();

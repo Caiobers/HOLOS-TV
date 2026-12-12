@@ -150,10 +150,10 @@ final class Glyph extends Drawable {
                 break;
             case PAUSE:
                 fill();
-                r.set(6.5f, 5, 10.5f, 19);
-                c.drawRoundRect(r, 1.2f, 1.2f, p);
-                r.set(13.5f, 5, 17.5f, 19);
-                c.drawRoundRect(r, 1.2f, 1.2f, p);
+                r.set(6f, 5, 10.6f, 19);
+                c.drawRoundRect(r, 1.6f, 1.6f, p);
+                r.set(13.4f, 5, 18f, 19);
+                c.drawRoundRect(r, 1.6f, 1.6f, p);
                 break;
             case PREV:
             case NEXT: {
@@ -161,14 +161,19 @@ final class Glyph extends Drawable {
                 boolean next = type == NEXT;
                 c.save();
                 if (!next) c.scale(-1, 1, 12, 12);
+                // Triângulo grande de pontas arredondadas + barra grossa (estilo do player do Android).
                 path.reset();
-                path.moveTo(5, 6);
-                path.lineTo(14, 12);
-                path.lineTo(5, 18);
+                path.moveTo(4.5f, 5);
+                path.lineTo(15.5f, 12);
+                path.lineTo(4.5f, 19);
                 path.close();
+                p.setStyle(Paint.Style.FILL_AND_STROKE);
+                p.setStrokeWidth(1.6f);
+                p.setStrokeJoin(Paint.Join.ROUND);
                 c.drawPath(path, p);
-                r.set(15.5f, 6, 18.5f, 18);
-                c.drawRoundRect(r, 1f, 1f, p);
+                fill();
+                r.set(16.6f, 4.2f, 20f, 19.8f);
+                c.drawRoundRect(r, 1.3f, 1.3f, p);
                 c.restore();
                 break;
             }

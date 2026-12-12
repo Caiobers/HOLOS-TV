@@ -52,6 +52,8 @@ final class MediaHistory {
 
     /** Sessão tocando (ou pausada) na última leitura; null se nada ativo. */
     private static volatile Entry current;
+    /** Sessão do Spotify (tocando ou pausada) na última leitura; null se o Spotify não tem sessão. */
+    private static volatile Entry spotify;
 
     /** Chamado (na thread principal) quando chega uma capa/miniatura nova. */
     static volatile Runnable onArt;
@@ -61,10 +63,13 @@ final class MediaHistory {
     static synchronized void poll(Context c) {
         if (!allowed(c)) return;
         List<Entry> now = readSessions(c.getPackageName());
-        Entry cur = null;
-        for (Entry e : now) if (e.state == 3) { cur = e; break; }
-        if (cur == null) for (Entry e : now) if (e.state == 2) { cur = e; break; }
+        Entry cur = null, sp = null;
+        // O Spotify tem o widget fixo dele, ao lado do Dock; o "Tocando agora" de baixo fica para os outros apps.
+        for (Entry e : now) if (isSpotify(e.pkg) && (e.state == 3 || e.state == 2) && (sp == null || e.state == 3)) sp = e;
+        for (Entry e : now) if (e.state == 3 && !isSpotify(e.pkg)) { cur = e; break; }
+        if (cur == null) for (Entry e : now) if (e.state == 2 && !isSpotify(e.pkg)) { cur = e; break; }
         current = cur;
+        spotify = sp;
         if (now.isEmpty()) return;
         List<Entry> hist = read(c);
         for (Entry e : now) {
@@ -96,6 +101,10 @@ final class MediaHistory {
         return keep;
     }
 
+    static boolean isSpotify(String pkg) {
+        return pkg != null && pkg.contains("spotify");
+    }
+
     static boolean isMusic(String pkg) {
         return pkg.contains("spotify") || pkg.contains("music") || pkg.contains("deezer");
     }
@@ -103,6 +112,7 @@ final class MediaHistory {
     static synchronized List<ContinueRepo.Item> load(Context c) {
         List<ContinueRepo.Item> out = new ArrayList<>();
         for (Entry e : trim(read(c))) {
+            if (isSpotify(e.pkg)) continue; // o Spotify fica no widget Tocando agora
             AppRepo.App a = AppRepo.get(e.pkg);
             if (a == null) continue; // app desinstalado
             ContinueRepo.Item it = new ContinueRepo.Item();
@@ -118,19 +128,30 @@ final class MediaHistory {
         return out;
     }
 
-    /** "Tocando agora": a sessão atual, com a capa do histórico se já tiver sido baixada. */
-    static synchronized ContinueRepo.Item nowPlaying(Context c) {
-        Entry e = current;
-        if (e == null) return null;
-        AppRepo.App a = AppRepo.get(e.pkg);
-        if (a == null) return null;
+    /**
+     * Widget "Tocando agora": a sessão do Spotify; senão a de outro app tocando (YouTube...);
+     * senão a última faixa ouvida no Spotify (pausada).
+     * it.when = 0 marca "sem sessão" (o play então acorda o Spotify ou abre o app).
+     */
+    static synchronized ContinueRepo.Item widget(Context c, String spotifyPkg) {
+        Entry e = spotify, other = current;
+        boolean otherOk = other != null && AppRepo.get(other.pkg) != null;
+        // Spotify pausado com outro app tocando: mostra o que está tocando.
+        if (otherOk && (e == null || e.state != 3 && other.state == 3)) e = other;
+        boolean live = e != null;
+        if (!live) {
+            for (Entry h : read(c)) if (isSpotify(h.pkg)) { e = h; break; }
+        }
         ContinueRepo.Item it = new ContinueRepo.Item();
         it.kind = ContinueRepo.MEDIA;
-        it.pkg = e.pkg;
-        it.title = e.title;
-        it.subtitle = e.sub == null ? a.label : e.sub + " · " + a.label;
-        it.playing = e.state == 3;
-        for (Entry h : read(c)) if (h.pkg.equals(e.pkg) && h.title.equals(e.title)) it.image = h.art;
+        it.pkg = e != null && AppRepo.get(e.pkg) != null ? e.pkg : spotifyPkg;
+        if (e != null) {
+            it.title = e.title;
+            it.subtitle = e.sub;
+            it.playing = live && e.state == 3;
+            it.when = live ? 1 : 0;
+            for (Entry h : read(c)) if (h.pkg.equals(e.pkg) && h.title.equals(e.title)) it.image = h.art;
+        }
         return it;
     }
 

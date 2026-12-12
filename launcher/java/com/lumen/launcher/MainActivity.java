@@ -62,12 +62,16 @@ public class MainActivity extends Activity implements SharedPreferences.OnShared
     private TextView contTitle;
     private Rows.Rail contRail, dockRail;
     private Rows.FocusRow contRow, dockRow;
-    private LinearLayout heroText, contSection, nowSection;
-    private ImageView nowArt;
-    private TextView nowTitle, nowSub;
-    private Glyph nowPlayGlyph;
-    private FocusCard nowPlayBtn;
-    private ContinueRepo.Item nowItem;
+    private LinearLayout heroText, contSection;
+    /** Widget "Tocando agora" (Spotify), abaixo do Continue Assistindo, na largura do Dock. */
+    private LinearLayout spWidget;
+    private FocusCard spInfo, spPlay, spNext;
+    private ImageView spArt;
+    private TextView spTitle, spSub;
+    private Glyph spPlayGlyph;
+    private ContinueRepo.Item spItem;
+    private String spArtKey;
+    private static final String SPOTIFY_PKG = "com.spotify.tv.android";
     private TextView heroTitle;
     private List<ContinueRepo.Item> contItems = new ArrayList<>();
     private TopBar bar;
@@ -144,6 +148,8 @@ public class MainActivity extends Activity implements SharedPreferences.OnShared
         bar.start();
         if (!drawerOpen) aurora.start();
         loadContinue(false);
+        Bg.UI.removeCallbacks(spTick);
+        Bg.UI.postDelayed(spTick, 5000);
         armIdle(); // reinicia a contagem de 3 min
     }
 
@@ -154,6 +160,7 @@ public class MainActivity extends Activity implements SharedPreferences.OnShared
         Bg.UI.removeCallbacks(idle); // outro app ou tela desligando: nada de proteção em segundo plano
         if (saver != null) saver.close(false);
         bar.stop();
+        Bg.UI.removeCallbacks(spTick);
         aurora.stop(); // outro app em primeiro plano: a animação para (zero GPU)
     }
 
@@ -268,6 +275,10 @@ public class MainActivity extends Activity implements SharedPreferences.OnShared
             case Prefs.K_HIDDEN:
                 buildDock(null);
                 break;
+            case Prefs.K_SPOTIFY:
+                bindSpotify(spItem);
+                refreshMedia();
+                break;
             case Prefs.K_CONT:
             case Prefs.K_IPTV:
                 loadContinue(true);
@@ -325,7 +336,6 @@ public class MainActivity extends Activity implements SharedPreferences.OnShared
         contSection.setOrientation(LinearLayout.VERTICAL);
         contSection.setClipChildren(false);
         contSection.setClipToPadding(false);
-        buildNowPlaying();
         contTitle = Ui.text(this, "Continue Assistindo", 15, Ui.TEXT2, Ui.SEMI);
         LinearLayout.LayoutParams tp = new LinearLayout.LayoutParams(WRAP, WRAP);
         tp.setMarginStart(Ui.dp(MARGIN));
@@ -336,6 +346,13 @@ public class MainActivity extends Activity implements SharedPreferences.OnShared
         contRail = new Rows.Rail(this);
         contRail.addView(contRow);
         contSection.addView(contRail, new LinearLayout.LayoutParams(MATCH, WRAP));
+        // Tocando agora: depois do Continue Assistindo, com a mesma largura da prateleira.
+        buildSpotify();
+        // Mini pílula centralizada; respiro acima parecido com o da prateleira até o Continue Assistindo.
+        LinearLayout.LayoutParams wp = new LinearLayout.LayoutParams(Ui.dp(440), Ui.dp(68));
+        wp.gravity = Gravity.CENTER_HORIZONTAL;
+        wp.topMargin = Ui.dp(18);
+        contSection.addView(spWidget, wp);
         home.addView(contSection, new LinearLayout.LayoutParams(MATCH, WRAP));
         contSection.setAlpha(0f);
         contSection.setDescendantFocusability(ViewGroup.FOCUS_BLOCK_DESCENDANTS);
@@ -351,7 +368,22 @@ public class MainActivity extends Activity implements SharedPreferences.OnShared
     private boolean contShown;
 
     private boolean hasContinue() {
-        return nowItem != null || prefs.showContinue() && contRow.getChildCount() > 0;
+        return spWidget.getVisibility() == View.VISIBLE || contHasCards();
+    }
+
+    private boolean contHasCards() {
+        return prefs.showContinue() && contRail.getVisibility() == View.VISIBLE && contRow.getChildCount() > 0;
+    }
+
+    /** Foco no Continue Assistindo; sem cards, no play/pausa do Tocando agora. */
+    private boolean focusContinueRow() {
+        ArrayList<View> fs = new ArrayList<>();
+        if (contHasCards()) contRow.addFocusables(fs, View.FOCUS_DOWN);
+        if (!fs.isEmpty()) {
+            fs.get(0).requestFocus();
+            return true;
+        }
+        return false;
     }
 
     private void showContinue() {
@@ -364,12 +396,7 @@ public class MainActivity extends Activity implements SharedPreferences.OnShared
         home.animate().translationY(0f).setDuration(280).setInterpolator(Ui.OUT).start();
         contSection.animate().alpha(1f).setDuration(260).setInterpolator(Ui.OUT).start();
         setHero(null);
-        if (nowItem != null) {
-            nowPlayBtn.requestFocus();
-            return;
-        }
-        ArrayList<View> fs = contRow.getFocusables(View.FOCUS_DOWN);
-        if (!fs.isEmpty()) fs.get(0).requestFocus();
+        if (!focusContinueRow() && spWidget.getVisibility() == View.VISIBLE) spPlay.requestFocus();
     }
 
     private void hideContinue(boolean focusDock) {
@@ -449,6 +476,7 @@ public class MainActivity extends Activity implements SharedPreferences.OnShared
             contRail.setVisibility(View.GONE);
             contRow.removeAllViews();
             contSignature = "";
+            refreshMedia();
             return;
         }
         long now = SystemClock.elapsedRealtime();
@@ -458,7 +486,8 @@ public class MainActivity extends Activity implements SharedPreferences.OnShared
         String iptv = prefs.iptv();
         Bg.run(() -> {
             List<ContinueRepo.Item> items = ContinueRepo.load(app, iptv);
-            ContinueRepo.Item playing = MediaHistory.nowPlaying(app);
+            ContinueRepo.Item sp = MediaHistory.widget(app, SPOTIFY_PKG);
+            ContinueRepo.Item playing = sp.when != 0 ? sp : null;
             // O app que está em "Tocando agora" só vai para o Continue Assistindo quando a sessão dele terminar.
             if (playing != null) {
                 List<ContinueRepo.Item> rest = new ArrayList<>();
@@ -468,7 +497,7 @@ public class MainActivity extends Activity implements SharedPreferences.OnShared
             final List<ContinueRepo.Item> shown = items;
             Bg.ui(() -> {
                 if (isDestroyed()) return;
-                bindNowPlaying(playing);
+                bindSpotify(sp);
                 bindContinue(shown);
             });
         });
@@ -673,119 +702,17 @@ public class MainActivity extends Activity implements SharedPreferences.OnShared
     private final View.OnKeyListener contKeys = (v, code, e) -> {
         if (e.getAction() != KeyEvent.ACTION_DOWN) return false;
         if (code == KeyEvent.KEYCODE_DPAD_DOWN) {
-            openDrawer(); // 2ª descida: gaveta de apps
+            // 2ª descida: Tocando agora (se houver) e, de lá, a gaveta de apps.
+            if (spWidget.getVisibility() == View.VISIBLE) spPlay.requestFocus();
+            else openDrawer();
             return true;
         }
-        if (code == KeyEvent.KEYCODE_DPAD_UP) {
-            if (nowItem != null) nowPlayBtn.requestFocus();
-            else hideContinue(true);
-            return true;
-        }
-        return false;
-    };
-
-    private final View.OnKeyListener nowKeys = (v, code, e) -> {
-        if (e.getAction() != KeyEvent.ACTION_DOWN) return false;
         if (code == KeyEvent.KEYCODE_DPAD_UP) {
             hideContinue(true);
             return true;
         }
-        if (code == KeyEvent.KEYCODE_DPAD_DOWN) {
-            ArrayList<View> fs = new ArrayList<>();
-            if (contRail.getVisibility() == View.VISIBLE) contRow.addFocusables(fs, View.FOCUS_DOWN);
-            if (!fs.isEmpty()) fs.get(0).requestFocus();
-            else openDrawer();
-            return true;
-        }
         return false;
     };
-
-    // ------------------------------------------------------------------ Tocando agora
-
-    private void buildNowPlaying() {
-        nowSection = new LinearLayout(this);
-        nowSection.setOrientation(LinearLayout.VERTICAL);
-        nowSection.setClipChildren(false);
-        nowSection.setClipToPadding(false);
-        nowSection.setVisibility(View.GONE);
-        TextView label = Ui.text(this, "Tocando agora", 15, Ui.TEXT2, Ui.SEMI);
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(WRAP, WRAP);
-        lp.setMarginStart(Ui.dp(MARGIN));
-        lp.topMargin = Ui.dp(22);
-        nowSection.addView(label, lp);
-
-        LinearLayout row = new LinearLayout(this);
-        row.setOrientation(LinearLayout.HORIZONTAL);
-        row.setGravity(Gravity.CENTER_VERTICAL);
-        row.setClipChildren(false);
-        row.setClipToPadding(false);
-        row.setPadding(Ui.dp(MARGIN), Ui.dp(14), Ui.dp(MARGIN), 0);
-
-        // Capa + título: abre o app que está tocando.
-        FocusCard info = new FocusCard(this, 18);
-        info.focusScale = 1.04f;
-        LinearLayout inner = new LinearLayout(this);
-        inner.setOrientation(LinearLayout.HORIZONTAL);
-        inner.setGravity(Gravity.CENTER_VERTICAL);
-        inner.setPadding(Ui.dp(10), Ui.dp(10), Ui.dp(20), Ui.dp(10));
-        nowArt = new ImageView(this);
-        nowArt.setScaleType(ImageView.ScaleType.CENTER_CROP);
-        nowArt.setBackground(Ui.round(0x33FFFFFF, 12));
-        nowArt.setClipToOutline(true);
-        inner.addView(nowArt, new LinearLayout.LayoutParams(Ui.dp(60), Ui.dp(60)));
-        LinearLayout txt = new LinearLayout(this);
-        txt.setOrientation(LinearLayout.VERTICAL);
-        nowTitle = Ui.text(this, "", 17, Ui.WHITE, Ui.SEMI);
-        nowSub = Ui.text(this, "", 13, Ui.TEXT2, Ui.REG);
-        txt.addView(nowTitle);
-        LinearLayout.LayoutParams sp = new LinearLayout.LayoutParams(WRAP, WRAP);
-        sp.topMargin = Ui.dp(4);
-        txt.addView(nowSub, sp);
-        LinearLayout.LayoutParams tl = new LinearLayout.LayoutParams(Ui.dp(340), WRAP);
-        tl.setMarginStart(Ui.dp(14));
-        inner.addView(txt, tl);
-        info.addView(inner, new FrameLayout.LayoutParams(WRAP, WRAP));
-        info.setOnClickListener(v -> {
-            AppRepo.App a = nowItem == null ? null : AppRepo.get(nowItem.pkg);
-            if (a != null) launch(a, v);
-        });
-        info.setOnKeyListener(nowKeys);
-        row.addView(info, new LinearLayout.LayoutParams(WRAP, WRAP));
-
-        row.addView(mediaButton(Glyph.PREV, KeyEvent.KEYCODE_MEDIA_PREVIOUS), mediaLp(28));
-        nowPlayBtn = mediaButton(Glyph.PAUSE, KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE);
-        nowPlayGlyph = (Glyph) ((ImageView) nowPlayBtn.getChildAt(0)).getDrawable();
-        row.addView(nowPlayBtn, mediaLp(18));
-        row.addView(mediaButton(Glyph.NEXT, KeyEvent.KEYCODE_MEDIA_NEXT), mediaLp(18));
-        nowSection.addView(row);
-        contSection.addView(nowSection, new LinearLayout.LayoutParams(MATCH, WRAP));
-    }
-
-    private LinearLayout.LayoutParams mediaLp(int startDp) {
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(Ui.dp(56), Ui.dp(56));
-        lp.setMarginStart(Ui.dp(startDp));
-        return lp;
-    }
-
-    private FocusCard mediaButton(int glyph, int keyCode) {
-        FocusCard b = new FocusCard(this, 28);
-        b.focusScale = 1.12f;
-        ImageView iv = new ImageView(this);
-        iv.setImageDrawable(new Glyph(glyph, Ui.WHITE));
-        b.addView(iv, new FrameLayout.LayoutParams(Ui.dp(24), Ui.dp(24), Gravity.CENTER));
-        b.setOnClickListener(v -> {
-            sendMediaKey(keyCode);
-            if (keyCode == KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE && nowItem != null) {
-                nowItem.playing = !nowItem.playing; // resposta imediata; a leitura seguinte confirma
-                nowPlayGlyph.setType(nowItem.playing ? Glyph.PAUSE : Glyph.PLAY, 3);
-            }
-            Bg.UI.postDelayed(() -> {
-                if (!isDestroyed()) loadContinue(true);
-            }, 900);
-        });
-        b.setOnKeyListener(nowKeys);
-        return b;
-    }
 
     /** Envia a tecla de mídia para a sessão ativa (Spotify, YouTube...): API pública, sem permissão extra. */
     private void sendMediaKey(int code) {
@@ -796,31 +723,200 @@ public class MainActivity extends Activity implements SharedPreferences.OnShared
         am.dispatchMediaKeyEvent(new KeyEvent(t, t, KeyEvent.ACTION_UP, code, 0));
     }
 
-    private void bindNowPlaying(ContinueRepo.Item it) {
-        boolean had = nowSection.hasFocus();
-        nowItem = it;
-        if (it == null) {
-            nowSection.setVisibility(View.GONE);
-            if (had) {
-                ArrayList<View> fs = new ArrayList<>();
-                if (contRail.getVisibility() == View.VISIBLE) contRow.addFocusables(fs, View.FOCUS_DOWN);
-                if (!fs.isEmpty()) fs.get(0).requestFocus();
-                else hideContinue(true);
-            }
+    // ------------------------------------------------------------------ Widget do Spotify (acima do Dock)
+
+    private void buildSpotify() {
+        spWidget = new LinearLayout(this);
+        spWidget.setOrientation(LinearLayout.HORIZONTAL);
+        spWidget.setGravity(Gravity.CENTER_VERTICAL);
+        spWidget.setClipChildren(false);
+        spWidget.setClipToPadding(false);
+        // Preto translúcido, borda fina de 1px e cantos arredondados como os da prateleira.
+        spWidget.setBackground(Ui.glass(0xA60A0A0C, 0x1FFFFFFF, 34));
+        spWidget.setPadding(Ui.dp(6), 0, Ui.dp(12), 0);
+        spWidget.setVisibility(View.GONE);
+
+        // Capa + faixa + artista: abre o app (Spotify).
+        spInfo = new FocusCard(this, 30);
+        spInfo.focusScale = 1.02f;
+        spInfo.setFill(0x00FFFFFF, 0x1AFFFFFF);
+        LinearLayout inner = new LinearLayout(this);
+        inner.setOrientation(LinearLayout.HORIZONTAL);
+        inner.setGravity(Gravity.CENTER_VERTICAL);
+        inner.setPadding(Ui.dp(4), Ui.dp(4), Ui.dp(12), Ui.dp(4));
+        spArt = new ImageView(this);
+        spArt.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        spArt.setBackground(Ui.round(0x26FFFFFF, 24)); // capa redonda
+        spArt.setClipToOutline(true);
+        inner.addView(spArt, new LinearLayout.LayoutParams(Ui.dp(48), Ui.dp(48)));
+        LinearLayout txt = new LinearLayout(this);
+        txt.setOrientation(LinearLayout.VERTICAL);
+        spTitle = Ui.text(this, "", 17, Ui.WHITE, Ui.SEMI);
+        spSub = Ui.text(this, "", 14, 0xB3FFFFFF, Ui.MED);
+        txt.addView(spTitle);
+        LinearLayout.LayoutParams sp = new LinearLayout.LayoutParams(WRAP, WRAP);
+        sp.topMargin = Ui.dp(3);
+        txt.addView(spSub, sp);
+        LinearLayout.LayoutParams tl = new LinearLayout.LayoutParams(0, WRAP, 1f);
+        tl.setMarginStart(Ui.dp(14));
+        inner.addView(txt, tl);
+        spInfo.addView(inner, new FrameLayout.LayoutParams(MATCH, WRAP));
+        spInfo.setOnClickListener(this::openSpotify);
+        spWidget.addView(spInfo, new LinearLayout.LayoutParams(0, WRAP, 1f));
+
+        // Botões como na referência: anterior e próximo só com o símbolo (cinza-claro, grandes),
+        // play/pausa num círculo cinza-claro com o símbolo escuro.
+        FocusCard prev = spButton(Glyph.PREV, KeyEvent.KEYCODE_MEDIA_PREVIOUS, false);
+        spWidget.addView(prev, spLp(40, 8));
+        spPlay = spButton(Glyph.PAUSE, KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE, true);
+        spPlayGlyph = (Glyph) ((ImageView) spPlay.getChildAt(0)).getDrawable();
+        spWidget.addView(spPlay, spLp(44, 8));
+        spNext = spButton(Glyph.NEXT, KeyEvent.KEYCODE_MEDIA_NEXT, false);
+        spWidget.addView(spNext, spLp(40, 8));
+
+        for (View v : new View[]{spInfo, prev, spPlay, spNext}) {
+            v.setOnKeyListener(spKeys);
+            v.setOnFocusChangeListener((x, f) -> {
+                if (f) setHero(null);
+            });
+        }
+    }
+
+    private static final int MEDIA_GRAY = 0xFFE4E4E6;
+
+    private LinearLayout.LayoutParams spLp(int sizeDp, int startDp) {
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(Ui.dp(sizeDp), Ui.dp(sizeDp));
+        lp.setMarginStart(Ui.dp(startDp));
+        return lp;
+    }
+
+    private FocusCard spButton(int glyph, int keyCode, boolean solid) {
+        FocusCard b = new FocusCard(this, 22);
+        b.focusScale = 1.12f;
+        if (solid) b.setFill(MEDIA_GRAY, 0xFFFFFFFF);
+        else b.setFill(0x00FFFFFF, 0x26FFFFFF);
+        ImageView iv = new ImageView(this);
+        Glyph g = new Glyph(glyph, solid ? 0xFF6E6E74 : MEDIA_GRAY);
+        iv.setImageDrawable(g);
+        int sz = solid ? 20 : 26;
+        b.addView(iv, new FrameLayout.LayoutParams(Ui.dp(sz), Ui.dp(sz), Gravity.CENTER));
+        b.setOnClickListener(v -> spotifyKey(keyCode, v));
+        return b;
+    }
+
+    private void spotifyKey(int keyCode, View v) {
+        ContinueRepo.Item it = spItem;
+        boolean live = it != null && it.when != 0;
+        if (!live && keyCode == KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE) {
+            // Sem sessão: tenta acordar o Spotify com "play"; se ele não responder, abre o app.
+            sendMediaKey(KeyEvent.KEYCODE_MEDIA_PLAY);
+            Context app = getApplicationContext();
+            Bg.UI.postDelayed(() -> Bg.run(() -> {
+                MediaHistory.poll(app);
+                ContinueRepo.Item now = MediaHistory.widget(app, SPOTIFY_PKG);
+                Bg.ui(() -> {
+                    if (isDestroyed()) return;
+                    bindSpotify(now);
+                    if (now.when == 0 && resumed) openSpotify(v);
+                });
+            }), 1500);
             return;
         }
-        nowSection.setVisibility(View.VISIBLE);
-        nowTitle.setText(it.title);
-        nowSub.setText(it.subtitle);
-        nowPlayGlyph.setType(it.playing ? Glyph.PAUSE : Glyph.PLAY, 3);
-        AppRepo.App a = AppRepo.get(it.pkg);
-        if (it.image != null) {
-            Images.load(this, it.image, nowArt, Ui.dp(60), Ui.dp(60));
+        if (!live) {
+            openSpotify(v);
+            return;
+        }
+        sendMediaKey(keyCode);
+        if (keyCode == KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE) {
+            it.playing = !it.playing; // resposta imediata; a leitura seguinte confirma
+            spPlayGlyph.setType(it.playing ? Glyph.PAUSE : Glyph.PLAY, 3);
+        }
+        Bg.UI.postDelayed(() -> {
+            if (!isDestroyed()) refreshMedia();
+        }, 900);
+    }
+
+    private void openSpotify(View v) {
+        AppRepo.App a = AppRepo.get(spItem != null ? spItem.pkg : SPOTIFY_PKG);
+        if (a == null) a = spotifyApp();
+        if (a != null) launch(a, v);
+        else toast("Spotify não encontrado");
+    }
+
+    private static AppRepo.App spotifyApp() {
+        AppRepo.App a = AppRepo.get(SPOTIFY_PKG);
+        if (a != null) return a;
+        for (AppRepo.App x : AppRepo.all()) if (MediaHistory.isSpotify(x.pkg)) return x;
+        return null;
+    }
+
+    private final View.OnKeyListener spKeys = (v, code, e) -> {
+        if (e.getAction() != KeyEvent.ACTION_DOWN) return false;
+        if (code == KeyEvent.KEYCODE_DPAD_DOWN) {
+            openDrawer(); // 3ª descida: gaveta de apps
+            return true;
+        }
+        if (code == KeyEvent.KEYCODE_DPAD_UP) {
+            if (!focusContinueRow()) hideContinue(true);
+            return true;
+        }
+        // Nas pontas o foco não escapa.
+        if (code == KeyEvent.KEYCODE_DPAD_LEFT && v == spInfo) return true;
+        return code == KeyEvent.KEYCODE_DPAD_RIGHT && v == spNext;
+    };
+
+    /** Leitura leve só das sessões de mídia (sem o Watch Next): widget do Spotify e "Tocando agora". */
+    private void refreshMedia() {
+        Context app = getApplicationContext();
+        Bg.run(() -> {
+            MediaHistory.poll(app);
+            ContinueRepo.Item sp = MediaHistory.widget(app, SPOTIFY_PKG);
+            Bg.ui(() -> {
+                if (isDestroyed()) return;
+                bindSpotify(sp);
+            });
+        });
+    }
+
+    /** Com a tela inicial à vista, acompanha a faixa: a cada 5 s tocando, 20 s parado. */
+    private final Runnable spTick = new Runnable() {
+        @Override
+        public void run() {
+            if (!resumed) return;
+            boolean live = spItem != null && spItem.when != 0 && spItem.playing;
+            if (saver == null && spWidget.getVisibility() == View.VISIBLE) refreshMedia();
+            Bg.UI.postDelayed(this, live ? 5000 : 20000);
+        }
+    };
+
+    private void bindSpotify(ContinueRepo.Item it) {
+        spItem = it;
+        AppRepo.App a = it == null ? null : AppRepo.get(it.pkg);
+        if (a == null) a = spotifyApp();
+        boolean show = prefs.spotifyWidget() && a != null && MediaHistory.allowed(this);
+        if (!show) {
+            boolean had = spWidget.hasFocus();
+            spWidget.setVisibility(View.GONE);
+            if (had && !focusContinueRow()) hideContinue(true);
+            return;
+        }
+        spWidget.setVisibility(View.VISIBLE);
+        boolean has = it != null && it.title != null;
+        spTitle.setText(has ? it.title : "Spotify");
+        spSub.setText(has ? (it.subtitle == null ? a.label : it.subtitle) : "Nada tocando");
+        spPlayGlyph.setType(has && it.playing ? Glyph.PAUSE : Glyph.PLAY, 3);
+        String art = has ? it.image : null;
+        String key = art != null ? art : "app:" + a.pkg;
+        if (key.equals(spArtKey)) return;
+        spArtKey = key;
+        if (art != null) {
+            Images.load(this, art, spArt, Ui.dp(68), Ui.dp(68));
         } else {
-            nowArt.setTag(null);
-            Drawable own = a == null ? null : customLogo(a);
-            if (own != null) nowArt.setImageDrawable(own);
-            else if (a != null) AppRepo.visual(this, a, () -> nowArt.setImageDrawable(AppRepo.copy(a.icon)));
+            spArt.setTag(null);
+            Drawable own = customLogo(a);
+            AppRepo.App app = a;
+            if (own != null) spArt.setImageDrawable(own);
+            else AppRepo.visual(this, app, () -> spArt.setImageDrawable(AppRepo.copy(app.icon)));
         }
     }
 
