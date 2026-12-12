@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Art, Card, ChannelCard, EmptyCard, Icon, RoundButton, SeeAll, Shelf, dialog } from '../components/ui.jsx';
+import { Art, Card, ChannelCard, Collapsible, EmptyCard, Icon, RoundButton, SeeAll, Shelf, dialog } from '../components/ui.jsx';
 import { byRecent, historyLists, playLive, recentChannels, resume } from '../lib/actions.js';
 import { fmtLeft } from '../lib/store.js';
 import { isReleaseCat } from '../lib/xtream.js';
@@ -143,8 +143,9 @@ export default function Home({ ctx }) {
   if (cont.length)
     sections.cont = {
       title: 'Continuar Assistindo',
-      render: () => (
-        <Shelf title="Continuar Assistindo">
+      head: "Continuar Assistindo",
+      body: () => (
+        <>
           {cont.map((x) => (
             <Card
               key={x.key}
@@ -157,60 +158,65 @@ export default function Home({ ctx }) {
               onLongPress={() => contMenu(x)}
             />
           ))}
-        </Shelf>
+        </>
       ),
     };
   sections.mySeries = {
     title: 'Minhas Séries',
-    render: () => (
-      <Shelf title="Minhas Séries">
+    head: "Minhas Séries",
+    body: () => (
+      <>
         {mySeries.length ? (
           mySeries.map((s) => <Card key={s.id} item={s} onClick={ctx.open} onLongPress={removeList} />)
         ) : (
           <EmptyCard title="Adicionar séries" hint="Use + Minha Lista na página do título" onClick={() => ctx.setTab('Séries')} />
         )}
-      </Shelf>
+      </>
     ),
   };
   sections.myMovies = {
     title: 'Meus Filmes',
-    render: () => (
-      <Shelf title="Meus Filmes">
+    head: "Meus Filmes",
+    body: () => (
+      <>
         {myMovies.length ? (
           myMovies.map((m) => <Card key={m.id} item={m} onClick={ctx.open} onLongPress={removeList} />)
         ) : (
           <EmptyCard title="Adicionar filmes" hint="Use + Minha Lista na página do título" onClick={() => ctx.setTab('Filmes')} />
         )}
-      </Shelf>
+      </>
     ),
   };
   sections.recentMovies = {
     title: 'Filmes Adicionados Recentemente',
-    render: () => (
-      <Collapsible id="recentMovies" title="Filmes Adicionados Recentemente" off={collapsed.includes('recentMovies')} onToggle={toggleCollapse}>
+    head: "Filmes Adicionados Recentemente",
+    body: () => (
+      <>
         {recentMovies.map((m) => (
           <Card key={m.id} item={m} onClick={ctx.open} onLongPress={ctx.listMenu} />
         ))}
         <SeeAll title="Ver todos os filmes" onClick={() => ctx.openCatalog('movie', null)} />
-      </Collapsible>
+      </>
     ),
   };
   sections.recentSeries = {
     title: 'Séries Adicionadas Recentemente',
-    render: () => (
-      <Collapsible id="recentSeries" title="Séries Adicionadas Recentemente" off={collapsed.includes('recentSeries')} onToggle={toggleCollapse}>
+    head: "Séries Adicionadas Recentemente",
+    body: () => (
+      <>
         {recentSeries.map((s) => (
           <Card key={s.id} item={s} onClick={ctx.open} onLongPress={ctx.listMenu} />
         ))}
         <SeeAll title="Ver todas as séries" onClick={() => ctx.openCatalog('series', null)} />
-      </Collapsible>
+      </>
     ),
   };
   for (const p of pins) {
     sections[`pin:${p.kind}:${p.id}`] = {
       title: `★ ${p.name}`,
-      render: () => (
-        <Shelf title={<><Icon name="starFill" size={18} className="star-ico" /> {p.name}</>}>
+      head: <><Icon name="starFill" size={18} className="star-ico" /> {p.name}</>,
+      body: () => (
+        <>
           {p.items.map((it) =>
             p.kind === 'live' ? (
               <ChannelCard key={it.id} ch={it} onClick={(c) => playLive(ctx, c)} onLongPress={recentMenu} />
@@ -221,38 +227,41 @@ export default function Home({ ctx }) {
           {p.kind !== 'live' && (
             <SeeAll title={`${p.kind === 'series' ? 'Ver todas em' : 'Ver todos em'} ${p.name}`} onClick={() => ctx.openCatalog(p.kind, p.id)} />
           )}
-        </Shelf>
+        </>
       ),
     };
   }
   sections.addCat = {
     title: pins.length ? 'Mais categorias' : 'Suas categorias',
-    render: () => (
-      <Shelf title={pins.length ? 'Mais categorias' : 'Suas categorias'}>
+    head: pins.length ? 'Mais categorias' : 'Suas categorias',
+    body: () => (
+      <>
         <EmptyCard title="Adicionar categoria" hint="Fixe uma categoria no Início" onClick={() => setPicker(true)} />
-      </Shelf>
+      </>
     ),
   };
   if (favs.length)
     sections.favs = {
       title: 'Canais Favoritos',
-      render: () => (
-        <Shelf title="Canais Favoritos">
+      head: "Canais Favoritos",
+      body: () => (
+        <>
           {favs.map((c) => (
             <ChannelCard key={c.id} ch={c} onClick={(x) => playLive(ctx, x)} onLongPress={favMenu} />
           ))}
-        </Shelf>
+        </>
       ),
     };
   if (recents.length)
     sections.recents = {
       title: 'Canais Assistidos Recentemente',
-      render: () => (
-        <Shelf title="Canais Assistidos Recentemente">
+      head: "Canais Assistidos Recentemente",
+      body: () => (
+        <>
           {recents.map((c) => (
             <ChannelCard key={c.id} ch={c} onClick={(x) => playLive(ctx, x)} onLongPress={recentMenu} />
           ))}
-        </Shelf>
+        </>
       ),
     };
   // Ordem salva + fileiras novas no lugar padrão (as categorias fixadas entram antes de "Mais categorias").
@@ -292,7 +301,11 @@ export default function Home({ ctx }) {
 
       {order.map((id) => {
         const sec = sections[id];
-        return sec ? <React.Fragment key={id}>{sec.render()}</React.Fragment> : null;
+        return sec ? (
+          <Collapsible key={id} id={id} title={sec.head} off={collapsed.includes(id)} onToggle={toggleCollapse}>
+            {sec.body()}
+          </Collapsible>
+        ) : null;
       })}
 
       <div className="home-edit">
@@ -304,34 +317,12 @@ export default function Home({ ctx }) {
       {organize && (
         <Organize
           items={order.filter((id) => sections[id]).map((id) => ({ id, title: sections[id].title }))}
-          onSave={(ids) => ctx.update((d) => ((d.homeOrder = ids), d))}
+          hidden={collapsed}
+          onSave={(ids, off) => ctx.update((d) => ((d.homeOrder = ids), (d.homeCollapsed = off), d))}
           onClose={() => setOrganize(false)}
         />
       )}
       {picker && <CategoryPicker ctx={ctx} onClose={() => setPicker(false)} />}
     </div>
-  );
-}
-
-/** Fileira que pode ser minimizada pelo ícone de olho (fica só o título). */
-function Collapsible({ id, title, off, onToggle, children }) {
-  const eye = (
-    <button className="eye-btn" onClick={() => onToggle(id)} aria-label={off ? 'Mostrar fileira' : 'Ocultar fileira'}>
-      <Icon name={off ? 'eyeSlash' : 'eye'} size={20} />
-    </button>
-  );
-  if (off)
-    return (
-      <section className="shelf collapsed">
-        <div className="shelf-head">
-          <h2>{title}</h2>
-          {eye}
-        </div>
-      </section>
-    );
-  return (
-    <Shelf title={title} action={eye}>
-      {children}
-    </Shelf>
   );
 }

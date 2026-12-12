@@ -5,8 +5,17 @@ import { Icon, haptic } from '../components/ui.jsx';
  * "Organizar Início": lista das fileiras com alça para arrastar (toque e arraste pela alça).
  * items: [{id, title}]; onSave(ids) grava a nova ordem.
  */
-export default function Organize({ items, onSave, onClose }) {
+export default function Organize({ items, hidden = [], onSave, onClose }) {
   const [list, setList] = useState(items);
+  const [off, setOff] = useState(() => new Set(hidden));
+  const flip = (id) => {
+    haptic('light');
+    setOff((o) => {
+      const n = new Set(o);
+      n.has(id) ? n.delete(id) : n.add(id);
+      return n;
+    });
+  };
   const [drag, setDrag] = useState(null); // {id, dy}
   const box = useRef(null);
   const st = useRef(null);
@@ -45,7 +54,7 @@ export default function Organize({ items, onSave, onClose }) {
         <div className="grabber" />
         <div className="opt-head">
           <h2>Organizar Início</h2>
-          <p className="muted small opt-sub">Arraste pela alça para mudar a ordem das fileiras.</p>
+          <p className="muted small opt-sub">Arraste pela alça para mudar a ordem. Toque no olho para exibir ou ocultar a fileira.</p>
         </div>
         <div className="opt-group org-list" ref={box} onPointerMove={move} onPointerUp={up} onPointerCancel={up}>
           {list.map((it) => (
@@ -54,7 +63,10 @@ export default function Organize({ items, onSave, onClose }) {
               className={'org-row' + (drag && drag.id === it.id ? ' dragging' : '')}
               style={drag && drag.id === it.id ? { transform: `translateY(${drag.dy}px)` } : undefined}
             >
-              <span className="org-title">{it.title}</span>
+              <button className={'org-eye' + (off.has(it.id) ? ' off' : '')} onClick={() => flip(it.id)} aria-label={off.has(it.id) ? 'Exibir' : 'Ocultar'}>
+                <Icon name={off.has(it.id) ? 'eyeSlash' : 'eye'} size={20} />
+              </button>
+              <span className={'org-title' + (off.has(it.id) ? ' off' : '')}>{it.title}</span>
               <span className="org-grip" onPointerDown={(e) => down(e, it.id)} aria-label="Arrastar">
                 <Icon name="reorder" size={20} />
               </span>
@@ -62,13 +74,13 @@ export default function Organize({ items, onSave, onClose }) {
           ))}
         </div>
         <div className="row-gap org-btns">
-          <button className="opt cancel" onClick={() => (onSave([]), onClose())}>
+          <button className="opt cancel" onClick={() => (onSave([], []), onClose())}>
             Ordem padrão
           </button>
           <button
             className="opt cancel strong"
             onClick={() => {
-              onSave(list.map((x) => x.id));
+              onSave(list.map((x) => x.id), [...off].filter((id) => list.some((x) => x.id === id)));
               haptic('success');
               onClose();
             }}

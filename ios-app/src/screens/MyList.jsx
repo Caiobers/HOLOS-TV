@@ -1,5 +1,5 @@
 import React from 'react';
-import { Card, Shelf, dialog } from '../components/ui.jsx';
+import { Card, Collapsible, Icon, Shelf, dialog } from '../components/ui.jsx';
 import { historyLists, playEpisode, playMovie, resume } from '../lib/actions.js';
 import { fmtBytes, queueDownload, removeDownload, useDownloads } from '../lib/downloads.js';
 import { fmtLeft, isFinished } from '../lib/store.js';
@@ -21,7 +21,19 @@ export default function MyList({ ctx }) {
     const it = cat.byKey.get(k);
     if (it && !seen.has(k)) seen.add(k) && watched.push(it);
   }
-  const rateBadge = (it) => ({ 1: '👍', '-1': '👎' })[pdata.ratings[`${it.type}:${it.id}`]] || null;
+  const rateBadge = (it) => {
+    const r = pdata.ratings[`${it.type}:${it.id}`];
+    return r === 1 ? <Icon name="thumbUp" size={15} /> : r === -1 ? <Icon name="thumbDown" size={15} /> : null;
+  };
+  const watchedMovies = watched.filter((it) => it.type === 'movie');
+  const watchedSeries = watched.filter((it) => it.type === 'series');
+  const off = pdata.listCollapsed || [];
+  const toggle = (id) =>
+    ctx.update((d) => {
+      const c = d.listCollapsed || [];
+      d.listCollapsed = c.includes(id) ? c.filter((x) => x !== id) : [...c, id];
+      return d;
+    });
   const dls = Object.values(useDownloads()).sort((a, b) => (a.seriesName || a.name).localeCompare(b.seriesName || b.name) || (a.season || 0) - (b.season || 0) || (a.episode || 0) - (b.episode || 0));
   const dlSub = (d) => {
     const size = fmtBytes(d.bytes);
@@ -117,12 +129,19 @@ export default function MyList({ ctx }) {
           ))}
         </Shelf>
       )}
-      {watched.length > 0 && (
-        <Shelf title="Já assistidos">
-          {watched.map((it) => (
+      {watchedMovies.length > 0 && (
+        <Collapsible id="seenMovies" title="Filmes já assistidos" off={off.includes('seenMovies')} onToggle={toggle}>
+          {watchedMovies.map((it) => (
             <Card key={it.type + it.id} item={it} badge={rateBadge(it)} onClick={ctx.open} onLongPress={ctx.listMenu} />
           ))}
-        </Shelf>
+        </Collapsible>
+      )}
+      {watchedSeries.length > 0 && (
+        <Collapsible id="seenSeries" title="Séries já assistidas" off={off.includes('seenSeries')} onToggle={toggle}>
+          {watchedSeries.map((it) => (
+            <Card key={it.type + it.id} item={it} badge={rateBadge(it)} onClick={ctx.open} onLongPress={ctx.listMenu} />
+          ))}
+        </Collapsible>
       )}
       <p className="muted small">Segure um título para tirá-lo da lista. Downloads são apagados sozinhos depois de assistidos até o fim.</p>
     </div>

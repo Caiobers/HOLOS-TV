@@ -834,3 +834,14 @@ h2 { font-size: 22px; font-weight: 700; letter-spacing: -0.02em; }
   -webkit-backdrop-filter: blur(18px); backdrop-filter: blur(18px);
   -webkit-mask-image: linear-gradient(#000 calc(100% - 46px), transparent); mask-image: linear-gradient(#000 calc(100% - 46px), transparent);
 }
+
+/* Organizar Início: olho para exibir/ocultar cada fileira. */
+.org-row { padding-left: 6px; gap: 4px; }
+.org-title { flex: 1; min-width: 0; }
+.org-title.off { color: var(--text3); }
+.org-eye { width: 44px; height: 44px; display: grid; place-items: center; border-radius: 50%; color: var(--text); background: none; flex: none; }
+.org-eye.off { color: var(--text3); }
+/* Gostei / Não gostei no pôster: ícone em vidro, não emoji. */
+.badge.icon { display: grid; place-items: center; width: 28px; height: 28px; padding: 0; border-radius: 50%; color: #fff;
+  background: rgba(20, 20, 24, 0.5); -webkit-backdrop-filter: blur(14px) saturate(1.5); backdrop-filter: blur(14px) saturate(1.5);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.18); }

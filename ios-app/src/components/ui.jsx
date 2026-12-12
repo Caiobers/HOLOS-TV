@@ -173,7 +173,7 @@ export function Card({ item, shape = 'poster', onClick, progress, badge, sub, on
       }}
     >
       <Art src={item.img} name={item.name} className={shape === 'square' ? 'contain' : ''} showName={shape !== 'wide'} wide={shape === 'wide'} hq={!!item.hq} />
-      {badge && <span className={/^Restam/.test(badge) ? 'badge soft' : 'badge'}>{badge}</span>}
+      {badge && <span className={typeof badge !== 'string' ? 'badge icon' : /^Restam/.test(badge) ? 'badge soft' : 'badge'}>{badge}</span>}
       {shape === 'wide' && (
         <div className="wide-foot">
           <div className="wide-title">{item.name}</div>
@@ -498,6 +498,29 @@ export function Shelf({ title, children, action }) {
       </div>
       <div className="shelf-row">{children}</div>
     </section>
+  );
+}
+
+/** Fileira que pode ser ocultada pelo ícone de olho à direita do título (fica só o título, para exibir de novo). */
+export function Collapsible({ id, title, off, onToggle, children }) {
+  const eye = (
+    <button className="eye-btn" onClick={() => (haptic('light'), onToggle(id))} aria-label={off ? 'Exibir fileira' : 'Ocultar fileira'}>
+      <Icon name={off ? 'eyeSlash' : 'eye'} size={20} />
+    </button>
+  );
+  if (off)
+    return (
+      <section className="shelf collapsed">
+        <div className="shelf-head">
+          <h2>{title}</h2>
+          {eye}
+        </div>
+      </section>
+    );
+  return (
+    <Shelf title={title} action={eye}>
+      {children}
+    </Shelf>
   );
 }
 
