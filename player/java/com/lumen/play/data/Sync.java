@@ -403,7 +403,7 @@ public final class Sync {
 
     static String fallbackSynopsis(Context c, Media m, boolean series, String tmdbId, String origName) {
         if (m.title == null || m.skey == null) return null;
-        android.content.SharedPreferences sp = c.getSharedPreferences("synopsis_wiki2", Context.MODE_PRIVATE);
+        android.content.SharedPreferences sp = c.getSharedPreferences("synopsis_wiki3", Context.MODE_PRIVATE);
         String cached = sp.getString(m.skey, null);
         long now = System.currentTimeMillis();
         if (cached != null) {
@@ -436,7 +436,12 @@ public final class Sync {
                 if (origName != null) names.add(cleanTitle(origName));
                 for (String q : names) {
                     if (found != null || q.isEmpty()) continue;
-                    found = searchSynopsis(q, series);
+                    String yr = m.year;
+                    if (yr == null) {
+                        java.util.regex.Matcher ym = java.util.regex.Pattern.compile("\\b(19|20)[0-9]{2}\\b").matcher(m.title);
+                        if (ym.find()) yr = ym.group();
+                    }
+                    found = searchSynopsis(q, series, names, yr);
                     if (found != null) how = "search";
                 }
             } catch (Exception e) {
@@ -444,7 +449,8 @@ public final class Sync {
                 return null; // sem rede ou recusado: não marca como "não achou"
             }
         }
-        android.util.Log.i("HolosInfo", "wiki " + (series ? "series " : "vod ") + m.sid + " tmdb=" + tmdbId + " found=" + how);
+        android.util.Log.i("HolosInfo", "wiki " + (series ? "series " : "vod ") + m.sid + " tmdb=" + tmdbId + " found=" + how
+                + " title=\"" + m.title + "\"" + (origName != null ? " o_name=\"" + origName + "\"" : ""));
         sp.edit().putString(m.skey, found != null ? found : "~" + now).apply();
         return found;
     }
@@ -462,8 +468,9 @@ public final class Sync {
         if ("disambiguation".equals(sum.optString("type"))) return null;
         if (check) {
             String d = norm(sum.optString("description", ""));
-            boolean ok = series ? d.contains("serie") || d.contains("televis") || d.contains("anime") || d.contains("desenho") || d.contains("programa")
-                    : d.contains("filme") || d.contains("longa");
+            boolean ok = series ? d.contains("serie") || d.contains("televis") || d.contains("anime") || d.contains("desenho")
+                    || d.contains("programa") || d.contains("animacao") || d.contains("novela") || d.contains("reality")
+                    : d.contains("filme") || d.contains("longa") || d.contains("animacao");
             if (!ok) return null;
         }
         String ex = sum.optString("extract", "").trim();
@@ -471,7 +478,13 @@ public final class Sync {
     }
 
     /** Procura o nome na Wikipédia e testa os primeiros resultados parecidos (rótulo "(filme…)" primeiro). */
-    private static String searchSynopsis(String q, boolean series) throws IOException {
+    private static boolean kindOk(String d, boolean series) {
+        return series ? d.contains("serie") || d.contains("televis") || d.contains("anime") || d.contains("desenho")
+                || d.contains("programa") || d.contains("animacao") || d.contains("novela") || d.contains("reality")
+                : d.contains("filme") || d.contains("longa") || d.contains("animacao");
+    }
+
+    private static String searchSynopsis(String q, boolean series, java.util.Collection<String> names, String year) throws IOException {
         org.json.JSONObject r = wjson("https://pt.wikipedia.org/w/rest.php/v1/search/title?limit=10&q=" + Uri.encode(q));
         org.json.JSONArray pages = r.optJSONArray("pages");
         if (pages == null) return null;
@@ -493,12 +506,34 @@ public final class Sync {
         int tries = 0;
         for (String t : tagged) { if (tries++ >= 2) break; String ex = extract(t, series, false); if (ex != null) return ex; }
         tries = 0;
-        for (String t : plain) { if (tries++ >= 2) break; String ex = extract(t, series, true); if (ex != null) return ex; }
+        // Série com o nome exato: aceita (como antes); filme com o nome exato: só se a descrição disser filme.
+        for (String t : plain) { if (tries++ >= 2) break; String ex = extract(t, series, !series); if (ex != null) return ex; }
+        // Busca no texto ("nome filme"/"nome série"): acha o artigo mesmo quando o título em português
+        // é outro (ex.: artigo com o nome original). Confere que o nome aparece no começo do resumo.
+        org.json.JSONObject f = wjson("https://pt.wikipedia.org/w/api.php?action=query&list=search&format=json&srlimit=4&srprop=&srsearch="
+                + Uri.encode(q + (series ? " série" : " filme")));
+        org.json.JSONArray hits = f.optJSONObject("query") == null ? null : f.optJSONObject("query").optJSONArray("search");
+        for (int i = 0; hits != null && i < Math.min(3, hits.length()); i++) {
+            String title = hits.optJSONObject(i) == null ? null : hits.optJSONObject(i).optString("title", null);
+            if (title == null) continue;
+            org.json.JSONObject sum = wjson("https://pt.wikipedia.org/api/rest_v1/page/summary/" + Uri.encode(title.replace(' ', '_')));
+            if ("disambiguation".equals(sum.optString("type"))) continue;
+            String d = norm(sum.optString("description", ""));
+            if (!kindOk(d, series)) continue;
+            String ex = sum.optString("extract", "").trim();
+            if (ex.length() <= 40) continue;
+            String head = norm(ex.length() > 300 ? ex.substring(0, 300) : ex);
+            boolean named = false;
+            for (String n : names) { String w = norm(n); if (!w.isEmpty() && (head.contains(w) || norm(title).contains(w))) named = true; }
+            // Artigo com o nome original (ex.: "Avengers: Infinity War"): aceita o 1º resultado se o ano bater.
+            boolean byYear = i == 0 && year != null && year.length() == 4 && (d.contains(year) || head.contains(year));
+            if (named || byYear) return ex;
+        }
         return null;
     }
 
     private static org.json.JSONObject wjson(String url) throws IOException {
-        long wait = wikiLast + 400 - System.currentTimeMillis();
+        long wait = wikiLast + 1000 - System.currentTimeMillis();
         if (wait > 0) try { Thread.sleep(wait); } catch (InterruptedException ignored) { }
         wikiLast = System.currentTimeMillis();
         HttpURLConnection conn = (HttpURLConnection) new URL(url).openConnection();
@@ -509,6 +544,11 @@ public final class Sync {
         try {
             int code = conn.getResponseCode();
             if (code == 404) return new org.json.JSONObject();
+            if (code == 429) {
+                // Recusou por excesso: espera o que o servidor pedir (até 30 s) antes do próximo pedido.
+                long ra = Math.min(30, Math.max(5, parseLong(conn.getHeaderField("Retry-After"))));
+                wikiLast = System.currentTimeMillis() + ra * 1000;
+            }
             if (code >= 400) throw new IOException("HTTP " + code);
             try (InputStream in = conn.getInputStream()) {
                 java.io.ByteArrayOutputStream bo = new java.io.ByteArrayOutputStream();
