@@ -7,6 +7,7 @@ import { NativePlayer, VlcPlayer, isNativeIOS, unsupportedOnIOS } from './lib/pl
 import * as S from './lib/store.js';
 import { isAdultCat, makeApi } from './lib/xtream.js';
 import { findArt } from './lib/art.js';
+import { downloadKey, getDownload, initDownloads, localUrl, removeDownload } from './lib/downloads.js';
 import Catalog from './screens/Catalog.jsx';
 import Home from './screens/Home.jsx';
 import Live from './screens/Live.jsx';
@@ -25,6 +26,10 @@ const clock = (sec) => {
   const ss = String(t % 60).padStart(2, '0');
   return h ? `${h}:${m}:${ss}` : `${m}:${ss}`;
 };
+
+/** Chave do download de um título que está tocando (filme ou episódio). */
+const dlKeyOf = (meta) =>
+  !meta ? null : meta.type === 'movie' ? downloadKey('movie', meta.id) : meta.type === 'series' && meta.epId ? downloadKey('ep', meta.epId) : null;
 
 export default function App() {
   const [account, setAccountState] = useState(S.getAccount);
@@ -51,6 +56,10 @@ export default function App() {
   const [options, setOptions] = useState(null);
   const [switcher, setSwitcher] = useState(false);
   const [catTarget, setCatTarget] = useState({ movie: null, series: null }); // "Ver todos" do Início
+
+  useEffect(() => {
+    if (api) initDownloads(api);
+  }, [api]);
 
   const say = useCallback((msg) => {
     setToast(msg);
@@ -252,6 +261,16 @@ export default function App() {
   const prefsRef = useRef(prefs);
   prefsRef.current = prefs;
   const afterPlay = useCallback(async (meta, r) => {
+    // Download já assistido até o fim: apaga o arquivo para liberar espaço.
+    const dk = dlKeyOf(meta);
+    if (dk && r && getDownload(dk) && getDownload(dk).status === 'done') {
+      const pos = r.position || 0;
+      const dur = r.duration || 0;
+      if (r.ended || S.isFinished({ pos, dur })) {
+        removeDownload(dk);
+        say('Download apagado: já foi assistido');
+      }
+    }
     if (!meta || meta.type !== 'series' || !r || !r.ended || !prefsRef.current.autoNext) return;
     const c = ctxRef.current;
     try {
@@ -362,6 +381,14 @@ export default function App() {
         }
       };
       let vlcError = null;
+      // Baixado neste iPad: toca o arquivo local (sem internet), sempre no VLC.
+      const dk = !live && dlKeyOf(meta);
+      const local = dk ? await localUrl(dk) : null;
+      if (local) {
+        const r = await vlc(local, false);
+        if (r.ok) return;
+        say('O arquivo baixado não abriu, tentando pela internet…');
+      }
       if (prefs.engine === 'native' && isNativeIOS()) {
         let vodUrls = null;
         if (!live) {

@@ -97,6 +97,45 @@ export function DetailHero({ src, name, onClose }) {
   );
 }
 
+/**
+ * Baixar para ver offline: seta (baixar), anel de progresso (baixando; toque cancela) ou seta cheia
+ * (baixado; toque apaga). d = entrada de lib/downloads.js ou null.
+ */
+export function DownloadButton({ d, onStart, onRemove, small = false, label = 'Baixar' }) {
+  const st = d ? d.status : 'none';
+  const pct = d && d.progress ? Math.max(0.03, d.progress) : 0.03;
+  const busy = st === 'downloading' || st === 'queued';
+  const R = 15;
+  const C = 2 * Math.PI * R;
+  const click = async (e) => {
+    e.stopPropagation();
+    haptic();
+    if (st === 'done') {
+      if (await dialog.confirm('Apagar o download?', { sub: 'O título continua no catálogo; só o arquivo some do iPad.', ok: 'Apagar', danger: true })) onRemove();
+    } else if (busy) {
+      if (await dialog.confirm('Cancelar o download?', { ok: 'Cancelar download', danger: true })) onRemove();
+    } else onStart();
+  };
+  const title = st === 'done' ? 'Baixado' : st === 'queued' ? 'Na fila' : st === 'downloading' ? `Baixando ${Math.round((d.progress || 0) * 100)}%` : st === 'paused' ? 'Pausado: toque para continuar' : st === 'error' ? 'Falhou: toque para tentar de novo' : label;
+  return (
+    <button className={'round-glass dl-btn' + (small ? ' small' : ' action') + (st === 'done' ? ' on' : '') + (st === 'error' ? ' err' : '')} onClick={click} aria-label={title} title={title}>
+      {busy ? (
+        <svg viewBox="0 0 36 36" width={small ? 26 : 30} height={small ? 26 : 30} aria-hidden="true">
+          <circle cx="18" cy="18" r={R} fill="none" stroke="rgba(255,255,255,0.22)" strokeWidth="3" />
+          <circle
+            cx="18" cy="18" r={R} fill="none" stroke="#fff" strokeWidth="3" strokeLinecap="round"
+            strokeDasharray={st === 'queued' ? '3 5' : `${C * pct} ${C}`} transform="rotate(-90 18 18)"
+            style={{ transition: 'stroke-dasharray 400ms ease' }}
+          />
+          <rect x="14" y="14" width="8" height="8" rx="1.5" fill="#fff" />
+        </svg>
+      ) : (
+        <Icon name={st === 'done' ? 'downloaded' : 'download'} size={small ? 18 : 22} />
+      )}
+    </button>
+  );
+}
+
 /** Botão redondo de vidro com ícone (Minha Lista, joinhas). */
 export function RoundButton({ icon, on, label, onClick }) {
   return (
@@ -276,6 +315,8 @@ const ICONS = {
   play: <path d="M8 5.5v13a1 1 0 0 0 1.5.86l10.4-6.5a1 1 0 0 0 0-1.72L9.5 4.64A1 1 0 0 0 8 5.5z" fill="currentColor" />,
   plus: <path d="M12 5v14M5 12h14" />,
   check: <path d="M5 12.5l4.5 4.5L19 7.5" />,
+  download: <path d="M12 4v11M7 10.5l5 5 5-5M5 19.5h14" />,
+  downloaded: <path d="M12 4v11M7 10.5l5 5 5-5M5 19.5h14" strokeWidth="2.4" />,
   chevronLeft: <path d="M15 5l-7 7 7 7" />,
   chevronRight: <path d="M9 5l7 7-7 7" />,
   xmark: <path d="M6 6l12 12M18 6L6 18" />,

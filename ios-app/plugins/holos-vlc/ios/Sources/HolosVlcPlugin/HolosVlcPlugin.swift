@@ -15,13 +15,68 @@ public class HolosVlcPlugin: CAPPlugin, CAPBridgedPlugin {
         CAPPluginMethod(name: "play", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "stop", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "available", returnType: CAPPluginReturnPromise),
-        CAPPluginMethod(name: "proxy", returnType: CAPPluginReturnPromise)
+        CAPPluginMethod(name: "proxy", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "download", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "cancelDownload", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "removeDownload", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "listDownloads", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "fileUrl", returnType: CAPPluginReturnPromise)
     ]
 
     private weak var screen: VlcPlayerViewController?
 
     @objc func available(_ call: CAPPluginCall) {
         call.resolve(["ok": true])
+    }
+
+    // MARK: Downloads (ver offline)
+
+    private func wireDownloads() {
+        if HolosDownloads.shared.onEvent != nil { return }
+        HolosDownloads.shared.onEvent = { [weak self] ev in
+            self?.notifyListeners("download", data: ev)
+        }
+    }
+
+    /// Começa a baixar. { key, file, url, userAgent }; o progresso chega no evento "download".
+    @objc func download(_ call: CAPPluginCall) {
+        guard let key = call.getString("key"), let file = call.getString("file"),
+              let raw = call.getString("url"), let url = URL(string: raw) else {
+            call.reject("Parâmetros inválidos")
+            return
+        }
+        DispatchQueue.main.async {
+            self.wireDownloads()
+            HolosDownloads.shared.start(key: key, file: file, url: url, userAgent: call.getString("userAgent") ?? "VLC/3.0.20 LibVLC/3.0.20")
+            call.resolve()
+        }
+    }
+
+    @objc func cancelDownload(_ call: CAPPluginCall) {
+        let key = call.getString("key") ?? ""
+        DispatchQueue.main.async {
+            HolosDownloads.shared.cancel(key: key)
+            call.resolve()
+        }
+    }
+
+    @objc func removeDownload(_ call: CAPPluginCall) {
+        HolosDownloads.shared.remove(file: call.getString("file") ?? "")
+        call.resolve()
+    }
+
+    /// Arquivos que existem de verdade no iPad e os downloads em andamento.
+    @objc func listDownloads(_ call: CAPPluginCall) {
+        DispatchQueue.main.async {
+            self.wireDownloads()
+            call.resolve(["files": HolosDownloads.shared.list(), "active": HolosDownloads.shared.active()])
+        }
+    }
+
+    /// Endereço file:// atual de um arquivo baixado (muda a cada atualização do app).
+    @objc func fileUrl(_ call: CAPPluginCall) {
+        let u = HolosDownloads.url(for: call.getString("file") ?? "")
+        call.resolve(["url": u.absoluteString, "exists": FileManager.default.fileExists(atPath: u.path)])
     }
 
     /// Endereço local (127.0.0.1) que busca o vídeo pela conexão do app. Resolve { url }.

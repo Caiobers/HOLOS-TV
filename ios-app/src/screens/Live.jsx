@@ -47,14 +47,28 @@ function ChannelRow({ ctx, ch, fav, selected, onSelect, onMenu }) {
     io.observe(ref.current);
     return () => io.disconnect();
   }, []);
-  const cur = nowOf(useEpg(ctx.api, ch.id, vis));
+  const epg = useEpg(ctx.api, ch.id, vis, 3);
+  const cur = nowOf(epg);
+  const t = Date.now() / 1000;
+  const nxt = epg && epg.find((p) => p.start >= (cur ? cur.end - 1 : t));
+  const pct = cur ? Math.min(100, Math.max(0, ((t - cur.start) / (cur.end - cur.start)) * 100)) : 0;
   return (
     <Hold ref={ref} className={'chrow' + (selected ? ' on' : '')} onClick={() => onSelect(ch)} onLong={() => onMenu(ch)}>
       <span className="num">{ch.num > 0 ? ch.num : ''}</span>
       <ChannelLogo ch={ch} />
       <span className="chrow-text">
         <span className="chrow-name">{ch.name}</span>
-        <span className="chrow-now">{cur ? cur.title : ' '}</span>
+        <span className="chrow-now">{cur ? cur.title : epg && epg.length === 0 ? '' : ' '}</span>
+        {cur && (
+          <span className="chrow-track" aria-hidden="true">
+            <span style={{ width: pct + '%' }} />
+          </span>
+        )}
+        {nxt && (
+          <span className="chrow-next">
+            {hm(nxt.start)} · {nxt.title}
+          </span>
+        )}
       </span>
       {fav && <Icon name="starFill" size={15} className="fav-star" />}
     </Hold>
@@ -177,6 +191,12 @@ export default function Live({ ctx }) {
   const [chosen, setChosen] = useState(null);
   const [off, setOff] = useState(false); // prévia desligada enquanto o player em tela cheia está aberto
   const favSet = useMemo(() => new Set(pdata.favs), [pdata.favs]);
+  // Atualiza as barras de progresso da programação a cada minuto.
+  const [, tick] = useState(0);
+  useEffect(() => {
+    const t = setInterval(() => tick((n) => n + 1), 60000);
+    return () => clearInterval(t);
+  }, []);
   const counts = useMemo(() => {
     const m = new Map();
     for (const it of cat.live) m.set(it.cat, (m.get(it.cat) || 0) + 1);

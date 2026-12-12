@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Art, DetailHero, Icon, Pill, RoundButton, useLongPress } from '../components/ui.jsx';
+import { Art, DetailHero, DownloadButton, Icon, Pill, RoundButton, useLongPress } from '../components/ui.jsx';
+import { downloadKey, queueDownload, removeDownload, useDownloads } from '../lib/downloads.js';
 import { nextEpisodeOf, playEpisode, seasonsOf } from '../lib/actions.js';
 import { isFinished } from '../lib/store.js';
 import { NativePlayer, isNativeIOS } from '../lib/player.js';
@@ -86,6 +87,12 @@ export default function SeriesDetail({ ctx, item, onClose }) {
   const r = ctx.pdata.ratings['series:' + item.id] || 0;
 
   const sItem = { ...item, wide: back || '' };
+  const dls = useDownloads();
+  const queueEp = (e) =>
+    queueDownload(ctx.api, {
+      kind: 'ep', id: e.id, ext: e.ext, name: `${item.name} · T${e.season}E${e.episode}`, img: e.img || back || item.img,
+      seriesId: item.id, seriesName: item.name, seriesImg: item.img, season: e.season, episode: e.episode, epTitle: e.title || '',
+    });
   const lastEp = h && seasons.flatMap((s) => s.eps).find((e) => e.id === h.epId);
   // Episódio já assistido: o botão passa para o seguinte.
   const nextEp = lastEp && isFinished(h) ? nextEpisodeOf(seasons, h.epId) : null;
@@ -128,10 +135,34 @@ export default function SeriesDetail({ ctx, item, onClose }) {
             ))}
           </div>
         )}
+        {isNativeIOS() && cur && cur.eps.length > 0 && (
+          <div className="season-bar">
+            {(() => {
+              const keys = cur.eps.map((e) => downloadKey('ep', e.id));
+              const done = keys.filter((k) => dls[k] && dls[k].status === 'done').length;
+              const busy = keys.filter((k) => dls[k] && (dls[k].status === 'downloading' || dls[k].status === 'queued')).length;
+              return (
+                <>
+                  <button className="pill" onClick={() => cur.eps.forEach((e) => queueEp(e))} disabled={done === keys.length}>
+                    <Icon name="download" size={17} /> {done === keys.length ? `Temporada ${cur.n} baixada` : `Baixar temporada ${cur.n}`}
+                  </button>
+                  <span className="muted small">
+                    {[done ? `${done} de ${keys.length} baixados` : '', busy ? `${busy} na fila` : ''].filter(Boolean).join(' · ')}
+                  </span>
+                </>
+              );
+            })()}
+          </div>
+        )}
         <div className="eps">
           {cur &&
             cur.eps.map((e) => (
-               <EpRow key={e.id} ctx={ctx} item={item} e={e} durSec={toSec(e.dur) || durs[e.id] || 0} onPlay={(eh) => playEpisode(ctx, sItem, e, eh && !isFinished(eh) ? eh.pos : 0)} />
+               <EpRow
+                 key={e.id} ctx={ctx} item={item} e={e} durSec={toSec(e.dur) || durs[e.id] || 0}
+                 onPlay={(eh) => playEpisode(ctx, sItem, e, eh && !isFinished(eh) ? eh.pos : 0)}
+                 dl={isNativeIOS() ? dls[downloadKey('ep', e.id)] || null : undefined}
+                 onDownload={() => queueEp(e)}
+               />
             ))}
         </div>
       </div>
@@ -140,7 +171,7 @@ export default function SeriesDetail({ ctx, item, onClose }) {
 }
 
 /** Episódio: toque toca; segurar marca ou desmarca como assistido (igual ao Android). */
-function EpRow({ ctx, item, e, onPlay, durSec }) {
+function EpRow({ ctx, item, e, onPlay, durSec, dl, onDownload }) {
   const eh = ctx.pdata.history['ep:' + e.id];
   const seen = isFinished(eh);
   const p = eh && eh.dur && !seen ? eh.pos / eh.dur : 0;
@@ -165,6 +196,11 @@ function EpRow({ ctx, item, e, onPlay, durSec }) {
         </div>
         {e.plot && <div className="ep-plot muted small">{e.plot}</div>}
       </div>
+      {dl !== undefined && (
+        <span className="ep-dl" onClick={(ev) => ev.stopPropagation()} onTouchStart={(ev) => ev.stopPropagation()}>
+          <DownloadButton small d={dl} label="Baixar episódio" onStart={onDownload} onRemove={() => removeDownload(downloadKey('ep', e.id))} />
+        </span>
+      )}
     </button>
   );
 }

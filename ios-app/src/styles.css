@@ -804,3 +804,20 @@ h2 { font-size: 22px; font-weight: 700; letter-spacing: -0.02em; }
 .switcher-row:active, .switcher-row.on { background: rgba(255, 255, 255, 0.1); }
 .avatar.sw { width: 40px; font-size: 17px; box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.25); display: grid; place-items: center; }
 .switcher-name { flex: 1; font-size: 17px; font-weight: 600; }
+
+/* ---------- Guia de programação nas linhas de canal ---------- */
+.chrow-track { display: block; height: 3px; border-radius: 3px; background: rgba(255, 255, 255, 0.16); overflow: hidden; margin: 3px 0 1px; max-width: 220px; }
+.chrow-track > span { display: block; height: 100%; border-radius: inherit; background: rgba(255, 255, 255, 0.85); }
+.chrow.on .chrow-track > span { background: #fff; }
+.chrow-next { font-size: 11.5px; color: var(--text3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+/* ---------- Downloads ---------- */
+.dl-btn.small { width: 40px; height: 40px; flex: none; }
+.dl-btn.on { background: rgba(255, 255, 255, 0.9); color: #0a0a0c; }
+.dl-btn.err { color: #ff6961; }
+.ep { position: relative; }
+.ep-dl { flex: none; align-self: center; margin-left: 8px; }
+.season-bar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.dl-badge { position: absolute; left: 8px; bottom: 8px; padding: 3px 8px; border-radius: 999px; font-size: 11px; font-weight: 600; background: rgba(10, 10, 12, 0.55); -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px); }
+.dl-card { position: relative; }
+.dl-card .track { position: absolute; left: 10px; right: 10px; bottom: 10px; }

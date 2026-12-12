@@ -1,7 +1,8 @@
 import React from 'react';
 import { Card, Shelf, dialog } from '../components/ui.jsx';
-import { historyLists, resume } from '../lib/actions.js';
-import { fmtLeft } from '../lib/store.js';
+import { historyLists, playEpisode, playMovie, resume } from '../lib/actions.js';
+import { fmtBytes, queueDownload, removeDownload, useDownloads } from '../lib/downloads.js';
+import { fmtLeft, isFinished } from '../lib/store.js';
 
 /** Minha Lista do Android: Continuar Assistindo, Séries, Filmes e Já assistidos (vistos até o fim ou avaliados). */
 export default function MyList({ ctx }) {
@@ -21,9 +22,41 @@ export default function MyList({ ctx }) {
     if (it && !seen.has(k)) seen.add(k) && watched.push(it);
   }
   const rateBadge = (it) => ({ 1: '👍', '-1': '👎' })[pdata.ratings[`${it.type}:${it.id}`]] || null;
+  const dls = Object.values(useDownloads()).sort((a, b) => (a.seriesName || a.name).localeCompare(b.seriesName || b.name) || (a.season || 0) - (b.season || 0) || (a.episode || 0) - (b.episode || 0));
+  const dlSub = (d) => {
+    const size = fmtBytes(d.bytes);
+    const ep = d.kind === 'ep' ? `T${d.season}E${d.episode} · ` : '';
+    return ep + dlState(d, size);
+  };
+  const dlState = (d, size) => {
+    if (d.status === 'done') return `Baixado${size ? ' · ' + size : ''}`;
+    if (d.status === 'downloading') return `Baixando ${Math.round((d.progress || 0) * 100)}%${size ? ' de ' + size : ''}`;
+    if (d.status === 'queued') return 'Na fila';
+    if (d.status === 'paused') return 'Pausado · toque para continuar';
+    return 'Falhou · toque para tentar de novo';
+  };
+  const playDl = async (d) => {
+    if (d.status === 'paused' || d.status === 'error') return queueDownload(ctx.api, { ...d, status: undefined });
+    if (d.status !== 'done') {
+      if (await dialog.confirm(`Cancelar o download de ${d.name}?`, { ok: 'Cancelar download', danger: true })) removeDownload(d.key);
+      return;
+    }
+    if (d.kind === 'movie') {
+      const h = pdata.history['movie:' + d.id];
+      return playMovie(ctx, { id: d.id, name: d.name, img: d.img, ext: d.ext }, h && !isFinished(h) ? h.pos : 0);
+    }
+    const h = pdata.history['ep:' + d.id];
+    playEpisode(
+      ctx,
+      { id: d.seriesId, name: d.seriesName, img: d.seriesImg },
+      { id: d.id, title: d.epTitle, season: d.season, episode: d.episode, ext: d.ext, img: d.img },
+      h && !isFinished(h) ? h.pos : 0,
+    );
+  };
+  const removeDl = async (d) => (await dialog.confirm(`Apagar o download de ${d.name}?`, { sub: 'O arquivo sai deste iPad.', ok: 'Apagar', danger: true })) && removeDownload(d.key);
   const removeList = async (it) => (await dialog.confirm(`Remover ${it.name} da Minha Lista?`, { ok: 'Remover', danger: true })) && ctx.toggleList(it);
 
-  if (!cont.length && !mine.length && !watched.length)
+  if (!cont.length && !mine.length && !watched.length && !dls.length)
     return (
       <div className="page">
         <div className="center-msg">
@@ -68,6 +101,22 @@ export default function MyList({ ctx }) {
           ))}
         </Shelf>
       )}
+      {dls.length > 0 && (
+        <Shelf title="Baixados">
+          {dls.map((d) => (
+            <Card
+              key={d.key}
+              item={{ name: d.kind === 'ep' ? d.seriesName : d.name, img: d.img, hq: true }}
+              shape="wide"
+              progress={d.status === 'done' ? null : d.progress || 0}
+              badge={d.status === 'done' ? '⬇︎ Offline' : null}
+              sub={dlSub(d)}
+              onClick={() => playDl(d)}
+              onLongPress={() => removeDl(d)}
+            />
+          ))}
+        </Shelf>
+      )}
       {watched.length > 0 && (
         <Shelf title="Já assistidos">
           {watched.map((it) => (
@@ -75,7 +124,7 @@ export default function MyList({ ctx }) {
           ))}
         </Shelf>
       )}
-      <p className="muted small">Segure um título para tirá-lo da lista.</p>
+      <p className="muted small">Segure um título para tirá-lo da lista. Downloads são apagados sozinhos depois de assistidos até o fim.</p>
     </div>
   );
 }

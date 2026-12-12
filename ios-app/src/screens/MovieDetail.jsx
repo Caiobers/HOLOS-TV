@@ -1,5 +1,7 @@
 import React, { useEffect, useState } from 'react';
-import { Art, DetailHero, Icon, RoundButton } from '../components/ui.jsx';
+import { Art, DetailHero, DownloadButton, Icon, RoundButton } from '../components/ui.jsx';
+import { downloadKey, queueDownload, removeDownload, useDownloads } from '../lib/downloads.js';
+import { isNativeIOS } from '../lib/player.js';
 import { playMovie } from '../lib/actions.js';
 import { fmtLeft, isFinished } from '../lib/store.js';
 
@@ -16,6 +18,8 @@ export default function MovieDetail({ ctx, item, onClose }) {
       alive = false;
     };
   }, [item.id]);
+  const dls = useDownloads();
+  const dl = dls[downloadKey('movie', item.id)] || null;
   const h = ctx.pdata.history['movie:' + item.id];
   const canResume = h && !isFinished(h) && h.pos > 30;
   const r = ctx.pdata.ratings['movie:' + item.id] || 0;
@@ -40,9 +44,18 @@ export default function MovieDetail({ ctx, item, onClose }) {
               <Icon name="play" size={18} /> {canResume ? 'Continuar' : 'Assistir'}
             </button>
             <RoundButton icon={ctx.inList(item) ? 'check' : 'plus'} on={ctx.inList(item)} label="Minha Lista" onClick={() => ctx.toggleList(item)} />
+            {isNativeIOS() && (
+              <DownloadButton
+                d={dl}
+                label="Baixar filme"
+                onStart={() => queueDownload(ctx.api, { kind: 'movie', id: item.id, ext: (info && info.container_extension) || item.ext, name: item.name, img: item.img })}
+                onRemove={() => removeDownload(downloadKey('movie', item.id))}
+              />
+            )}
             <RoundButton icon="thumbUp" on={r === 1} label="Gostei" onClick={() => ctx.rate(item, 1)} />
             <RoundButton icon="thumbDown" on={r === -1} label="Não gostei" onClick={() => ctx.rate(item, -1)} />
           </div>
+          {dl && dl.status === 'done' && <div className="muted small">Baixado neste iPad: toca sem internet.</div>}
           {canResume && <div className="muted small">{fmtLeft(h)}</div>}
         </div>
       </div>
