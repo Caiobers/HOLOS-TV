@@ -56,7 +56,7 @@ function People({ ctx }) {
         ? [{ label: 'Remover foto', onClick: () => setPeople(people.map((x) => (x.id === p.id ? { ...x, photo: '' } : x))) }]
         : []),
       {
-        label: 'Editar cor',
+        label: 'Mudar cor',
         onClick: () => {
           const i = COLORS.indexOf(p.color);
           setPeople(people.map((x) => (x.id === p.id ? { ...x, color: COLORS[(i + 1) % COLORS.length] } : x)));
@@ -78,34 +78,53 @@ function People({ ctx }) {
           ]
         : []),
     ]);
+  const me = ctx.person;
+  const edit = (p, patch) => setPeople(people.map((x) => (x.id === p.id ? { ...x, ...patch } : x)));
+  const others = people.filter((p) => p.id !== me.id);
   return (
     <Panel eyebrow="Quem está assistindo" title="Pessoas">
-      <p className="muted small">Toque numa pessoa para escolher a foto, renomear, mudar a cor ou excluir.</p>
-      <div className="row-gap wrap">
-        <Pill
+      <div className="me-card">
+        <button className="me-photo" onClick={async () => { const photo = await pickPhoto(); if (photo) edit(me, { photo }); }} aria-label="Trocar foto">
+          <Avatar p={me} className="avatar" />
+          <span className="me-cam"><Icon name="photo" size={15} /></span>
+        </button>
+        <div className="me-info">
+          <div className="me-name">{me.name}</div>
+          <div className="muted small">Assistindo agora</div>
+          <div className="row-gap wrap me-actions">
+            <Pill onClick={async () => { const n = await dialog.prompt('Nome', { value: me.name, maxLength: 24 }); if (n && n.trim()) edit(me, { name: n.trim() }); }}>Editar nome</Pill>
+            <Pill onClick={async () => { const photo = await pickPhoto(); if (photo) edit(me, { photo }); }}>{me.photo ? 'Trocar foto' : 'Escolher foto'}</Pill>
+            {me.photo && <Pill onClick={() => edit(me, { photo: '' })}>Remover foto</Pill>}
+          </div>
+          <div className="swatches">
+            {COLORS.map((c) => (
+              <button key={c} className={'swatch' + (me.color === c ? ' on' : '')} style={{ background: c }} onClick={() => edit(me, { color: c })} aria-label="Cor" />
+            ))}
+          </div>
+        </div>
+      </div>
+      <div className="set-sub">Outras pessoas</div>
+      <div className="opt-group people-list">
+        {others.map((p) => (
+          <button key={p.id} className="people-item" onClick={() => menu(p)}>
+            <Avatar p={p} className="avatar xs" />
+            <span className="people-name">{p.name}</span>
+            <Icon name="chevronRight" size={18} className="muted" />
+          </button>
+        ))}
+        <button
+          className="people-item add"
           onClick={async () => {
             const n = await dialog.prompt('Nome da nova pessoa', { maxLength: 24, ok: 'Criar' });
             if (!n || !n.trim()) return;
             setPeople([...people, newPerson(people, n)]);
-            ctx.say(`${n.trim()} criada. Troque em Quem está assistindo?`);
+            ctx.say(`${n.trim()} criada. Troque pelo avatar no canto superior esquerdo.`);
           }}
         >
-          + Criar pessoa
-        </Pill>
-        <Pill onClick={() => menu(ctx.person)}>Editar {ctx.person.name}</Pill>
+          <span className="people-plus">+</span>
+          <span className="people-name">Criar pessoa</span>
+        </button>
       </div>
-      <div className="people-row">
-        {people.map((p) => (
-          <button key={p.id} className="person-chip" onClick={() => menu(p)}>
-            <Avatar p={p} className="avatar xs" />
-            {p.name}
-            {p.id === ctx.person.id && <span className="muted small"> · agora</span>}
-          </button>
-        ))}
-      </div>
-      <Row label="Trocar pessoa" hint={`Assistindo como ${ctx.person.name}`}>
-        <Pill onClick={ctx.switchPerson}>Quem está assistindo?</Pill>
-      </Row>
     </Panel>
   );
 }
@@ -509,7 +528,7 @@ function HistRow({ h, onOpen, onRemove }) {
 }
 
 const CARDS = [
-  ['people', 'Pessoas', (ctx) => `${ctx.people.map((p) => p.name).join(' e ')}, quem pergunta ao abrir`],
+  ['people', 'Pessoas', (ctx) => (ctx.people.length < 2 ? ctx.person.name : `${ctx.person.name} e mais ${ctx.people.length - 1 === 1 ? '1 pessoa' : `${ctx.people.length - 1} pessoas`}`)],
   ['account', 'Sua lista', () => 'Conta, atualizar e trocar de lista'],
   ['playback', 'Reprodução', () => 'Formato dos canais ao vivo e player'],
   ['timer', 'Timer e automático', (ctx) => `Próximo episódio ${ctx.prefs.autoNext ? 'ligado' : 'desligado'} · assistido em ${ctx.prefs.seenPct ? ctx.prefs.seenPct + '%' : 'só no fim'}`],
