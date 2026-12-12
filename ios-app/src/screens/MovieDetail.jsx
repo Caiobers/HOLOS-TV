@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Art, DetailHero, DownloadButton, Icon, RoundButton } from '../components/ui.jsx';
+import { Art, DetailHero, heroPick, DownloadButton, Icon, RoundButton } from '../components/ui.jsx';
 import { downloadKey, queueDownload, removeDownload, useDownloads } from '../lib/downloads.js';
 import { isNativeIOS } from '../lib/player.js';
 import { playMovie } from '../lib/actions.js';
@@ -30,7 +30,7 @@ export default function MovieDetail({ ctx, item, onClose }) {
 
   return (
     <div className="detail">
-      <DetailHero src={back || item.img} name={item.name} onClose={onClose} />
+      <DetailHero {...heroPick(ctx.pdata.art['movie:' + item.id], back, item.img)} name={item.name} onClose={onClose} />
       <div className="detail-body">
         <Art src={item.img} name={item.name} className="detail-poster" />
         <div className="detail-info">

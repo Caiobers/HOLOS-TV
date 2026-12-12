@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Art, Card, ChannelCard, Collapsible, EmptyCard, Icon, RoundButton, SeeAll, Shelf, dialog } from '../components/ui.jsx';
+import { Art, Card, HeroImage, heroPick, ChannelCard, Collapsible, EmptyCard, Icon, RoundButton, SeeAll, Shelf, dialog } from '../components/ui.jsx';
 import { byRecent, historyLists, playLive, recentChannels, resume } from '../lib/actions.js';
 import { fmtLeft } from '../lib/store.js';
 import { isReleaseCat } from '../lib/xtream.js';
@@ -110,7 +110,7 @@ export default function Home({ ctx }) {
       if (!heroArt.has(it.type + ':' + it.id)) loadHeroArt(ctx.api, it).then((b) => b && bump((n) => n + 1));
     });
   }, [h && h.type + h.id, hero.length]);
-  const hSrc = h && (heroArt.get(h.type + ':' + h.id) || h.backdrop || h.img);
+  const hPick = h ? heroPick(pdata.art[h.type + ':' + h.id], heroArt.get(h.type + ':' + h.id) || h.backdrop, h.img) : null;
   const eyebrow = h && (ctx.inList(h) ? 'De Minha Lista' : h.type === 'series' ? 'Série em destaque' : 'Adicionado recentemente');
 
   // Segurar um item do Continuar Assistindo: série tem "Ir para Episódios"; os dois têm "Remover da lista".
@@ -279,7 +279,7 @@ export default function Home({ ctx }) {
     <div className="page home">
       {h && (
         <section className="hero" {...heroTouch}>
-          <Art key={h.type + h.id} src={hSrc} name={h.name} className="hero-bg" showName={false} wide hq />
+          <HeroImage key={h.type + h.id} {...hPick} name={h.name} className="hero-bg" />
           <div className="hero-shade" />
           <div className="hero-info">
             <div className="eyebrow">{eyebrow}</div>

@@ -83,11 +83,35 @@ export function Hold({ onLong, onClick, children, ...rest }) {
 }
 
 /** Topo da página do título, no estilo do app TV: imagem de ponta a ponta que some num degradê. */
-export function DetailHero({ src, name, onClose }) {
+/**
+ * Imagem grande do destaque/página do título. Com `poster` (capa em pé escolhida em Trocar capa, sem imagem
+ * larga), mostra a capa nítida à direita sobre ela mesma ampliada e desfocada, como no app TV da Apple.
+ */
+export function HeroImage({ src, poster, name, className = '' }) {
+  if (poster)
+    return (
+      <div className={'art hero-poster ' + className}>
+        <img className="hp-blur" src={poster} alt="" />
+        <img className="hp-img" src={poster} alt={name || ''} />
+      </div>
+    );
+  return <Art src={src} name={name} className={className} showName={false} wide hq />;
+}
+
+/** Qual imagem usar no destaque: capa escolhida à mão > fundo do provedor > fundo/capa achados. */
+export function heroPick(a, back, img) {
+  if (a && a.manual) return a.wide ? { src: a.wide } : { poster: a.img };
+  if (back) return { src: back };
+  if (a && a.wide) return { src: a.wide };
+  if (a && a.img) return { poster: a.img };
+  return { src: img };
+}
+
+export function DetailHero({ src, poster, name, onClose }) {
   return (
     <>
       <div className="detail-hero">
-        <Art src={src} name={name} showName={false} wide hq />
+        <HeroImage src={src} poster={poster} name={name} />
         <div className="hero-fade" />
       </div>
       <button className="round-glass detail-close" onClick={onClose} aria-label="Voltar">

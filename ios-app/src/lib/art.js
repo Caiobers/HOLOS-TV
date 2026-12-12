@@ -79,8 +79,18 @@ async function appleList(q, type, year) {
 async function tvmazeList(q, year) {
   const score = scorer(q, year);
   const j = await getJson(`https://api.tvmaze.com/search/shows?q=${encodeURIComponent(q)}`);
-  return ((j || []).map((x) => x.show).filter((x) => x && x.image && x.image.original) || []).map((x) => ({
+  const shows = ((j || []).map((x) => x.show).filter((x) => x && x.image && x.image.original) || []).slice(0, 6);
+  // Fundo largo (destaque do Início e página do título) dos dois primeiros resultados.
+  const backs = await Promise.all(
+    shows.slice(0, 2).map(async (x) => {
+      const imgs = (await getJson(`https://api.tvmaze.com/shows/${x.id}/images`)) || [];
+      const b = imgs.find((i) => i.type === 'background' && i.main) || imgs.find((i) => i.type === 'background');
+      return (b && b.resolutions && (b.resolutions.original || {}).url) || '';
+    }),
+  );
+  return shows.map((x, i) => ({
     img: x.image.original,
+    wide: backs[i] || '',
     title: x.name,
     src: 'TVmaze',
     score: score(x.name, x.premiered),

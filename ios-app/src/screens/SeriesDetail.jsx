@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Art, DetailHero, DownloadButton, Icon, Pill, RoundButton, useLongPress } from '../components/ui.jsx';
+import { Art, DetailHero, heroPick, DownloadButton, Icon, Pill, RoundButton, useLongPress } from '../components/ui.jsx';
 import { downloadKey, queueDownload, removeDownload, useDownloads } from '../lib/downloads.js';
 import { nextEpisodeOf, playEpisode, seasonsOf } from '../lib/actions.js';
 import { isFinished } from '../lib/store.js';
@@ -100,7 +100,7 @@ export default function SeriesDetail({ ctx, item, onClose }) {
 
   return (
     <div className="detail">
-      <DetailHero src={back || item.img} name={item.name} onClose={onClose} />
+      <DetailHero {...heroPick(ctx.pdata.art['series:' + item.id], back, item.img)} name={item.name} onClose={onClose} />
       <div className="detail-body col">
         <div className="detail-top">
           <Art src={item.img} name={item.name} className="detail-poster" />
