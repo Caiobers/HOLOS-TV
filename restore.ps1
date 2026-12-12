@@ -1,5 +1,6 @@
 # RESTAURACAO: reativa todo pacote que estava ativo em QUALQUER backup (ou que foi congelado por
-# scripts\03-freeze.ps1) e esta desativado agora; devolve o botao Home ao launcher original.
+# scripts\03-freeze.ps1) e esta desativado agora; traz de volta apps removidos pelo 07-limpar-espaco.ps1;
+# devolve o botao Home ao launcher original.
 # Uso: .\restore.ps1                      (usa o IP salvo em tv.txt)
 #      .\restore.ps1 -RemoveLauncher      (tambem desinstala o Lumen)
 param([string]$Tv, [switch]$RemoveLauncher)
@@ -29,6 +30,24 @@ if ($toEnable.Count -eq 0) {
         Write-Host "Reativando $p"
         Invoke-Tv pm enable --user 0 $p | Out-Host
     }
+}
+
+# Apps removidos por scripts\07-limpar-espaco.ps1
+$installedNow = @(Get-TvPackages)
+$allKnown = @(Get-TvPackages '-u')
+foreach ($p in $wasEnabled) {
+    if (($allKnown -contains $p) -and -not ($installedNow -contains $p)) {
+        Write-Host "Trazendo de volta (de fabrica) $p"
+        Invoke-Tv cmd package install-existing --user 0 $p | Out-Host
+    }
+}
+$apkRoot = Join-Path $Script:Backups 'apks'
+foreach ($d in (Get-ChildItem $apkRoot -Directory -ErrorAction SilentlyContinue)) {
+    if ($installedNow -contains $d.Name) { continue }
+    $apks = @(Get-ChildItem $d.FullName -Filter *.apk | ForEach-Object { $_.FullName })
+    if ($apks.Count -eq 0) { continue }
+    Write-Host "Reinstalando $($d.Name) a partir da copia no PC"
+    & $Adb -s $Serial install-multiple -r @apks | Out-Host
 }
 
 # Launcher original = o registrado no backup mais antigo que tenha um Home valido
