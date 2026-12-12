@@ -125,6 +125,16 @@ final class VlcPlayerViewController: UIViewController, UIGestureRecognizerDelega
         observers.append(nc.addObserver(forName: AVAudioSession.routeChangeNotification, object: nil, queue: .main) { [weak self] _ in
             self?.checkAirPlay()
         })
+        // Janela do AirPlay, Central de Controle ou um aviso por cima deixam o app "inativo" (não em segundo plano).
+        // O VLC para de desenhar o vídeo nesse estado (o som segue). Como o app continua na tela, avisa o VLC que
+        // está ativo de novo para a imagem seguir rodando; se for mesmo para o segundo plano, ele pausa normalmente.
+        observers.append(nc.addObserver(forName: UIApplication.willResignActiveNotification, object: nil, queue: .main) { [weak self] _ in
+            guard let self = self, !self.finished, self.view.window != nil else { return }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { [weak self] in
+                guard let self = self, !self.finished, UIApplication.shared.applicationState == .inactive else { return }
+                NotificationCenter.default.post(name: UIApplication.didBecomeActiveNotification, object: UIApplication.shared)
+            }
+        })
         observers.append(nc.addObserver(forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main) { [weak self] _ in
             guard let self = self, !self.finished else { return }
             if self.player.isPlaying { self.player.pause() }
