@@ -330,6 +330,16 @@ public final class Sync {
                 // sem rede agora: tenta de novo numa próxima vez
                 continue;
             }
+            if (poster == null) {
+                // Provedor sem capa: a melhor de outras fontes (TVmaze, Wikipédia, Apple) que bata com o nome.
+                String name = db.nameOf(it[0]);
+                com.lumen.play.util.ArtSearch.Cand best = name == null ? null
+                        : com.lumen.play.util.ArtSearch.best(name, Db.SERIES.equals(it[2]), null);
+                if (best != null) {
+                    poster = best.img;
+                    if (backdrop == null) backdrop = best.wide;
+                }
+            }
             db.putArt(it[0], poster, backdrop);
             if (poster != null) any = true;
             // Deixa no disco já no tamanho dos cards (capa e card largo), sem esperar aparecer na tela.
@@ -369,9 +379,18 @@ public final class Sync {
             info = json(c, api(c, "get_vod_info") + "&vod_id=" + Uri.encode(m.sid)).optJSONObject("info");
             fillInfo(m, info);
         } finally {
+            applyManualArt(c, m);
             logInfo("vod", m, info);
             if (m.synopsis == null) m.synopsis = fallbackSynopsis(c, m, false, first(info, "tmdb_id"), first(info, "o_name"));
         }
+    }
+
+    /** Capa trocada à mão vale no destaque do Início e na página do título (sem fundo largo: usa a capa). */
+    public static void applyManualArt(Context c, Media m) {
+        String[] a = Db.get(c).manualArt(m.skey);
+        if (a == null || a[0] == null) return;
+        m.poster = a[0];
+        m.backdrop = a[1];
     }
 
     /** Diagnóstico sem dados da conta: que campos vieram e o tamanho da sinopse (logcat HolosInfo). */
@@ -605,6 +624,7 @@ public final class Sync {
             throw e;
         }
         fillInfo(s, o.optJSONObject("info"));
+        applyManualArt(c, s);
         logInfo("series", s, o.optJSONObject("info"));
         if (s.synopsis == null) s.synopsis = fallbackSynopsis(c, s, true, first(o.optJSONObject("info"), "tmdb_id"));
         org.json.JSONObject eps = o.optJSONObject("episodes");
