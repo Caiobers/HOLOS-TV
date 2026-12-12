@@ -286,6 +286,7 @@ public class SettingsActivity extends Activity {
         nav("Posição da barra superior", BAR_NAMES[Math.max(0, Math.min(2, prefs.barPos()))], () -> push("Barra superior", this::barPage));
         nav("Apps do Dock", String.valueOf(prefs.favorites().size()), () -> push("Apps do Dock", this::dockPage));
         nav("Continue Assistindo", prefs.showContinue() ? "Ativado" : "Desativado", () -> push("Continue Assistindo", this::continuePage));
+        toggle("Widget do Spotify", prefs.spotifyWidget(), prefs::setSpotifyWidget);
         nav("Apps ocultos", String.valueOf(prefs.hidden().size()), () -> push("Apps ocultos", this::hiddenPage));
         nav("Proteção de tela", prefs.screensaver() ? "Aerial" : "Desativada", () -> push("Proteção de tela", this::saverPage));
 

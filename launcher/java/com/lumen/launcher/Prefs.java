@@ -12,7 +12,7 @@ import java.util.Set;
 final class Prefs {
     static final String K_BAR = "bar_pos", K_WALL = "wallpaper", K_WALL_STAMP = "wallpaper_stamp",
             K_HDMI = "ps_input", K_CONT = "continue_show", K_FAV = "favorites", K_HIDDEN = "hidden",
-            K_IPTV = "iptv_pkg", K_INIT = "initialized", K_SAVER = "screensaver", K_SAVER_4K = "screensaver_4k";
+            K_IPTV = "iptv_pkg", K_INIT = "initialized", K_SAVER = "screensaver", K_SAVER_4K = "screensaver_4k", K_SPOTIFY = "spotify_widget";
 
     /** Token do card do PlayStation dentro da lista de favoritos do Dock. */
     static final String PS_TOKEN = "@playstation";
@@ -87,6 +87,11 @@ final class Prefs {
     boolean screensaver4k() { return sp.getBoolean(K_SAVER_4K, true); }
 
     void setScreensaver4k(boolean v) { sp.edit().putBoolean(K_SAVER_4K, v).apply(); }
+
+    /** Widget "Tocando agora" do Spotify fixo acima do Dock (padrão: ligado). */
+    boolean spotifyWidget() { return sp.getBoolean(K_SPOTIFY, true); }
+
+    void setSpotifyWidget(boolean v) { sp.edit().putBoolean(K_SPOTIFY, v).apply(); }
 
     boolean initialized() { return sp.getBoolean(K_INIT, false); }
 }

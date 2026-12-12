@@ -12,7 +12,7 @@ import android.graphics.drawable.Drawable;
 /** Ícones vetoriais desenhados em código (grade 24x24): zero bytes de imagem no APK. */
 final class Glyph extends Drawable {
     static final int WIFI = 0, WIFI_OFF = 1, ETHERNET = 2, GRID = 3, GEAR = 4, CONTROLLER = 5, CHEVRON = 6, CHECK = 7,
-            PLAY = 8, PAUSE = 9, PREV = 10, NEXT = 11;
+            PLAY = 8, PAUSE = 9, PREV = 10, NEXT = 11, SPOTIFY = 12;
 
     int type;
     private int level = 3;
@@ -170,6 +170,29 @@ final class Glyph extends Drawable {
                 r.set(15.5f, 6, 18.5f, 18);
                 c.drawRoundRect(r, 1f, 1f, p);
                 c.restore();
+                break;
+            }
+            case SPOTIFY: {
+                // Círculo cheio com as três ondas recortadas (transparentes), como o logo monocromático.
+                int layer = c.saveLayer(0, 0, 24, 24, null);
+                fill();
+                c.drawCircle(12, 12, 11.5f, p);
+                android.graphics.Xfermode old = p.getXfermode();
+                p.setXfermode(new android.graphics.PorterDuffXfermode(android.graphics.PorterDuff.Mode.CLEAR));
+                float[][] waves = {
+                    {5.4f, 9.2f, 12f, 6.5f, 18.8f, 10.1f, 2.3f},
+                    {6.4f, 12.7f, 12f, 10.5f, 17.7f, 13.4f, 1.95f},
+                    {7.4f, 16.0f, 12f, 14.3f, 16.4f, 16.5f, 1.6f},
+                };
+                for (float[] w : waves) {
+                    stroke(w[6]);
+                    path.reset();
+                    path.moveTo(w[0], w[1]);
+                    path.quadTo(w[2], w[3], w[4], w[5]);
+                    c.drawPath(path, p);
+                }
+                p.setXfermode(old);
+                c.restoreToCount(layer);
                 break;
             }
             default:
