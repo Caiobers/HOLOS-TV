@@ -348,8 +348,10 @@ public class MainActivity extends Activity implements SharedPreferences.OnShared
         contSection.addView(contRail, new LinearLayout.LayoutParams(MATCH, WRAP));
         // Tocando agora: depois do Continue Assistindo, com a mesma largura da prateleira.
         buildSpotify();
-        LinearLayout.LayoutParams wp = new LinearLayout.LayoutParams(MATCH, WRAP);
-        wp.setMargins(Ui.dp(MARGIN - SHELF_IN), Ui.dp(10), Ui.dp(MARGIN - SHELF_IN), 0);
+        // Mini pílula centralizada; respiro acima parecido com o da prateleira até o Continue Assistindo.
+        LinearLayout.LayoutParams wp = new LinearLayout.LayoutParams(Ui.dp(440), Ui.dp(68));
+        wp.gravity = Gravity.CENTER_HORIZONTAL;
+        wp.topMargin = Ui.dp(18);
         contSection.addView(spWidget, wp);
         home.addView(contSection, new LinearLayout.LayoutParams(MATCH, WRAP));
         contSection.setAlpha(0f);
@@ -730,33 +732,33 @@ public class MainActivity extends Activity implements SharedPreferences.OnShared
         spWidget.setClipChildren(false);
         spWidget.setClipToPadding(false);
         // Preto translúcido, borda fina de 1px e cantos arredondados como os da prateleira.
-        spWidget.setBackground(Ui.glass(0xA60A0A0C, 0x1FFFFFFF, 30));
-        spWidget.setPadding(Ui.dp(14), Ui.dp(14), Ui.dp(30), Ui.dp(14));
+        spWidget.setBackground(Ui.glass(0xA60A0A0C, 0x1FFFFFFF, 34));
+        spWidget.setPadding(Ui.dp(6), 0, Ui.dp(12), 0);
         spWidget.setVisibility(View.GONE);
 
         // Capa + faixa + artista: abre o app (Spotify).
-        spInfo = new FocusCard(this, 22);
+        spInfo = new FocusCard(this, 30);
         spInfo.focusScale = 1.02f;
         spInfo.setFill(0x00FFFFFF, 0x1AFFFFFF);
         LinearLayout inner = new LinearLayout(this);
         inner.setOrientation(LinearLayout.HORIZONTAL);
         inner.setGravity(Gravity.CENTER_VERTICAL);
-        inner.setPadding(Ui.dp(6), Ui.dp(6), Ui.dp(16), Ui.dp(6));
+        inner.setPadding(Ui.dp(4), Ui.dp(4), Ui.dp(12), Ui.dp(4));
         spArt = new ImageView(this);
         spArt.setScaleType(ImageView.ScaleType.CENTER_CROP);
-        spArt.setBackground(Ui.round(0x26FFFFFF, 14));
+        spArt.setBackground(Ui.round(0x26FFFFFF, 24)); // capa redonda
         spArt.setClipToOutline(true);
-        inner.addView(spArt, new LinearLayout.LayoutParams(Ui.dp(80), Ui.dp(80)));
+        inner.addView(spArt, new LinearLayout.LayoutParams(Ui.dp(48), Ui.dp(48)));
         LinearLayout txt = new LinearLayout(this);
         txt.setOrientation(LinearLayout.VERTICAL);
-        spTitle = Ui.text(this, "", 24, Ui.WHITE, Ui.SEMI);
-        spSub = Ui.text(this, "", 19, 0xB3FFFFFF, Ui.MED);
+        spTitle = Ui.text(this, "", 17, Ui.WHITE, Ui.SEMI);
+        spSub = Ui.text(this, "", 14, 0xB3FFFFFF, Ui.MED);
         txt.addView(spTitle);
         LinearLayout.LayoutParams sp = new LinearLayout.LayoutParams(WRAP, WRAP);
-        sp.topMargin = Ui.dp(8);
+        sp.topMargin = Ui.dp(3);
         txt.addView(spSub, sp);
         LinearLayout.LayoutParams tl = new LinearLayout.LayoutParams(0, WRAP, 1f);
-        tl.setMarginStart(Ui.dp(20));
+        tl.setMarginStart(Ui.dp(14));
         inner.addView(txt, tl);
         spInfo.addView(inner, new FrameLayout.LayoutParams(MATCH, WRAP));
         spInfo.setOnClickListener(this::openSpotify);
@@ -765,12 +767,12 @@ public class MainActivity extends Activity implements SharedPreferences.OnShared
         // Botões como na referência: anterior e próximo só com o símbolo (cinza-claro, grandes),
         // play/pausa num círculo cinza-claro com o símbolo escuro.
         FocusCard prev = spButton(Glyph.PREV, KeyEvent.KEYCODE_MEDIA_PREVIOUS, false);
-        spWidget.addView(prev, spLp(64, 24));
+        spWidget.addView(prev, spLp(40, 8));
         spPlay = spButton(Glyph.PAUSE, KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE, true);
         spPlayGlyph = (Glyph) ((ImageView) spPlay.getChildAt(0)).getDrawable();
-        spWidget.addView(spPlay, spLp(64, 20));
+        spWidget.addView(spPlay, spLp(44, 8));
         spNext = spButton(Glyph.NEXT, KeyEvent.KEYCODE_MEDIA_NEXT, false);
-        spWidget.addView(spNext, spLp(64, 20));
+        spWidget.addView(spNext, spLp(40, 8));
 
         for (View v : new View[]{spInfo, prev, spPlay, spNext}) {
             v.setOnKeyListener(spKeys);
@@ -789,14 +791,14 @@ public class MainActivity extends Activity implements SharedPreferences.OnShared
     }
 
     private FocusCard spButton(int glyph, int keyCode, boolean solid) {
-        FocusCard b = new FocusCard(this, 32);
+        FocusCard b = new FocusCard(this, 22);
         b.focusScale = 1.12f;
         if (solid) b.setFill(MEDIA_GRAY, 0xFFFFFFFF);
         else b.setFill(0x00FFFFFF, 0x26FFFFFF);
         ImageView iv = new ImageView(this);
         Glyph g = new Glyph(glyph, solid ? 0xFF6E6E74 : MEDIA_GRAY);
         iv.setImageDrawable(g);
-        int sz = solid ? 38 : 48;
+        int sz = solid ? 20 : 26;
         b.addView(iv, new FrameLayout.LayoutParams(Ui.dp(sz), Ui.dp(sz), Gravity.CENTER));
         b.setOnClickListener(v -> spotifyKey(keyCode, v));
         return b;
