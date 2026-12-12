@@ -27,6 +27,126 @@ const yearOf = (name) => {
   return m ? m[0] : '';
 };
 
+const getJson = async (url, ms = 9000) => {
+  const c = new AbortController();
+  const t = setTimeout(() => c.abort(), ms);
+  try {
+    const r = await fetch(url, { signal: c.signal, headers: { Accept: 'application/json' } });
+    return r.ok ? await r.json() : null;
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(t);
+  }
+};
+
+const scorer = (q, year) => {
+  const want = norm(q);
+  return (title, date) => {
+    const t = norm(title);
+    let s = 0;
+    if (t === want) s += 3;
+    else if (t.startsWith(want) || want.startsWith(t)) s += 2;
+    else if (t.includes(want) || want.includes(t)) s += 1;
+    if (year && (date || '').startsWith(year)) s += 2;
+    return s;
+  };
+};
+
+/** Catálogo da Apple: vários resultados (pôster 600×900 para filmes, 600×600 para séries). */
+async function appleList(q, type, year) {
+  const score = scorer(q, year);
+  const out = [];
+  for (const country of ['br', 'us']) {
+    const j = await getJson(
+      `https://itunes.apple.com/search?term=${encodeURIComponent(q)}&media=${type === 'movie' ? 'movie' : 'tvShow'}&entity=${type === 'movie' ? 'movie' : 'tvSeason'}&limit=12&country=${country}`,
+    );
+    for (const x of (j && j.results) || []) {
+      if (!x.artworkUrl100) continue;
+      out.push({
+        img: x.artworkUrl100.replace(/\/\d+x\d+(bb|cc)?\.(jpg|png|webp)$/i, type === 'movie' ? '/1000x1500bb.jpg' : '/1000x1000bb.jpg'),
+        title: x.trackName || x.collectionName || '',
+        src: 'Apple',
+        score: score(x.trackName || x.collectionName || '', x.releaseDate),
+      });
+    }
+    if (out.some((x) => x.score >= 3)) break;
+  }
+  return out;
+}
+
+/** TVmaze (séries, sem chave): pôster original. */
+async function tvmazeList(q, year) {
+  const score = scorer(q, year);
+  const j = await getJson(`https://api.tvmaze.com/search/shows?q=${encodeURIComponent(q)}`);
+  return ((j || []).map((x) => x.show).filter((x) => x && x.image && x.image.original) || []).map((x) => ({
+    img: x.image.original,
+    title: x.name,
+    src: 'TVmaze',
+    score: score(x.name, x.premiered),
+  }));
+}
+
+/** Wikipédia (pt e en): imagem principal do artigo do filme/série, em tamanho original. */
+async function wikiList(q, type, year) {
+  const score = scorer(q, year);
+  const out = [];
+  for (const [lang, word] of [
+    ['pt', type === 'movie' ? 'filme' : 'série'],
+    ['en', type === 'movie' ? 'film' : 'TV series'],
+  ]) {
+    const j = await getJson(
+      `https://${lang}.wikipedia.org/w/api.php?action=query&format=json&origin=*&generator=search&gsrlimit=4&gsrsearch=${encodeURIComponent(`${q} ${year || ''} ${word}`)}&prop=pageimages&piprop=original`,
+    );
+    const pages = Object.values((j && j.query && j.query.pages) || {}).sort((a, b) => a.index - b.index);
+    for (const p of pages) {
+      const o = p.original;
+      if (!o || !o.source || /\.svg$/i.test(o.source) || (o.width && o.height && o.height < o.width)) continue;
+      const t = p.title.replace(/\s*\(.*\)$/, '');
+      out.push({ img: o.source, title: p.title, src: 'Wikipédia', score: score(t, '') - 0.5 });
+    }
+  }
+  return out;
+}
+
+/** TMDB (só com a chave pessoal em Ajustes): pôster w780 e fundo original. */
+async function tmdbList(q, type, year, key) {
+  if (!key) return [];
+  const score = scorer(q, year);
+  const kind = type === 'movie' ? 'movie' : 'tv';
+  const j = await getJson(
+    `https://api.themoviedb.org/3/search/${kind}?api_key=${encodeURIComponent(key)}&language=pt-BR&query=${encodeURIComponent(q)}${year ? `&${type === 'movie' ? 'year' : 'first_air_date_year'}=${year}` : ''}`,
+  );
+  return ((j && j.results) || [])
+    .filter((x) => x.poster_path)
+    .slice(0, 10)
+    .map((x) => ({
+      img: 'https://image.tmdb.org/t/p/w780' + x.poster_path,
+      wide: x.backdrop_path ? 'https://image.tmdb.org/t/p/original' + x.backdrop_path : '',
+      title: x.title || x.name || '',
+      src: 'TMDB',
+      score: score(x.title || x.name || '', x.release_date || x.first_air_date) + 0.5,
+    }));
+}
+
+/** Todas as capas possíveis para um nome, das fontes que respondem, melhores primeiro (sem repetidas). */
+export async function artCandidates(name, type, { year = '', tmdbKey = '' } = {}) {
+  const q = cleanName(name);
+  if (!q) return [];
+  year = year || yearOf(name);
+  const lists = await Promise.all([
+    tmdbList(q, type, year, tmdbKey),
+    appleList(q, type, year),
+    type === 'series' ? tvmazeList(q, year) : Promise.resolve([]),
+    wikiList(q, type, year),
+  ]);
+  const seen = new Set();
+  return lists
+    .flat()
+    .sort((a, b) => b.score - a.score)
+    .filter((x) => !seen.has(x.img) && seen.add(x.img));
+}
+
 export async function applePoster(name, type, year = '') {
   const q = cleanName(name);
   if (!q) return '';
@@ -54,8 +174,9 @@ export async function applePoster(name, type, year = '') {
   }
 }
 
-/** {img, wide} para um item da Minha Lista ("movie:12" / "series:34"). */
-export async function findArt(api, key, name) {
+/** {img, wide} para um item da Minha Lista ("movie:12" / "series:34"). Sem pôster no provedor, usa o melhor
+ *  resultado de TMDB (com chave), Apple, TVmaze e Wikipédia que bata com o nome. */
+export async function findArt(api, key, name, tmdbKey = '') {
   const [type, id] = key.split(':');
   let img = '';
   let wide = '';
@@ -68,6 +189,12 @@ export async function findArt(api, key, name) {
     wide = back || '';
     year = year || (info.releasedate || info.release_date || info.releaseDate || '').slice(0, 4);
   } catch {}
-  if (!img) img = await applePoster(name, type, year);
+  if (!img || (!wide && tmdbKey)) {
+    const best = (await artCandidates(name, type, { year, tmdbKey })).find((x) => x.score >= 2);
+    if (best) {
+      if (!img) img = best.img;
+      if (!wide && best.wide) wide = best.wide;
+    }
+  }
   return { img, wide };
 }

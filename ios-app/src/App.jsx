@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { DialogHost, NavBar, Options, PersonSwitcher, Spinner, dialog, haptic } from './components/ui.jsx';
 import WebPlayer from './components/WebPlayer.jsx';
+import ArtPicker from './components/ArtPicker.jsx';
 import { nextEpisodeOf, playEpisode, seasonsOf } from './lib/actions.js';
 import { indexCatalog, loadCatalog } from './lib/catalog.js';
 import { NativePlayer, VlcPlayer, isNativeIOS, unsupportedOnIOS } from './lib/player.js';
@@ -55,6 +56,7 @@ export default function App() {
   const cat = useMemo(() => (rawCat ? indexCatalog(rawCat, locked, isAdultCat, hidden || []) : null), [rawCat, locked, hidden]);
   const [options, setOptions] = useState(null);
   const [switcher, setSwitcher] = useState(false);
+  const [artFor, setArtFor] = useState(null); // "Trocar capa"
   const [catTarget, setCatTarget] = useState({ movie: null, series: null }); // "Ver todos" do Início
 
   useEffect(() => {
@@ -147,7 +149,7 @@ export default function App() {
       for (const k of todo) {
         if (!alive) return;
         const it = cat.byKey.get(k);
-        const a = await findArt(api, k, it.name);
+        const a = await findArt(api, k, it.name, prefsRef.current.tmdbKey || '');
         if (!alive) return;
         update((d) => {
           d.art = { ...d.art, [k]: { img: a.img || '', wide: a.wide || '', at: Date.now() } };
@@ -526,6 +528,7 @@ export default function App() {
             ? { label: 'Remover da Minha Lista', icon: 'xmark', danger: true, onClick: () => toggleList(it) }
             : { label: 'Adicionar à Minha Lista', icon: 'plus', onClick: () => toggleList(it) },
           { label: 'Ver detalhes', icon: 'info', onClick: () => setDetail(it) },
+          ...(it.type === 'movie' || it.type === 'series' ? [{ label: 'Trocar capa', icon: 'photo', onClick: () => setArtFor(it) }] : []),
           { label: it.type === 'movie' ? 'Ocultar filme' : 'Ocultar série', icon: 'eyeSlash', onClick: () => hide({ kind: it.type, type: 'item', id: it.id, name: it.name }) },
         ],
       }),
@@ -597,6 +600,32 @@ export default function App() {
     <div className="app">
       <div className="ambient" />
       <NavBar tab={tab} onTab={setTab} person={person} onAvatar={() => setSwitcher(true)} />
+      {artFor && (
+        <ArtPicker
+          item={artFor}
+          tmdbKey={prefs.tmdbKey || ''}
+          onClose={() => setArtFor(null)}
+          onPick={(c) => {
+            const k = S.itemKey(artFor);
+            update((d) => {
+              const old = d.art[k] || {};
+              d.art = { ...d.art, [k]: { img: c.img, wide: c.wide || old.wide || '', at: Date.now(), manual: true } };
+              return d;
+            });
+            setArtFor(null);
+            say('Capa trocada');
+          }}
+          onReset={() => {
+            const k = S.itemKey(artFor);
+            update((d) => {
+              const art = { ...d.art };
+              delete art[k];
+              d.art = art;
+              return d;
+            });
+          }}
+        />
+      )}
       {switcher && (
         <PersonSwitcher
           people={people}

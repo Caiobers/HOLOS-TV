@@ -102,14 +102,14 @@ export default function MyList({ ctx }) {
       {ser.length > 0 && (
         <Shelf title="Séries">
           {ser.map((it) => (
-            <Card key={it.id} item={it} onClick={ctx.open} onLongPress={removeList} />
+            <Card key={it.id} item={it} onClick={ctx.open} onLongPress={ctx.listMenu} />
           ))}
         </Shelf>
       )}
       {vod.length > 0 && (
         <Shelf title="Filmes">
           {vod.map((it) => (
-            <Card key={it.id} item={it} onClick={ctx.open} onLongPress={removeList} />
+            <Card key={it.id} item={it} onClick={ctx.open} onLongPress={ctx.listMenu} />
           ))}
         </Shelf>
       )}

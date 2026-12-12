@@ -167,7 +167,7 @@ export default function Home({ ctx }) {
     body: () => (
       <>
         {mySeries.length ? (
-          mySeries.map((s) => <Card key={s.id} item={s} onClick={ctx.open} onLongPress={removeList} />)
+          mySeries.map((s) => <Card key={s.id} item={s} onClick={ctx.open} onLongPress={ctx.listMenu} />)
         ) : (
           <EmptyCard title="Adicionar séries" hint="Use + Minha Lista na página do título" onClick={() => ctx.setTab('Séries')} />
         )}
@@ -180,7 +180,7 @@ export default function Home({ ctx }) {
     body: () => (
       <>
         {myMovies.length ? (
-          myMovies.map((m) => <Card key={m.id} item={m} onClick={ctx.open} onLongPress={removeList} />)
+          myMovies.map((m) => <Card key={m.id} item={m} onClick={ctx.open} onLongPress={ctx.listMenu} />)
         ) : (
           <EmptyCard title="Adicionar filmes" hint="Use + Minha Lista na página do título" onClick={() => ctx.setTab('Filmes')} />
         )}

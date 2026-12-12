@@ -336,6 +336,13 @@ const ICONS = {
       <rect x="12" y="11.5" width="6.5" height="5" rx="1" fill="currentColor" stroke="none" />
     </>
   ),
+  photo: (
+    <>
+      <rect x="3.5" y="5" width="17" height="14" rx="2.5" />
+      <circle cx="9" cy="10" r="1.6" />
+      <path d="M4 17l4.5-4.5 3.5 3.5 2.5-2.5L20 18" strokeLinejoin="round" />
+    </>
+  ),
   info: (
     <>
       <circle cx="12" cy="12" r="9" />

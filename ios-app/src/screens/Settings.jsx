@@ -138,15 +138,17 @@ function Account({ ctx }) {
 /** Busca de novo as capas dos títulos da Minha Lista (pôster em alta e imagem larga), como no Android. */
 function ArtRefresh({ ctx }) {
   const [busy, setBusy] = useState('');
+  const key = ctx.prefs.tmdbKey || '';
   const run = async () => {
-    const keys = ctx.pdata.myList.filter((k) => k.startsWith('movie:') || k.startsWith('series:'));
-    if (!keys.length) return ctx.say('A Minha Lista está vazia.');
+    // As capas escolhidas à mão (Trocar capa) ficam como estão.
+    const keys = ctx.pdata.myList.filter((k) => (k.startsWith('movie:') || k.startsWith('series:')) && !(ctx.pdata.art[k] && ctx.pdata.art[k].manual));
+    if (!keys.length) return ctx.say('Nada para atualizar na Minha Lista.');
     const art = {};
     let n = 0;
     for (const k of keys) {
       setBusy(`${++n} de ${keys.length}`);
       const it = ctx.cat.byKey.get(k);
-      const a = await findArt(ctx.api, k, (it && it.name) || '');
+      const a = await findArt(ctx.api, k, (it && it.name) || '', key);
       if (a.img || a.wide) art[k] = { ...a, at: Date.now() };
     }
     ctx.update((d) => {
@@ -156,10 +158,26 @@ function ArtRefresh({ ctx }) {
     setBusy('');
     ctx.say(`Capas atualizadas: ${Object.keys(art).length} de ${keys.length}`);
   };
+  const setKey = async () => {
+    const v = await dialog.prompt('Chave do TMDB', {
+      sub: 'Opcional. Crie grátis em themoviedb.org › Configurações › API e cole a "Chave da API" (v3). Com ela, as capas e fundos vêm do TMDB em alta.',
+      value: key,
+      placeholder: 'Chave da API (v3)',
+      maxLength: 64,
+    });
+    if (v === null) return;
+    ctx.setPrefs({ ...ctx.prefs, tmdbKey: v.trim() });
+    ctx.say(v.trim() ? 'Chave do TMDB salva' : 'Chave do TMDB removida');
+  };
   return (
-    <Row label="Atualizar capas da Minha Lista" hint="Baixa de novo os pôsteres em alta e as imagens largas dos seus títulos.">
-      <Pill onClick={() => !busy && run()}>{busy ? `Atualizando ${busy}…` : 'Atualizar capas'}</Pill>
-    </Row>
+    <>
+      <Row label="Atualizar capas da Minha Lista" hint="Sem pôster no provedor, procura no TMDB (com chave), na Apple, no TVmaze e na Wikipédia. Para escolher uma capa à mão, segure o título e toque em Trocar capa.">
+        <Pill onClick={() => !busy && run()}>{busy ? `Atualizando ${busy}…` : 'Atualizar capas'}</Pill>
+      </Row>
+      <Row label="Chave do TMDB (opcional)" hint={key ? 'Ligada: capas e fundos em alta do TMDB.' : 'Melhora muito as capas. É grátis e fica só neste aparelho.'}>
+        <Pill onClick={setKey}>{key ? 'Trocar chave' : 'Adicionar chave'}</Pill>
+      </Row>
+    </>
   );
 }
 
