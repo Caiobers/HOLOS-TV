@@ -821,3 +821,16 @@ h2 { font-size: 22px; font-weight: 700; letter-spacing: -0.02em; }
 .dl-badge { position: absolute; left: 8px; bottom: 8px; padding: 3px 8px; border-radius: 999px; font-size: 11px; font-weight: 600; background: rgba(10, 10, 12, 0.55); -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px); }
 .dl-card { position: relative; }
 .dl-card .track { position: absolute; left: 10px; right: 10px; bottom: 10px; }
+
+/* Busca do catálogo: sem faixa escura em volta da pílula. Só um desfoque sem cor, que some suave para baixo,
+   cobre a área da barra de navegação e da busca (os pôsteres passam desfocados, sem moldura). */
+.sticky-search {
+  background: none; -webkit-backdrop-filter: none; backdrop-filter: none;
+  -webkit-mask-image: none; mask-image: none; isolation: auto;
+}
+.sticky-search::before {
+  bottom: -14px; z-index: -1; background: none;
+  height: calc(var(--sat) + 90px + 100%);
+  -webkit-backdrop-filter: blur(18px); backdrop-filter: blur(18px);
+  -webkit-mask-image: linear-gradient(#000 calc(100% - 46px), transparent); mask-image: linear-gradient(#000 calc(100% - 46px), transparent);
+}
