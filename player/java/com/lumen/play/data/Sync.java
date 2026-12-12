@@ -370,7 +370,7 @@ public final class Sync {
             fillInfo(m, info);
         } finally {
             logInfo("vod", m, info);
-            if (m.synopsis == null) m.synopsis = fallbackSynopsis(c, m, false, first(info, "tmdb_id"));
+            if (m.synopsis == null) m.synopsis = fallbackSynopsis(c, m, false, first(info, "tmdb_id"), first(info, "o_name"));
         }
     }
 
@@ -395,8 +395,15 @@ public final class Sync {
      * fica guardado (e um "não achou" só é tentado de novo depois de 3 dias).
      */
     static String fallbackSynopsis(Context c, Media m, boolean series, String tmdbId) {
+        return fallbackSynopsis(c, m, series, tmdbId, null);
+    }
+
+    private static final Object WIKI_LOCK = new Object();
+    private static long wikiLast;
+
+    static String fallbackSynopsis(Context c, Media m, boolean series, String tmdbId, String origName) {
         if (m.title == null || m.skey == null) return null;
-        android.content.SharedPreferences sp = c.getSharedPreferences("synopsis_wiki", Context.MODE_PRIVATE);
+        android.content.SharedPreferences sp = c.getSharedPreferences("synopsis_wiki2", Context.MODE_PRIVATE);
         String cached = sp.getString(m.skey, null);
         long now = System.currentTimeMillis();
         if (cached != null) {
@@ -404,34 +411,40 @@ public final class Sync {
             long at = parseLong(cached.substring(1));
             if (now - at < 3L * 24 * 3600 * 1000) return null;
         }
-        String q = cleanTitle(m.title);
         String found = null;
-        try {
-            String article = null;
-            if (tmdbId != null && tmdbId.matches("[0-9]+")) {
-                String sparql = "SELECT ?a WHERE { ?i wdt:" + (series ? "P4983" : "P4947") + " \"" + tmdbId + "\" . "
-                        + "?a schema:about ?i ; schema:isPartOf <https://pt.wikipedia.org/> . } LIMIT 1";
-                org.json.JSONObject r = wjson("https://query.wikidata.org/sparql?format=json&query=" + Uri.encode(sparql));
-                org.json.JSONArray rows = r.optJSONObject("results") == null ? null : r.optJSONObject("results").optJSONArray("bindings");
-                if (rows != null && rows.length() > 0) {
-                    String url = rows.getJSONObject(0).getJSONObject("a").optString("value", "");
-                    int k = url.indexOf("/wiki/");
-                    if (k >= 0) article = Uri.decode(url.substring(k + 6));
+        String how = "none";
+        synchronized (WIKI_LOCK) { // um título por vez, para a Wikipédia não recusar pedidos em rajada
+            try {
+                if (tmdbId != null && tmdbId.matches("[0-9]+") && !"0".equals(tmdbId)) {
+                    String sparql = "SELECT ?a WHERE { ?i wdt:" + (series ? "P4983" : "P4947") + " \"" + tmdbId + "\" . "
+                            + "?a schema:about ?i ; schema:isPartOf <https://pt.wikipedia.org/> . } LIMIT 1";
+                    org.json.JSONObject r = wjson("https://query.wikidata.org/sparql?format=json&query=" + Uri.encode(sparql));
+                    org.json.JSONArray rows = r.optJSONObject("results") == null ? null : r.optJSONObject("results").optJSONArray("bindings");
+                    if (rows != null && rows.length() > 0) {
+                        String url = rows.getJSONObject(0).getJSONObject("a").optString("value", "");
+                        int k = url.indexOf("/wiki/");
+                        if (k >= 0) {
+                            found = extract(Uri.decode(url.substring(k + 6)), series, false);
+                            if (found != null) how = "tmdb";
+                        }
+                    }
                 }
-            }
-            if (article == null && !q.isEmpty()) article = searchArticle(q, series);
-            if (article != null) {
-                org.json.JSONObject sum = wjson("https://pt.wikipedia.org/api/rest_v1/page/summary/" + Uri.encode(article.replace(' ', '_')));
-                if (!"disambiguation".equals(sum.optString("type"))) {
-                    String ex = sum.optString("extract", "").trim();
-                    if (ex.length() > 40) found = ex;
+                // Sem artigo pelo id: procura pelo nome (e pelo nome original), conferindo na descrição do
+                // artigo que é mesmo um filme ou uma série.
+                java.util.LinkedHashSet<String> names = new java.util.LinkedHashSet<>();
+                names.add(cleanTitle(m.title));
+                if (origName != null) names.add(cleanTitle(origName));
+                for (String q : names) {
+                    if (found != null || q.isEmpty()) continue;
+                    found = searchSynopsis(q, series);
+                    if (found != null) how = "search";
                 }
+            } catch (Exception e) {
+                android.util.Log.w("HolosInfo", "wiki " + m.sid + " tmdb=" + tmdbId + " " + e.getClass().getSimpleName() + " " + e.getMessage());
+                return null; // sem rede ou recusado: não marca como "não achou"
             }
-        } catch (Exception e) {
-            android.util.Log.w("HolosInfo", "wiki " + e.getClass().getSimpleName());
-            return null; // sem rede: não marca como "não achou"
         }
-        android.util.Log.i("HolosInfo", "wiki " + (series ? "series" : "vod") + " tmdb=" + (tmdbId != null) + " found=" + (found != null));
+        android.util.Log.i("HolosInfo", "wiki " + (series ? "series " : "vod ") + m.sid + " tmdb=" + tmdbId + " found=" + how);
         sp.edit().putString(m.skey, found != null ? found : "~" + now).apply();
         return found;
     }
@@ -439,32 +452,55 @@ public final class Sync {
     private static String cleanTitle(String t) {
         return t.replaceAll("\\[[^\\]]*\\]|\\([^)]*\\)", " ")
                 .replaceAll("(?i)\\b(dublado|legendado|dual|4k|fhd|hd|uhd|nacional|leg|dub)\\b", " ")
-                .replaceAll("^[A-Z]{2,3}\\s*[:|-]\\s*", "").replaceAll("[|:\\-]+\\s*$", "").replaceAll("\\s+", " ").trim();
+                .replaceAll("^[A-Z]{2,3}\\s*[:|-]\\s*", "").replaceAll("\\s(19|20)[0-9]{2}\\s*$", "")
+                .replaceAll("[|:\\-]+\\s*$", "").replaceAll("\\s+", " ").trim();
     }
 
-    /** Artigo da Wikipédia cujo título é o nome (ou "nome (filme)" / "nome (série de televisão)"). */
-    private static String searchArticle(String q, boolean series) throws IOException {
+    /** Resumo do artigo; check = só aceita se a descrição curta disser que é filme/série. */
+    private static String extract(String article, boolean series, boolean check) throws IOException {
+        org.json.JSONObject sum = wjson("https://pt.wikipedia.org/api/rest_v1/page/summary/" + Uri.encode(article.replace(' ', '_')));
+        if ("disambiguation".equals(sum.optString("type"))) return null;
+        if (check) {
+            String d = norm(sum.optString("description", ""));
+            boolean ok = series ? d.contains("serie") || d.contains("televis") || d.contains("anime") || d.contains("desenho") || d.contains("programa")
+                    : d.contains("filme") || d.contains("longa");
+            if (!ok) return null;
+        }
+        String ex = sum.optString("extract", "").trim();
+        return ex.length() > 40 ? ex : null;
+    }
+
+    /** Procura o nome na Wikipédia e testa os primeiros resultados parecidos (rótulo "(filme…)" primeiro). */
+    private static String searchSynopsis(String q, boolean series) throws IOException {
         org.json.JSONObject r = wjson("https://pt.wikipedia.org/w/rest.php/v1/search/title?limit=10&q=" + Uri.encode(q));
         org.json.JSONArray pages = r.optJSONArray("pages");
         if (pages == null) return null;
-        String want = norm(q), exact = null, tagged = null;
+        String want = norm(q);
+        java.util.List<String> tagged = new java.util.ArrayList<>(), plain = new java.util.ArrayList<>();
         for (int i = 0; i < pages.length(); i++) {
             org.json.JSONObject p = pages.optJSONObject(i);
             if (p == null) continue;
             String title = p.optString("title", "");
-            String n = norm(title);
-            String tag = title.contains("(") ? norm(title.substring(title.indexOf('(') + 1)) : "";
-            String base = title.contains("(") ? norm(title.substring(0, title.indexOf('('))) : n;
-            if (!base.equals(want)) continue;
+            int par = title.indexOf('(');
+            String base = norm(par > 0 ? title.substring(0, par) : title);
+            String tag = par > 0 ? norm(title.substring(par + 1)) : "";
+            if (!base.equals(want) && !(base.startsWith(want) && want.length() >= 6)) continue;
             boolean right = series ? tag.contains("serie") || tag.contains("televis") || tag.contains("desenho") || tag.contains("anime")
                     : tag.startsWith("filme");
-            if (right && tagged == null) tagged = title;
-            if (tag.isEmpty() && exact == null) exact = title;
+            if (right) tagged.add(title);
+            else if (tag.isEmpty()) plain.add(title);
         }
-        return tagged != null ? tagged : exact; // sem rótulo: o resumo de desambiguação é descartado depois
+        int tries = 0;
+        for (String t : tagged) { if (tries++ >= 2) break; String ex = extract(t, series, false); if (ex != null) return ex; }
+        tries = 0;
+        for (String t : plain) { if (tries++ >= 2) break; String ex = extract(t, series, true); if (ex != null) return ex; }
+        return null;
     }
 
     private static org.json.JSONObject wjson(String url) throws IOException {
+        long wait = wikiLast + 400 - System.currentTimeMillis();
+        if (wait > 0) try { Thread.sleep(wait); } catch (InterruptedException ignored) { }
+        wikiLast = System.currentTimeMillis();
         HttpURLConnection conn = (HttpURLConnection) new URL(url).openConnection();
         conn.setConnectTimeout(10000);
         conn.setReadTimeout(15000);
