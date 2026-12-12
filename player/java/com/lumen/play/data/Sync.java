@@ -436,7 +436,12 @@ public final class Sync {
                 if (origName != null) names.add(cleanTitle(origName));
                 for (String q : names) {
                     if (found != null || q.isEmpty()) continue;
-                    found = searchSynopsis(q, series);
+                    String yr = m.year;
+                    if (yr == null) {
+                        java.util.regex.Matcher ym = java.util.regex.Pattern.compile("\\b(19|20)[0-9]{2}\\b").matcher(m.title);
+                        if (ym.find()) yr = ym.group();
+                    }
+                    found = searchSynopsis(q, series, names, yr);
                     if (found != null) how = "search";
                 }
             } catch (Exception e) {
@@ -473,7 +478,13 @@ public final class Sync {
     }
 
     /** Procura o nome na Wikipédia e testa os primeiros resultados parecidos (rótulo "(filme…)" primeiro). */
-    private static String searchSynopsis(String q, boolean series) throws IOException {
+    private static boolean kindOk(String d, boolean series) {
+        return series ? d.contains("serie") || d.contains("televis") || d.contains("anime") || d.contains("desenho")
+                || d.contains("programa") || d.contains("animacao") || d.contains("novela") || d.contains("reality")
+                : d.contains("filme") || d.contains("longa") || d.contains("animacao");
+    }
+
+    private static String searchSynopsis(String q, boolean series, java.util.Collection<String> names, String year) throws IOException {
         org.json.JSONObject r = wjson("https://pt.wikipedia.org/w/rest.php/v1/search/title?limit=10&q=" + Uri.encode(q));
         org.json.JSONArray pages = r.optJSONArray("pages");
         if (pages == null) return null;
@@ -505,10 +516,18 @@ public final class Sync {
         for (int i = 0; hits != null && i < Math.min(3, hits.length()); i++) {
             String title = hits.optJSONObject(i) == null ? null : hits.optJSONObject(i).optString("title", null);
             if (title == null) continue;
-            String ex = extract(title, series, true);
-            if (ex == null) continue;
+            org.json.JSONObject sum = wjson("https://pt.wikipedia.org/api/rest_v1/page/summary/" + Uri.encode(title.replace(' ', '_')));
+            if ("disambiguation".equals(sum.optString("type"))) continue;
+            String d = norm(sum.optString("description", ""));
+            if (!kindOk(d, series)) continue;
+            String ex = sum.optString("extract", "").trim();
+            if (ex.length() <= 40) continue;
             String head = norm(ex.length() > 300 ? ex.substring(0, 300) : ex);
-            if (head.contains(want) || norm(title).contains(want)) return ex;
+            boolean named = false;
+            for (String n : names) { String w = norm(n); if (!w.isEmpty() && (head.contains(w) || norm(title).contains(w))) named = true; }
+            // Artigo com o nome original (ex.: "Avengers: Infinity War"): aceita o 1º resultado se o ano bater.
+            boolean byYear = i == 0 && year != null && year.length() == 4 && (d.contains(year) || head.contains(year));
+            if (named || byYear) return ex;
         }
         return null;
     }
