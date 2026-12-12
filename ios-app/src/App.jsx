@@ -56,6 +56,7 @@ export default function App() {
   const cat = useMemo(() => (rawCat ? indexCatalog(rawCat, locked, isAdultCat, hidden || []) : null), [rawCat, locked, hidden]);
   const [options, setOptions] = useState(null);
   const [switcher, setSwitcher] = useState(false);
+  const [setKey, setSetKey] = useState(0); // engrenagem: sempre volta ao mosaico de Ajustes
   const [artFor, setArtFor] = useState(null); // "Trocar capa"
   const [catTarget, setCatTarget] = useState({ movie: null, series: null }); // "Ver todos" do Início
 
@@ -349,11 +350,11 @@ export default function App() {
       }
       // Motor VLC: filmes e episódios abrem nele (qualquer formato, áudio e legendas). Ao vivo usa o player
       // da Apple (Picture-in-Picture) e só cai no VLC se ele falhar.
-      const vlc = async (url, isLive) => {
+      const vlc = async (url, isLive, handoff = !isLive, at = startAt) => {
         let sub;
         try {
           sub = await VlcPlayer.addListener('progress', (d) => !isLive && saveProgress(meta, d));
-          const res = await VlcPlayer.play({ url, title, startAt, live: isLive, idleMin: prefs.idleMin, airplayHandoff: !isLive && !unsupportedOnIOS(sources[0]) });
+          const res = await VlcPlayer.play({ url, title, startAt: at, live: isLive, idleMin: prefs.idleMin, airplayHandoff: handoff });
           if (res && res.airplay) {
             // AirPlay escolhido: o VLC não transmite vídeo. Reabre no player da Apple, no mesmo ponto, com o
             // endereço do iPad na rede (a Apple TV busca o vídeo pelo proxy do app).
@@ -366,10 +367,21 @@ export default function App() {
               if (r && r.url) airUrl = r.url;
             } catch {}
             sub = await NativePlayer.addListener('progress', (d) => saveProgress(meta, d));
-            const r2 = await NativePlayer.play({ url: airUrl, title, startAt: res.position || startAt, live: false, idleMin: prefs.idleMin, ua: 'vlc' });
-            saveProgress(meta, r2);
-            afterPlay(meta, r2);
-            return { ok: true };
+            try {
+              const r2 = await NativePlayer.play({ url: airUrl, title, startAt: res.position || startAt, live: false, idleMin: prefs.idleMin, ua: 'vlc' });
+              saveProgress(meta, r2);
+              afterPlay(meta, r2);
+              return { ok: true };
+            } catch (e) {
+              // Formato que o AirPlay não leva (MKV/AVI, ou o player da Apple recusou): avisa e volta ao VLC no iPad.
+              if (sub) sub.remove();
+              sub = null;
+              await dialog.confirm('Este vídeo não pode ir por AirPlay', {
+                sub: `${unsupportedOnIOS(sources[0]) ? 'Ele está em MKV/AVI, formato que a Apple não transmite.' : (e && e.message) || ''}\n\nNo botão AirPlay, escolha "Alto-falante do iPad" para voltar a ver aqui. Outra versão do título (sem [4K] ou MKV) pode funcionar na TV.`,
+                ok: 'Continuar no iPad',
+              });
+              return vlc(url, false, false, res.position || startAt);
+            }
           }
           if (!isLive) {
             saveProgress(meta, res);
@@ -576,7 +588,7 @@ export default function App() {
             Ajustes
           </button>
         </div>
-        {tab === 'Ajustes' && <Settings ctx={ctx} />}
+        {tab === 'Ajustes' && <Settings key={setKey} ctx={ctx} />}
       </div>
     ) : (
       <Spinner label={loading || 'Carregando'} />
@@ -590,7 +602,7 @@ export default function App() {
         {tab === 'Filmes' && <Catalog ctx={ctx} kind="movie" key="movie" target={catTarget.movie} />}
         {tab === 'Séries' && <Catalog ctx={ctx} kind="series" key="series" target={catTarget.series} />}
         {tab === 'TV ao Vivo' && <Live ctx={ctx} />}
-        {tab === 'Ajustes' && <Settings ctx={ctx} />}
+        {tab === 'Ajustes' && <Settings key={setKey} ctx={ctx} />}
         {tab === 'Busca' && <Search ctx={ctx} />}
       </>
     );
@@ -599,7 +611,7 @@ export default function App() {
   return (
     <div className="app">
       <div className="ambient" />
-      <NavBar tab={tab} onTab={setTab} person={person} onAvatar={() => setSwitcher(true)} />
+      <NavBar tab={tab} onTab={(t) => (t === 'Ajustes' && setSetKey((n) => n + 1), setTab(t))} person={person} onAvatar={() => setSwitcher(true)} />
       {artFor && (
         <ArtPicker
           item={artFor}

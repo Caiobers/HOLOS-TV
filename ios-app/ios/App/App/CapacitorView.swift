@@ -15,6 +15,8 @@ public struct CapacitorView: UIViewControllerRepresentable {
 /// mexer no project.pbxproj).
 class HolosBridgeViewController: CAPBridgeViewController {
     override func capacitorDidLoad() {
+        // Barra de status clara no app; os players a escondem (tela cheia de verdade).
+        bridge?.statusBarStyle = .lightContent
         super.capacitorDidLoad()
         bridge?.registerPluginInstance(NativePlayerPlugin())
     }

@@ -201,7 +201,7 @@ final class VlcPlayerViewController: UIViewController, UIGestureRecognizerDelega
         controls.addSubview(closeGlass)
 
         // Alto à direita: cápsula com Velocidade, Áudio e Legendas e AirPlay.
-        let pill = GlassKit.surface(radius: 22)
+        let pill = GlassKit.surface(radius: 22, capsule: true)
         controls.addSubview(pill)
         let stack = UIStackView()
         stack.translatesAutoresizingMaskIntoConstraints = false

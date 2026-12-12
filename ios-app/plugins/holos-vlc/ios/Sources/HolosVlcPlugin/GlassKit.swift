@@ -22,12 +22,19 @@ enum GlassKit {
     }
 
     /// Superfície de vidro com cantos contínuos (squircle).
-    static func surface(radius: CGFloat) -> UIVisualEffectView {
+    /// capsule: pílula/círculo (pontas sempre redondas, qualquer tamanho).
+    static func surface(radius: CGFloat, capsule: Bool = false) -> UIVisualEffectView {
         let v = UIVisualEffectView(effect: effect())
         v.translatesAutoresizingMaskIntoConstraints = false
         v.layer.cornerRadius = radius
         v.layer.cornerCurve = .continuous
         v.clipsToBounds = true
+        #if compiler(>=6.2)
+        if #available(iOS 26.0, *) {
+            // O vidro do iOS 26 desenha a própria forma: sem isto ele aparece quadrado até a primeira animação.
+            v.cornerConfiguration = capsule ? .capsule() : .corners(radius: .fixed(radius))
+        }
+        #endif
         if !hasRealGlass {
             v.layer.borderWidth = 0.5
             v.layer.borderColor = UIColor(white: 1, alpha: 0.22).cgColor
@@ -43,7 +50,7 @@ enum GlassKit {
 
     /// Botão redondo de vidro com um SF Symbol.
     static func circleButton(symbol: String, size: CGFloat, pointSize: CGFloat, weight: UIImage.SymbolWeight = .semibold) -> (UIVisualEffectView, UIButton) {
-        let glass = surface(radius: size / 2)
+        let glass = surface(radius: size / 2, capsule: true)
         let button = UIButton(type: .system)
         button.translatesAutoresizingMaskIntoConstraints = false
         button.tintColor = .white
