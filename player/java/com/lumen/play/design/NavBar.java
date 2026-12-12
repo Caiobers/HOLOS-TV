@@ -30,6 +30,11 @@ public final class NavBar extends FrameLayout {
     private Listener listener;
     private final Runnable commit = () -> { if (listener != null) listener.onTab(selected); };
     private boolean hidden;
+    /** Avatar da pessoa ativa no canto esquerdo: OK abre "Quem está assistindo?" (como no iPad). */
+    private final FrameLayout avatarBox;
+    private Avatar avatar;
+    private Runnable onAvatar;
+    private String avatarKey;
 
     public NavBar(Context c) {
         super(c);
@@ -69,10 +74,41 @@ public final class NavBar extends FrameLayout {
         gl.leftMargin = Theme.dp(12);
         side.addView(roundBox(c, tabs[SETTINGS]), gl);
         addView(side, new FrameLayout.LayoutParams(-2, -2, Gravity.END | Gravity.TOP));
+        // Avatar: botão redondo de vidro no canto esquerdo, na altura da pílula.
+        avatarBox = new FrameLayout(c);
+        avatarBox.setPadding(Theme.dp(6), Theme.dp(6), Theme.dp(6), Theme.dp(6));
+        avatarBox.setBackground(Theme.glass(0xE616161B, 0x24FFFFFF, Theme.R_PILL));
+        avatarBox.setClipChildren(false);
+        avatarBox.setClipToPadding(false);
+        avatarBox.setElevation(Theme.dp(8));
+        addView(avatarBox, new FrameLayout.LayoutParams(-2, -2, Gravity.START | Gravity.TOP));
 
         tabs[HOME].setSelectedTab(true);
         tabs[SETTINGS].setFocusable(false); // só a partir da barra (ver focusWatch)
         tabs[SEARCH].setFocusable(false);
+    }
+
+    /** Mostra a pessoa ativa (nome decide a foto/inicial). Chamado ao abrir e ao trocar de pessoa. */
+    public void setUser(String name, int color) {
+        String key = name + "|" + color;
+        if (key.equals(avatarKey)) return;
+        avatarKey = key;
+        boolean hadFocus = avatar != null && avatar.isFocused();
+        avatarBox.removeAllViews();
+        avatar = new Avatar(getContext(), name, color, true);
+        avatar.setContentDescription("Trocar de pessoa (" + name + ")");
+        avatar.setFocusable(hadFocus);
+        avatar.setOnClickListener(v -> { if (onAvatar != null) onAvatar.run(); });
+        avatarBox.addView(avatar, new FrameLayout.LayoutParams(Theme.dp(38), Theme.dp(38)));
+        if (hadFocus) avatar.requestFocus();
+    }
+
+    public void setOnAvatar(Runnable r) { onAvatar = r; }
+
+    public View avatar() { return avatar; }
+
+    private void setAvatarFocusable(boolean f) {
+        if (avatar != null) avatar.setFocusable(f);
     }
 
     private static LinearLayout roundBox(Context c, View tab) {
@@ -95,6 +131,7 @@ public final class NavBar extends FrameLayout {
         boolean inBar = n != null && n != this && isAncestorOf(n);
         tabs[SETTINGS].setFocusable(inBar && !hidden);
         tabs[SEARCH].setFocusable(inBar && !hidden);
+        setAvatarFocusable(inBar && !hidden);
     };
 
     private boolean isAncestorOf(View v) {
@@ -138,6 +175,7 @@ public final class NavBar extends FrameLayout {
                 .setDuration(Theme.DUR + 80).setInterpolator(Theme.OUT).start();
         boolean inBar = isAncestorOf(findFocus() == null ? this : findFocus());
         for (Tab t : tabs) t.setFocusable(!h && ((t.index != SETTINGS && t.index != SEARCH) || inBar));
+        setAvatarFocusable(!h && inBar);
     }
 
     /** Lupa desenhada à mão (sem ícones/fontes extras no APK). */

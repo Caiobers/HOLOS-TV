@@ -68,6 +68,8 @@ public final class MainActivity extends Activity implements Screen.Host, NavBar.
 
         nav = new NavBar(this);
         nav.setListener(this);
+        nav.setOnAvatar(() -> showWho(false));
+        refreshNavUser();
         root.addView(nav, new FrameLayout.LayoutParams(-1, -2, Gravity.TOP));
 
         hud = Theme.text(this, "", Theme.T_BODY, Theme.TEXT, Theme.MED);
@@ -121,6 +123,7 @@ public final class MainActivity extends Activity implements Screen.Host, NavBar.
 
     @Override
     public void refreshAll() {
+        refreshNavUser();
         for (Screen s : screens) if (s != null) s.onCatalogChanged();
     }
 
@@ -128,10 +131,17 @@ public final class MainActivity extends Activity implements Screen.Host, NavBar.
     @Override
     public void chooseUser() { showWho(false); }
 
+    /** Avatar do canto esquerdo da barra = pessoa ativa. */
+    private void refreshNavUser() {
+        String id = Users.active(this);
+        if (id != null) nav.setUser(Users.name(this, id), Users.color(this, id));
+    }
+
     private void showWho(boolean exitOnBack) {
         showOverlay(new WhoScreen(this, id -> {
             boolean changed = !id.equals(Users.active(this));
             Users.setActive(this, id);
+            refreshNavUser();
             closeOverlay();
             if (changed) for (Screen s : screens) if (s != null) s.onCatalogChanged();
             hint("Olá, " + Users.name(this, id) + "!");

@@ -87,8 +87,8 @@ public final class SeriesScreen implements Screen {
         ImageView pi = new ImageView(c);
         pi.setScaleType(ImageView.ScaleType.CENTER_CROP);
         poster.addView(pi, new FrameLayout.LayoutParams(-1, -1));
-        Images.load(pi, s.poster, Theme.dp(176), Theme.dp(264));
-        left.addView(poster, new LinearLayout.LayoutParams(Theme.dp(176), Theme.dp(264)));
+        Images.load(pi, s.poster, Theme.dp(150), Theme.dp(225));
+        left.addView(poster, new LinearLayout.LayoutParams(Theme.dp(150), Theme.dp(225)));
         title = Theme.text(c, s.title, Theme.T_LARGE - 4, Theme.TEXT, Theme.BOLD);
         title.setSingleLine(false);
         title.setMaxLines(2);
@@ -109,7 +109,8 @@ public final class SeriesScreen implements Screen {
         plot.setEllipsize(TextUtils.TruncateAt.END);
         plot.setLineSpacing(Theme.dp(2), 1f);
         left.addView(plot, lp(-1, 12));
-        body.addView(left, new LinearLayout.LayoutParams(Theme.dp(320), -1));
+        // Largura que cabe Assistir/Continuar + Minha Lista + joinhas sem invadir a lista de episódios.
+        body.addView(left, new LinearLayout.LayoutParams(Theme.dp(420), -1));
 
         LinearLayout right = new LinearLayout(c);
         right.setOrientation(LinearLayout.VERTICAL);
@@ -137,7 +138,7 @@ public final class SeriesScreen implements Screen {
         list.setAdapter(adapter);
         right.addView(list, new LinearLayout.LayoutParams(-1, 0, 1f));
         LinearLayout.LayoutParams rl = new LinearLayout.LayoutParams(0, -1, 1f);
-        rl.leftMargin = Theme.dp(36);
+        rl.leftMargin = Theme.dp(44);
         body.addView(right, rl);
 
         list.setOnItemClickListener((p, v, pos, id) -> playEpisode(adapter.get(pos)));

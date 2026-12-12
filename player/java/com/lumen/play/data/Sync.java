@@ -364,14 +364,78 @@ public final class Sync {
     /** Completa um filme com sinopse, gênero, ano, duração e arte larga (get_vod_info). */
     public static void vodInfo(Context c, Media m) throws IOException {
         if (m.sid == null || !Store.XTREAM.equals(Store.type(c))) return;
-        org.json.JSONObject info = json(c, api(c, "get_vod_info") + "&vod_id=" + Uri.encode(m.sid)).optJSONObject("info");
-        fillInfo(m, info);
+        org.json.JSONObject info = null;
+        try {
+            info = json(c, api(c, "get_vod_info") + "&vod_id=" + Uri.encode(m.sid)).optJSONObject("info");
+            fillInfo(m, info);
+        } finally {
+            logInfo("vod", m, info);
+            if (m.synopsis == null) m.synopsis = fallbackSynopsis(c, m, "movie");
+        }
+    }
+
+    /** Diagnóstico sem dados da conta: que campos vieram e o tamanho da sinopse (logcat HolosInfo). */
+    private static void logInfo(String what, Media m, org.json.JSONObject info) {
+        StringBuilder k = new StringBuilder();
+        if (info != null) for (java.util.Iterator<String> it = info.keys(); it.hasNext(); ) k.append(it.next()).append(',');
+        android.util.Log.i("HolosInfo", what + " " + m.sid + " info=" + (info == null ? "null" : "{" + k + "}")
+                + " plot=" + (m.synopsis == null ? 0 : m.synopsis.length()));
+    }
+
+    /**
+     * Sinopse de reserva quando o servidor não manda (plot/description vazios): busca o título no
+     * iTunes Search (só o nome do título vai na consulta) e guarda o resultado para não perguntar de novo.
+     */
+    static String fallbackSynopsis(Context c, Media m, String media) {
+        if (m.title == null || m.skey == null) return null;
+        android.content.SharedPreferences sp = c.getSharedPreferences("synopsis", Context.MODE_PRIVATE);
+        String cached = sp.getString(m.skey, null);
+        long now = System.currentTimeMillis();
+        if (cached != null) {
+            if (!cached.startsWith("~")) return cached;
+            long at = parseLong(cached.substring(1));
+            if (now - at < 3L * 24 * 3600 * 1000) return null; // não achou há pouco: tenta de novo em 3 dias
+        }
+        String q = m.title.replaceAll("\\[[^\\]]*\\]|\\([^)]*\\)", " ")
+                .replaceAll("(?i)\\b(dublado|legendado|dual|4k|fhd|hd|uhd|nacional)\\b", " ")
+                .replaceAll("^[A-Z]{2,3}\\s*[:|-]\\s*", "").replaceAll("[|:\\-]+\\s*$", "").replaceAll("\\s+", " ").trim();
+        if (q.isEmpty()) return null;
+        String found = null;
+        try {
+            String url = "https://itunes.apple.com/search?country=BR&lang=pt_br&limit=5&media=" + media
+                    + ("tvShow".equals(media) ? "&entity=tvSeason" : "&entity=movie") + "&term=" + Uri.encode(q);
+            org.json.JSONArray r = json(c, url).optJSONArray("results");
+            String want = norm(q);
+            for (int i = 0; r != null && i < r.length() && found == null; i++) {
+                org.json.JSONObject o = r.optJSONObject(i);
+                if (o == null) continue;
+                String name = first(o, "tvShow".equals(media) ? "artistName" : "trackName");
+                if (name == null) name = first(o, "collectionName");
+                String d = first(o, "longDescription");
+                if (d == null) d = first(o, "description");
+                if (d == null || name == null) continue;
+                String n = norm(name);
+                if (n.equals(want) || n.startsWith(want) || want.startsWith(n)) found = d;
+            }
+        } catch (Exception e) {
+            android.util.Log.w("HolosInfo", "itunes " + e.getClass().getSimpleName());
+            return null; // sem rede: não marca como "não achou"
+        }
+        android.util.Log.i("HolosInfo", "itunes " + media + " " + (found != null));
+        sp.edit().putString(m.skey, found != null ? found : "~" + now).apply();
+        return found;
+    }
+
+    private static String norm(String s) {
+        String n = java.text.Normalizer.normalize(s.toLowerCase(java.util.Locale.ROOT), java.text.Normalizer.Form.NFD);
+        return n.replaceAll("\\p{M}", "").replaceAll("[^a-z0-9]+", " ").trim();
     }
 
     private static void fillInfo(Media m, org.json.JSONObject info) {
         if (info == null) return;
         m.synopsis = first(info, "plot");
         if (m.synopsis == null) m.synopsis = first(info, "description");
+        if (m.synopsis == null) m.synopsis = first(info, "overview");
         m.genre = first(info, "genre");
         String date = first(info, "releasedate");
         if (date == null) date = first(info, "releaseDate");
@@ -394,8 +458,16 @@ public final class Sync {
     public static java.util.List<Media> seriesInfo(Context c, Media s) throws IOException {
         java.util.List<Media> out = new java.util.ArrayList<>();
         if (s.sid == null) return out;
-        org.json.JSONObject o = json(c, api(c, "get_series_info") + "&series_id=" + Uri.encode(s.sid));
+        org.json.JSONObject o;
+        try {
+            o = json(c, api(c, "get_series_info") + "&series_id=" + Uri.encode(s.sid));
+        } catch (IOException e) {
+            if (s.synopsis == null) s.synopsis = fallbackSynopsis(c, s, "tvShow");
+            throw e;
+        }
         fillInfo(s, o.optJSONObject("info"));
+        logInfo("series", s, o.optJSONObject("info"));
+        if (s.synopsis == null) s.synopsis = fallbackSynopsis(c, s, "tvShow");
         org.json.JSONObject eps = o.optJSONObject("episodes");
         if (eps == null) return out;
         java.util.List<String> seasons = new java.util.ArrayList<>();
