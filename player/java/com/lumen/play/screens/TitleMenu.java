@@ -7,7 +7,7 @@ import com.lumen.play.data.Media;
 import com.lumen.play.util.Bg;
 
 /**
- * Segurar OK num título: pergunta se adiciona (ou tira) da Minha Lista. Num item do Continuar Assistindo:
+ * Segurar OK num título: Minha Lista ou Trocar capa. Num item do Continuar Assistindo:
  * episódio → "Ir para Episódios" ou "Remover"; filme → "Remover" ou Minha Lista.
  */
 final class TitleMenu {
@@ -22,8 +22,10 @@ final class TitleMenu {
     static void list(Context c, Screen.Host host, Media m, Runnable changed) {
         if (m == null || m.skey == null) return;
         boolean fav = Db.get(c).isFav(m.skey);
-        String q = fav ? "Deseja remover " + m.title + " da Minha Lista?" : "Deseja adicionar " + m.title + " à Minha Lista?";
-        host.openPopup(new ConfirmScreen(c, host, q, fav ? "Remover" : "Adicionar", () -> toggle(c, host, m, changed)));
+        // Minha Lista e Trocar capa (como no iPad).
+        host.openPopup(new OptionsScreen(c, host, m.title, null,
+                new String[] {fav ? "Remover da Minha Lista" : "Adicionar à Minha Lista", "Trocar capa"},
+                new Runnable[] {() -> toggle(c, host, m, changed), () -> host.openPopup(new ArtPicker(c, host, m))}));
     }
 
     static void toggle(Context c, Screen.Host host, Media m, Runnable changed) {
@@ -64,7 +66,7 @@ final class TitleMenu {
         }
         boolean fav = Db.get(c).isFav(m.skey);
         host.openPopup(new OptionsScreen(c, host, m.title, null,
-                new String[] {"Remover do Continuar Assistindo", fav ? "Remover da Minha Lista" : "Adicionar à Minha Lista"},
-                new Runnable[] {remove, () -> toggle(c, host, m, changed)}));
+                new String[] {"Remover do Continuar Assistindo", fav ? "Remover da Minha Lista" : "Adicionar à Minha Lista", "Trocar capa"},
+                new Runnable[] {remove, () -> toggle(c, host, m, changed), () -> host.openPopup(new ArtPicker(c, host, m))}));
     }
 }

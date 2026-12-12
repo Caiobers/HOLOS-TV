@@ -58,7 +58,7 @@ public final class Db extends SQLiteOpenHelper {
         instProfile = null;
     }
 
-    private Db(Context c, String name) { super(c, name, null, 8); }
+    private Db(Context c, String name) { super(c, name, null, 9); }
 
     @Override
     public void onConfigure(SQLiteDatabase db) {
@@ -82,6 +82,7 @@ public final class Db extends SQLiteOpenHelper {
         createRate(db);
         createArt(db);
         createV8(db);
+        createV9(db);
     }
 
     /** v8: ocultos, episódios já assistidos (por pessoa) e a série de cada episódio (próximo episódio). */
@@ -90,6 +91,15 @@ public final class Db extends SQLiteOpenHelper {
                 + "PRIMARY KEY (kind, what, id))");
         db.execSQL("CREATE TABLE IF NOT EXISTS seen (usr TEXT NOT NULL, skey TEXT NOT NULL, ts INTEGER, PRIMARY KEY (usr, skey))");
         db.execSQL("CREATE TABLE IF NOT EXISTS epi (skey TEXT PRIMARY KEY, series TEXT NOT NULL)");
+    }
+
+    /** v9: capa escolhida à mão (Trocar capa): a atualização automática não sobrescreve. */
+    private static void createV9(SQLiteDatabase db) {
+        try {
+            db.execSQL("ALTER TABLE art ADD COLUMN manual INTEGER DEFAULT 0");
+        } catch (android.database.SQLException ignored) {
+            // coluna já existe
+        }
     }
 
     /** v7: capas e fundos em resolução maior (ficha get_vod_info/get_series_info) dos itens da Minha Lista. */
@@ -139,6 +149,7 @@ public final class Db extends SQLiteOpenHelper {
         if (oldV < 6) createRate(db);
         if (oldV < 7) createArt(db);
         if (oldV < 8) createV8(db);
+        if (oldV < 9) createV9(db);
     }
 
     /** Guia de programação (XMLTV): só dos canais da lista e de poucas horas atrás até ~1 dia e meio à frente. */
@@ -317,7 +328,7 @@ public final class Db extends SQLiteOpenHelper {
         // Minha Lista e filmes começados (Continuar Assistindo).
         try (Cursor c = getReadableDatabase().rawQuery("SELECT i.skey, i.sid, i.kind FROM (SELECT skey FROM fav UNION "
                 + "SELECT skey FROM hist WHERE kind='vod' AND pos > 30000) f JOIN item i ON i.skey=f.skey "
-                + "LEFT JOIN art a ON a.skey=i.skey WHERE i.kind IN ('vod','series') AND i.sid IS NOT NULL AND (a.skey IS NULL "
+                + "LEFT JOIN art a ON a.skey=i.skey WHERE i.kind IN ('vod','series') AND i.sid IS NOT NULL AND COALESCE(a.manual, 0)=0 AND (a.skey IS NULL "
                 + "OR a.ts < ? OR (a.poster IS NULL AND a.ts < ?)) GROUP BY i.skey ORDER BY a.ts LIMIT " + limit,
                 new String[] {String.valueOf(System.currentTimeMillis() - 30L * 86_400_000L),
                         String.valueOf(System.currentTimeMillis() - 3L * 86_400_000L)})) {
@@ -361,10 +372,41 @@ public final class Db extends SQLiteOpenHelper {
     /** Marca as capas da Minha Lista para buscar de novo (Ajustes e atualização da madrugada). Devolve quantos. */
     public int staleMyListArt() {
         SQLiteDatabase db = getWritableDatabase();
-        db.execSQL("UPDATE art SET ts=0 WHERE skey IN (SELECT skey FROM fav)");
+        db.execSQL("UPDATE art SET ts=0 WHERE skey IN (SELECT skey FROM fav) AND COALESCE(manual, 0)=0");
         try (Cursor c = db.rawQuery("SELECT COUNT(DISTINCT f.skey) FROM fav f JOIN item i ON i.skey=f.skey "
                 + "WHERE i.kind IN ('vod','series')", null)) {
             return c.moveToFirst() ? c.getInt(0) : 0;
+        }
+    }
+
+    /** Capa escolhida à mão em "Trocar capa" (wide pode ser null: aí a capa faz as vezes de fundo). */
+    public void setManualArt(String skey, String poster, String wide) {
+        ContentValues v = new ContentValues();
+        v.put("skey", skey);
+        v.put("poster", poster);
+        v.put("backdrop", wide);
+        v.put("ts", System.currentTimeMillis());
+        v.put("manual", 1);
+        getWritableDatabase().insertWithOnConflict("art", null, v, SQLiteDatabase.CONFLICT_REPLACE);
+    }
+
+    /** Volta à capa do provedor (a próxima atualização busca de novo). */
+    public void clearManualArt(String skey) {
+        getWritableDatabase().delete("art", "skey=? AND manual=1", new String[] {skey});
+    }
+
+    public String nameOf(String skey) {
+        try (Cursor c = getReadableDatabase().rawQuery("SELECT name FROM item WHERE skey=? LIMIT 1", new String[] {skey})) {
+            return c.moveToFirst() ? c.getString(0) : null;
+        }
+    }
+
+    /** {poster, backdrop} escolhidos à mão, ou null. */
+    public String[] manualArt(String skey) {
+        if (skey == null) return null;
+        try (Cursor c = getReadableDatabase().rawQuery("SELECT poster, backdrop FROM art WHERE skey=? AND manual=1",
+                new String[] {skey})) {
+            return c.moveToFirst() ? new String[] {c.getString(0), c.getString(1)} : null;
         }
     }
 
@@ -598,7 +640,7 @@ public final class Db extends SQLiteOpenHelper {
         List<Media> out = new ArrayList<>();
         // Card largo: fundo 16:9 do filme (tabela art) quando existe; a capa em pé fica cortada numa faixa.
         try (Cursor c = getReadableDatabase().rawQuery("SELECT h.skey, h.kind, h.name, h.sub, h.logo, h.url, h.pos, h.dur, "
-                + "a.backdrop FROM hist h LEFT JOIN art a ON a.skey=h.skey "
+                + "a.backdrop, a.manual, a.poster FROM hist h LEFT JOIN art a ON a.skey=h.skey "
                 + "WHERE h.usr=? AND h.kind IN ('vod','episode') AND h.pos > 30000 AND NOT " + done("h.") + " "
                 + "AND h.skey NOT IN (SELECT skey FROM seen WHERE usr=h.usr) "
                 + (app != null && Prefs.locked(app) ? "AND h.skey NOT IN (SELECT i.skey FROM item i JOIN cat k ON k.kind=i.kind "
@@ -619,6 +661,7 @@ public final class Db extends SQLiteOpenHelper {
                 }
                 m.resumeMs = pos;
                 m.backdrop = c.getString(8);
+                if (!c.isNull(9) && c.getInt(9) == 1 && c.getString(10) != null) m.poster = c.getString(10); // capa trocada à mão
                 out.add(m);
             }
         }
