@@ -112,7 +112,7 @@ final class MediaHistory {
     static synchronized List<ContinueRepo.Item> load(Context c) {
         List<ContinueRepo.Item> out = new ArrayList<>();
         for (Entry e : trim(read(c))) {
-            if (isSpotify(e.pkg)) continue; // o Spotify fica no widget dele, ao lado do Dock
+            if (isSpotify(e.pkg)) continue; // o Spotify fica no widget Tocando agora
             AppRepo.App a = AppRepo.get(e.pkg);
             if (a == null) continue; // app desinstalado
             ContinueRepo.Item it = new ContinueRepo.Item();
@@ -128,36 +128,23 @@ final class MediaHistory {
         return out;
     }
 
-    /** "Tocando agora": a sessão atual, com a capa do histórico se já tiver sido baixada. */
-    static synchronized ContinueRepo.Item nowPlaying(Context c) {
-        Entry e = current;
-        if (e == null) return null;
-        AppRepo.App a = AppRepo.get(e.pkg);
-        if (a == null) return null;
-        ContinueRepo.Item it = new ContinueRepo.Item();
-        it.kind = ContinueRepo.MEDIA;
-        it.pkg = e.pkg;
-        it.title = e.title;
-        it.subtitle = e.sub == null ? a.label : e.sub + " · " + a.label;
-        it.playing = e.state == 3;
-        for (Entry h : read(c)) if (h.pkg.equals(e.pkg) && h.title.equals(e.title)) it.image = h.art;
-        return it;
-    }
-
     /**
-     * Widget do Spotify: a sessão atual; sem sessão, a última faixa ouvida (pausada).
-     * it.when = 0 marca "sem sessão" (o play então abre o Spotify se a tecla de mídia não acordar o app).
+     * Widget "Tocando agora": a sessão do Spotify; senão a de outro app tocando (YouTube...);
+     * senão a última faixa ouvida no Spotify (pausada).
+     * it.when = 0 marca "sem sessão" (o play então acorda o Spotify ou abre o app).
      */
-    static synchronized ContinueRepo.Item spotify(Context c, String pkg) {
-        Entry e = spotify;
+    static synchronized ContinueRepo.Item widget(Context c, String spotifyPkg) {
+        Entry e = spotify, other = current;
+        boolean otherOk = other != null && AppRepo.get(other.pkg) != null;
+        // Spotify pausado com outro app tocando: mostra o que está tocando.
+        if (otherOk && (e == null || e.state != 3 && other.state == 3)) e = other;
         boolean live = e != null;
         if (!live) {
             for (Entry h : read(c)) if (isSpotify(h.pkg)) { e = h; break; }
         }
         ContinueRepo.Item it = new ContinueRepo.Item();
         it.kind = ContinueRepo.MEDIA;
-        it.pkg = e != null ? e.pkg : pkg;
-        if (AppRepo.get(it.pkg) == null) it.pkg = pkg;
+        it.pkg = e != null && AppRepo.get(e.pkg) != null ? e.pkg : spotifyPkg;
         if (e != null) {
             it.title = e.title;
             it.subtitle = e.sub;
