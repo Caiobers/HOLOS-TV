@@ -157,6 +157,11 @@ public class NativePlayerPlugin: CAPPlugin, CAPBridgedPlugin, AVPlayerViewContro
         let ua = call.getString("ua")
 
         DispatchQueue.main.async {
+            // Em Picture-in-Picture: troca o conteúdo da janelinha (outro canal ou título) em vez de abrir outro player.
+            if self.inPip, let player = self.player, let old = self.pendingCall {
+                self.swapInPip(player: player, old: old, call: call, url: url, title: title, live: live, startAt: startAt, ua: ua)
+                return
+            }
             self.finish(error: nil)
 
             let session = AVAudioSession.sharedInstance()
@@ -234,6 +239,55 @@ public class NativePlayerPlugin: CAPPlugin, CAPBridgedPlugin, AVPlayerViewContro
                 player.play()
             }
         }
+    }
+
+    private func swapInPip(player: AVPlayer, old: CAPPluginCall, call: CAPPluginCall, url: URL, title: String, live: Bool, startAt: Double, ua: String?) {
+        let result = state()
+        if let o = endObserver { NotificationCenter.default.removeObserver(o) }
+        endObserver = nil
+        statusObserver?.invalidate()
+        statusObserver = nil
+        stopIdle()
+
+        let item = AVPlayerItem(asset: NativePlayerPlugin.asset(url, ua: ua))
+        item.preferredForwardBufferDuration = live ? 4 : 0
+        let titleItem = AVMutableMetadataItem()
+        titleItem.identifier = .commonIdentifierTitle
+        titleItem.value = title as NSString
+        titleItem.extendedLanguageTag = "und"
+        item.externalMetadata = [titleItem]
+
+        pendingCall = call
+        didSeek = startAt < 2 || live
+        ended = false
+        if !live {
+            endObserver = NotificationCenter.default.addObserver(
+                forName: .AVPlayerItemDidPlayToEndTime, object: item, queue: .main
+            ) { [weak self] _ in
+                guard let self = self else { return }
+                self.ended = true
+                self.finish(error: nil)
+            }
+        }
+        statusObserver = item.observe(\.status, options: [.new]) { [weak self] it, _ in
+            DispatchQueue.main.async {
+                guard let self = self, self.pendingCall === call else { return }
+                if it.status == .failed {
+                    self.finish(error: NativePlayerPlugin.describe(it, url: url))
+                } else if it.status == .readyToPlay && !self.didSeek {
+                    self.didSeek = true
+                    player.seek(to: CMTime(seconds: startAt, preferredTimescale: 600))
+                }
+            }
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 30) { [weak self] in
+            guard let self = self, self.pendingCall === call, item.status != .readyToPlay else { return }
+            self.finish(error: "Tempo esgotado: o vídeo não começou em 30 s · " + NativePlayerPlugin.describe(item, url: url))
+        }
+        player.replaceCurrentItem(with: item)
+        player.play()
+        // O título anterior termina aqui (o JS salva o progresso dele); o novo segue na mesma janelinha.
+        old.resolve(result.merging(["replaced": true]) { $1 })
     }
 
     @objc func stop(_ call: CAPPluginCall) {

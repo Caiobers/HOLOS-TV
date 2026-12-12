@@ -227,7 +227,8 @@ export default function Live({ ctx }) {
   };
 
   const select = (c) => {
-    if (ch && ch.id === c.id) return full(c);
+    // Com um canal tocando no Picture-in-Picture (off), um toque troca o canal da janelinha.
+    if (off || (ch && ch.id === c.id)) return full(c);
     choose(c);
   };
   const menu = (c) => {
@@ -256,13 +257,16 @@ export default function Live({ ctx }) {
         },
       },
     ]);
+  const fullN = useRef(0);
   const full = async (c) => {
     choose(c);
     setOff(true);
+    const n = ++fullN.current;
     try {
       await playLive(ctx, c);
     } finally {
-      setOff(false);
+      // No PiP o canal anterior termina quando o novo entra: só reabre a prévia quando o último fechar.
+      if (n === fullN.current) setOff(false);
     }
   };
 
