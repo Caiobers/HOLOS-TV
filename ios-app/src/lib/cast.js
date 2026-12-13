@@ -5,7 +5,7 @@ import { VlcPlayer, isNativeIOS } from './player.js';
  * Transmitir para a TV: app Holos TV da TV (ele toca com a conta dele) ou Google Cast (a TV busca o vídeo
  * pelo proxy do app na rede local). Estado único para o card de controle e a barrinha do rodapé.
  */
-let state = { active: false, picker: null, devices: [], full: false };
+let state = { active: false, picker: null, devices: [], full: false, target: null };
 const subs = new Set();
 const set = (p) => {
   state = { ...state, ...p };
@@ -63,6 +63,14 @@ export async function openCastPicker(req) {
   } catch {}
 }
 
+/** Botão do topo: escolhe a TV; o próximo título tocado vai direto para ela (com o controle remoto). */
+export const openCastHub = () => openCastPicker({ hub: true });
+export function armCast(device) {
+  set({ target: device, picker: null });
+  VlcPlayer.castStopBrowse().catch(() => {});
+}
+export const disarmCast = () => set({ target: null });
+
 export function closeCastPicker() {
   set({ picker: null });
   VlcPlayer.castStopBrowse().catch(() => {});
@@ -119,7 +127,7 @@ export async function castTo(device, req, api) {
     url,
     contentType: typeOf(req.sources[0], req.live),
     title: req.title,
-    image: (req.meta && req.meta.img) || '',
+    image: req.poster || (req.meta && req.meta.img) || '',
     startAt: req.live ? 0 : req.startAt || 0,
     live: !!req.live,
     holos: holosBody(req),
@@ -129,7 +137,7 @@ export async function castTo(device, req, api) {
     picker: null,
     active: true,
     full: true,
-    session: { device, title: req.title, img: (req.meta && (req.meta.wide || req.meta.img)) || '', poster: (req.meta && req.meta.img) || '', meta: req.meta, live: !!req.live },
+    session: { device, title: req.title, img: req.wide || (req.meta && (req.meta.wide || req.meta.img)) || '', poster: req.poster || (req.meta && req.meta.img) || '', meta: req.meta, live: !!req.live },
     status: { ...res, position: req.startAt || 0 },
   });
   VlcPlayer.castStopBrowse().catch(() => {});
@@ -146,7 +154,8 @@ export async function castStop() {
   try {
     await VlcPlayer.castEnd();
   } catch {}
-  set({ active: false, session: null, full: false, status: null });
+  // "Parar na TV" também desconecta o botão do topo: os próximos títulos voltam a tocar no iPad.
+  set({ active: false, session: null, full: false, status: null, target: null });
 }
 
 export const showCastControl = (full) => set({ full });

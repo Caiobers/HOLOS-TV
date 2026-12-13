@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { castControl, castStop, castTo, closeCastPicker, showCastControl, useCast } from '../lib/cast.js';
+import { armCast, castControl, castStop, castTo, closeCastPicker, disarmCast, showCastControl, useCast } from '../lib/cast.js';
 import { Icon, Spinner, haptic } from './ui.jsx';
 
 const clock = (s) => {
@@ -12,7 +12,7 @@ const clock = (s) => {
 
 /** Card "Transmitir para": TVs com o app Holos TV, depois as de Google Cast, e "Continuar no iPad". */
 export function CastPicker({ ctx }) {
-  const { picker, devices } = useCast();
+  const { picker, devices, target, active, session } = useCast();
   const [busy, setBusy] = useState('');
   const [err, setErr] = useState('');
   const [waited, setWaited] = useState(false);
@@ -25,6 +25,7 @@ export function CastPicker({ ctx }) {
     return () => clearTimeout(t);
   }, [picker]);
   if (!picker) return null;
+  if (picker.hub) return <CastHub ctx={ctx} devices={devices} target={target} active={active} session={session} waited={waited} />;
   const holos = devices.filter((d) => d.kind === 'holos');
   const cast = devices.filter((d) => d.kind === 'cast');
   const pick = async (d) => {
@@ -100,6 +101,84 @@ export function CastPicker({ ctx }) {
   );
 }
 
+/**
+ * Botão de transmissão do topo (ao lado do avatar): card no centro com as TVs, no estilo do AirPlay.
+ * A TV escolhida fica conectada: o próximo título tocado vai direto para ela e abre o controle remoto.
+ */
+function CastHub({ ctx, devices, target, active, session, waited }) {
+  const holos = devices.filter((d) => d.kind === 'holos');
+  const cast = devices.filter((d) => d.kind === 'cast');
+  const list = [...holos, ...cast];
+  if (target && !list.some((d) => d.id === target.id)) list.unshift(target);
+  const pick = (d) => {
+    haptic('success');
+    armCast(d);
+    if (ctx && ctx.say) ctx.say(`Conectado a ${d.name}. Escolha um título para assistir nela.`);
+  };
+  const here = () => {
+    haptic();
+    disarmCast();
+    closeCastPicker();
+  };
+  const row = (d) => {
+    const on = target && target.id === d.id;
+    return (
+      <button key={d.id} className={'cast-row hub' + (on ? ' sel' : '')} onClick={() => (on ? closeCastPicker() : pick(d))}>
+        <span className={'cast-ic' + (d.kind === 'holos' ? ' holos' : '')}>{d.kind === 'holos' ? 'HOLOS' : <Icon name="tv" size={20} />}</span>
+        <span className="cast-t">
+          <b>{d.name}</b>
+          <span>{d.kind === 'holos' ? 'App Holos TV · todos os formatos' : `${d.model || 'Android TV'} · Google Cast`}</span>
+        </span>
+        {on && <Icon name="check" size={20} />}
+      </button>
+    );
+  };
+  return (
+    <div className="cast-hub-bg" onClick={closeCastPicker}>
+      <div className="cast-hub glass-strong" onClick={(e) => e.stopPropagation()}>
+        <div className="cast-hub-head">
+          <span className="cast-hub-ic">
+            <Icon name="cast" size={22} />
+          </span>
+          <div>
+            <b>Transmitir para</b>
+            <span>{target ? `Toque num filme, episódio ou canal para ver em ${target.name}.` : 'Escolha a TV. Depois, é só tocar num título.'}</span>
+          </div>
+        </div>
+        <div className="cast-hub-list">
+          <button className={'cast-row hub' + (!target ? ' sel' : '')} onClick={here}>
+            <span className="cast-ic">
+              <Icon name="pip" size={20} />
+            </span>
+            <span className="cast-t">
+              <b>Este iPad</b>
+              <span>Assistir aqui</span>
+            </span>
+            {!target && <Icon name="check" size={20} />}
+          </button>
+          {list.map(row)}
+          {!devices.length && (
+            <div className="cast-empty small">
+              {!waited ? (
+                <>
+                  <Spinner /> <span>Procurando TVs na rede…</span>
+                </>
+              ) : (
+                <span>Nenhuma TV encontrada. Ela precisa estar no mesmo Wi-Fi. Para aparecer como Holos TV, o app precisa estar aberto nela.</span>
+              )}
+            </div>
+          )}
+        </div>
+        {active && session && (
+          <button className="opt strong cast-local" onClick={() => (closeCastPicker(), showCastControl(true))}>
+            Abrir controle remoto · {session.title}
+          </button>
+        )}
+      </div>
+    </div>
+  );
+}
+
 /** Controle da transmissão (o iPad vira o controle remoto) + barrinha no rodapé quando minimizado. */
 export function CastControl() {
   const { active, full, session, status } = useCast();
@@ -151,6 +230,11 @@ export function CastControl() {
     <div className="sheet-bg" onClick={() => showCastControl(false)}>
       <div className="sheet glass-strong cast-card" onClick={(e) => e.stopPropagation()}>
         <div className="grabber" />
+        {(session.img || session.poster) && (
+          <div className="cast-cover" aria-hidden="true">
+            <img src={session.img || session.poster} alt="" />
+          </div>
+        )}
         <div className="cast-top">
           {session.poster ? <img className="cast-poster" src={session.poster} alt="" /> : <div className="cast-poster" />}
           <div className="cast-head">

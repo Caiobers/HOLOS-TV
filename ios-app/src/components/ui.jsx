@@ -367,6 +367,13 @@ const ICONS = {
       <path d="M8.5 13.5a4.5 4.5 0 0 1 7 0M10.3 11.4a2 2 0 0 1 3.4 0" />
     </>
   ),
+  cast: (
+    <>
+      <path d="M3 8.5V7a2.5 2.5 0 0 1 2.5-2.5h13A2.5 2.5 0 0 1 21 7v10a2.5 2.5 0 0 1-2.5 2.5H14" />
+      <path d="M3 12.5a7 7 0 0 1 7 7M3 16a3.5 3.5 0 0 1 3.5 3.5" />
+      <circle cx="3.6" cy="19.2" r="0.9" fill="currentColor" stroke="none" />
+    </>
+  ),
   pause: <path d="M8 5.5v13M16 5.5v13" strokeWidth="3.2" strokeLinecap="round" />,
   back10: (
     <>
@@ -586,7 +593,7 @@ export function EmptyCard({ title, hint, onClick }) {
   );
 }
 
-export function NavBar({ tab, onTab, person, onAvatar }) {
+export function NavBar({ tab, onTab, person, onAvatar, cast }) {
   const ref = useRef(null);
   const [glide, setGlide] = useState(null);
   // A "gota" de vidro desliza até a aba ativa (com mola), como a barra de abas do iOS 26.
@@ -606,6 +613,15 @@ export function NavBar({ tab, onTab, person, onAvatar }) {
       {person && (
         <button className="nav-me glass" onClick={() => (haptic(), onAvatar())} aria-label={`Perfil: ${person.name}. Trocar de perfil`}>
           <Avatar p={person} className="avatar me" />
+        </button>
+      )}
+      {cast && (
+        <button
+          className={'nav-cast glass' + (cast.on ? ' on' : '')}
+          onClick={() => (haptic(), cast.onClick())}
+          aria-label={cast.on ? `Transmitindo para ${cast.on}` : 'Transmitir para a TV'}
+        >
+          <Icon name="cast" size={22} />
         </button>
       )}
       <nav className="tabs glass" ref={ref}>
