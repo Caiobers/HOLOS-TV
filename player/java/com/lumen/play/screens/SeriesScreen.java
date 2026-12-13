@@ -2,7 +2,9 @@ package com.lumen.play.screens;
 
 import android.content.Context;
 import android.text.TextUtils;
+import android.graphics.drawable.GradientDrawable;
 import android.view.Gravity;
+import android.view.KeyEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.AdapterView;
@@ -11,7 +13,7 @@ import android.widget.FrameLayout;
 import android.widget.HorizontalScrollView;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
-import android.widget.ListView;
+import android.widget.GridView;
 import android.widget.TextView;
 
 import com.lumen.play.data.Db;
@@ -20,6 +22,7 @@ import com.lumen.play.data.Sync;
 import com.lumen.play.design.Actions;
 import com.lumen.play.design.Art;
 import com.lumen.play.design.Cards;
+import com.lumen.play.design.FocusCard;
 import com.lumen.play.design.GlassButton;
 import com.lumen.play.design.Theme;
 import com.lumen.play.util.Bg;
@@ -30,23 +33,33 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
-/** Página de uma série: arte e sinopse à esquerda, temporadas em pílulas e episódios com miniatura 16:9. */
+/**
+ * Página de uma série como no iPad: arte larga no alto, pôster + SÉRIE/título/sinopse/ações, temporadas em
+ * pílulas e episódios numa grade de 3 colunas (miniatura 16:9 + "1. Título" + sinopse). Descer para os
+ * episódios recolhe o topo; subir até as ações o mostra de novo.
+ */
 public final class SeriesScreen implements Screen {
+    private static final int HEADER_H = 318, SEASONS_H = 66, COLLAPSED_TOP = 22, GRID_PAD = 10;
     private final Context c;
     private final Host host;
     private final Media series;
-    private final FrameLayout root;
+    private final FrameLayout root, heroBg;
+    private final LinearLayout pane, top;
     private final ImageView backdrop;
     private final TextView title, meta, plot, status;
     private final LinearLayout seasons;
-    private final ListView list;
+    private final GridView list;
     private final EpAdapter adapter = new EpAdapter();
     private final Map<String, List<Media>> bySeason = new LinkedHashMap<>();
     private final Map<String, Long> progress = new java.util.HashMap<>();
+    private final Map<String, GlassButton> seasonBtn = new LinkedHashMap<>();
     private GlassButton firstSeason;
+    private String curSeason;
     private final Actions actions;
     private final List<Media> allEps = new ArrayList<>();
     private final java.util.Set<String> seen = new java.util.HashSet<>();
+    private FocusCard activeCard;
+    private boolean collapsed;
 
     public SeriesScreen(Context ctx, Host host, Media s) {
         this.c = ctx;
@@ -54,30 +67,42 @@ public final class SeriesScreen implements Screen {
         this.series = s;
         root = new FrameLayout(c);
         root.setBackgroundColor(Theme.BG);
+        root.setClipChildren(false);
 
+        // Arte larga no alto, apagando para o fundo (como o DetailHero do iPad).
+        heroBg = new FrameLayout(c);
         backdrop = new ImageView(c);
         backdrop.setScaleType(ImageView.ScaleType.CENTER_CROP);
-        backdrop.setAlpha(0.45f);
-        root.addView(backdrop, new FrameLayout.LayoutParams(-1, -1));
-        View shade = new View(c);
-        shade.setBackground(new android.graphics.drawable.GradientDrawable(
-                android.graphics.drawable.GradientDrawable.Orientation.LEFT_RIGHT, new int[] {0xF20A0A0C, 0xB30A0A0C, 0xE60A0A0C}));
-        root.addView(shade, new FrameLayout.LayoutParams(-1, -1));
+        backdrop.setAlpha(0.85f);
+        heroBg.addView(backdrop, new FrameLayout.LayoutParams(-1, -1));
+        View side = new View(c);
+        side.setBackground(new GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,
+                new int[] {0xE00A0A0C, 0x800A0A0C, 0x1A0A0A0C}));
+        heroBg.addView(side, new FrameLayout.LayoutParams(-1, -1));
+        View down = new View(c);
+        down.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
+                new int[] {0x330A0A0C, 0x660A0A0C, 0xFF0A0A0C}));
+        heroBg.addView(down, new FrameLayout.LayoutParams(-1, -1));
+        root.addView(heroBg, new FrameLayout.LayoutParams(-1, Theme.dp(HEADER_H + 40)));
 
-        LinearLayout body = new LinearLayout(c);
-        body.setOrientation(LinearLayout.HORIZONTAL);
-        body.setPadding(Theme.dp(Theme.EDGE), Theme.dp(48), Theme.dp(Theme.EDGE - 20), Theme.dp(28));
-        body.setClipChildren(false);
-        body.setClipToPadding(false);
-        root.addView(body, new FrameLayout.LayoutParams(-1, -1));
+        pane = new LinearLayout(c);
+        pane.setOrientation(LinearLayout.VERTICAL);
+        pane.setClipChildren(false);
+        pane.setClipToPadding(false);
+        pane.setPadding(Theme.dp(Theme.EDGE), 0, Theme.dp(Theme.EDGE), 0);
+        root.addView(pane, new FrameLayout.LayoutParams(-1, -2));
 
-        LinearLayout left = new LinearLayout(c);
-        left.setOrientation(LinearLayout.VERTICAL);
-        left.setClipChildren(false);
-        left.setClipToPadding(false);
+        top = new LinearLayout(c);
+        top.setOrientation(LinearLayout.HORIZONTAL);
+        top.setGravity(Gravity.BOTTOM);
+        top.setClipChildren(false);
+        top.setClipToPadding(false);
+        pane.addView(top, new LinearLayout.LayoutParams(-1, Theme.dp(HEADER_H)));
+
         FrameLayout poster = new FrameLayout(c);
         poster.setBackground(new Art(Art.POSTER, s.seed, s.title));
         poster.setClipToOutline(true);
+        poster.setElevation(Theme.dp(10));
         poster.setOutlineProvider(new android.view.ViewOutlineProvider() {
             @Override
             public void getOutline(View v, android.graphics.Outline o) {
@@ -87,59 +112,74 @@ public final class SeriesScreen implements Screen {
         ImageView pi = new ImageView(c);
         pi.setScaleType(ImageView.ScaleType.CENTER_CROP);
         poster.addView(pi, new FrameLayout.LayoutParams(-1, -1));
-        Images.load(pi, s.poster, Theme.dp(150), Theme.dp(225));
-        left.addView(poster, new LinearLayout.LayoutParams(Theme.dp(150), Theme.dp(225)));
-        title = Theme.text(c, s.title, Theme.T_LARGE - 4, Theme.TEXT, Theme.BOLD);
-        title.setSingleLine(false);
-        title.setMaxLines(2);
-        left.addView(title, lp(-1, 20));
-        meta = Theme.text(c, "", Theme.T_CAPTION + 1, Theme.TEXT2, Theme.MED);
-        meta.setSingleLine(false);
-        left.addView(meta, lp(-1, 8));
+        Images.load(pi, s.poster, Theme.dp(128), Theme.dp(192));
+        LinearLayout.LayoutParams pl = new LinearLayout.LayoutParams(Theme.dp(128), Theme.dp(192));
+        pl.bottomMargin = Theme.dp(4);
+        top.addView(poster, pl);
+
+        LinearLayout info = new LinearLayout(c);
+        info.setOrientation(LinearLayout.VERTICAL);
+        info.setClipChildren(false);
+        info.setClipToPadding(false);
+        LinearLayout.LayoutParams il = new LinearLayout.LayoutParams(0, -2, 1f);
+        il.leftMargin = Theme.dp(32);
+        top.addView(info, il);
+        info.addView(Theme.eyebrow(c, "Série"));
+        title = Theme.text(c, s.title, Theme.T_LARGE + 6, Theme.TEXT, Theme.HEAVY);
+        title.setSingleLine(true);
+        title.setEllipsize(TextUtils.TruncateAt.END);
+        info.addView(title, lp(-1, 6));
+        meta = Theme.text(c, "", Theme.T_BODY - 1, Theme.TEXT2, Theme.MED);
+        info.addView(meta, lp(-1, 6));
+        plot = Theme.text(c, "Carregando…", Theme.T_BODY - 1, Theme.TEXT2, Theme.REG);
+        plot.setSingleLine(false);
+        plot.setMaxLines(3);
+        plot.setEllipsize(TextUtils.TruncateAt.END);
+        plot.setLineSpacing(Theme.dp(2), 1f);
+        info.addView(plot, lp(Theme.dp(600), 10));
         actions = new Actions(c, true);
-        left.addView(actions, lp(-2, 16));
+        actions.play.setId(View.generateViewId());
+        info.addView(actions, lp(-2, 16));
         actions.play.setOnClickListener(v -> {
             Media e = nextEpisode();
             if (e != null) playEpisode(e);
         });
         actions.bind(s.skey, Db.SERIES, host::hint);
-        plot = Theme.text(c, "", Theme.T_CAPTION + 1, Theme.TEXT2, Theme.REG);
-        plot.setSingleLine(false);
-        plot.setMaxLines(7);
-        plot.setEllipsize(TextUtils.TruncateAt.END);
-        plot.setLineSpacing(Theme.dp(2), 1f);
-        left.addView(plot, lp(-1, 12));
-        // Largura que cabe Assistir/Continuar + Minha Lista + joinhas sem invadir a lista de episódios.
-        body.addView(left, new LinearLayout.LayoutParams(Theme.dp(420), -1));
 
-        LinearLayout right = new LinearLayout(c);
-        right.setOrientation(LinearLayout.VERTICAL);
-        right.setClipChildren(false);
         HorizontalScrollView hs = new HorizontalScrollView(c);
         hs.setHorizontalScrollBarEnabled(false);
         hs.setClipChildren(false);
         hs.setClipToPadding(false);
-        hs.setPadding(Theme.dp(6), Theme.dp(8), Theme.dp(6), Theme.dp(8));
+        hs.setPadding(0, Theme.dp(9), 0, Theme.dp(9));
         seasons = new LinearLayout(c);
         seasons.setOrientation(LinearLayout.HORIZONTAL);
         seasons.setClipChildren(false);
         hs.addView(seasons);
-        right.addView(hs, new LinearLayout.LayoutParams(-1, -2));
+        LinearLayout.LayoutParams hl = new LinearLayout.LayoutParams(-1, -2);
+        hl.topMargin = Theme.dp(12);
+        pane.addView(hs, hl);
         status = Theme.text(c, "Carregando episódios…", Theme.T_BODY, Theme.TEXT2, Theme.MED);
-        right.addView(status, lp(-2, 16));
-        list = new ListView(c);
-        list.setDivider(null);
-        list.setDividerHeight(Theme.dp(6));
+        pane.addView(status, lp(-2, 4));
+
+        list = new GridView(c);
+        list.setNumColumns(3);
+        list.setStretchMode(GridView.STRETCH_COLUMN_WIDTH);
+        list.setHorizontalSpacing(Theme.dp(16));
+        list.setVerticalSpacing(Theme.dp(14));
+        list.setSelector(new android.graphics.drawable.ColorDrawable(0));
+        list.setDrawSelectorOnTop(false);
         list.setVerticalScrollBarEnabled(false);
-        list.setSelector(Theme.listSelector(14));
-        list.setCacheColorHint(0);
-        list.setPadding(Theme.dp(6), Theme.dp(6), Theme.dp(6), Theme.dp(40));
+        list.setClipChildren(false);
         list.setClipToPadding(false);
+        list.setPadding(Theme.dp(GRID_PAD), Theme.dp(8), Theme.dp(GRID_PAD), Theme.dp(40));
+        list.setCacheColorHint(0);
         list.setAdapter(adapter);
-        right.addView(list, new LinearLayout.LayoutParams(-1, 0, 1f));
-        LinearLayout.LayoutParams rl = new LinearLayout.LayoutParams(0, -1, 1f);
-        rl.leftMargin = Theme.dp(44);
-        body.addView(right, rl);
+        // A grade ocupa a tela toda abaixo das temporadas quando o topo recolhe.
+        int screenH = Math.round(c.getResources().getDisplayMetrics().heightPixels);
+        int gridH = Math.max(Theme.dp(200), screenH - Theme.dp(COLLAPSED_TOP + SEASONS_H));
+        LinearLayout.LayoutParams gl = new LinearLayout.LayoutParams(-1, gridH);
+        gl.leftMargin = gl.rightMargin = -Theme.dp(GRID_PAD);
+        pane.addView(list, gl);
 
         list.setOnItemClickListener((p, v, pos, id) -> playEpisode(adapter.get(pos)));
         // Segurar OK num episódio: marcar como assistido (ele ou a temporada inteira).
@@ -147,8 +187,87 @@ public final class SeriesScreen implements Screen {
             episodeMenu(adapter.get(pos));
             return true;
         });
+        list.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
+            @Override
+            public void onItemSelected(AdapterView<?> p, View v, int pos, long id) { activate(v); }
+
+            @Override
+            public void onNothingSelected(AdapterView<?> p) { activate(null); }
+        });
+        list.setOnFocusChangeListener((v, f) -> activate(f ? list.getSelectedView() : null));
+        list.setOnScrollListener(new android.widget.AbsListView.OnScrollListener() {
+            @Override
+            public void onScrollStateChanged(android.widget.AbsListView v, int st) {}
+
+            @Override
+            public void onScroll(android.widget.AbsListView v, int first, int count, int total) {
+                if (list.hasFocus()) list.post(() -> activate(list.getSelectedView()));
+            }
+        });
+        list.setOnKeyListener((v, code, e) -> {
+            // ↑ na 1ª fileira: volta para a pílula da temporada aberta (não para a que estiver na mesma altura).
+            if (code != KeyEvent.KEYCODE_DPAD_UP || e.getAction() != KeyEvent.ACTION_DOWN) return false;
+            if (list.getSelectedItemPosition() >= list.getNumColumns()) return false;
+            GlassButton b = curSeason == null ? null : seasonBtn.get(curSeason);
+            if (b == null) return false;
+            b.requestFocus();
+            return true;
+        });
+
+        final android.view.ViewTreeObserver.OnGlobalFocusChangeListener focusWatch = (o, n) -> {
+            if (n == null || !isInside(n)) return;
+            setCollapsed(isInside(n, seasons) || isInside(n, list));
+        };
+        root.addOnAttachStateChangeListener(new View.OnAttachStateChangeListener() {
+            @Override public void onViewAttachedToWindow(View v) { v.getViewTreeObserver().addOnGlobalFocusChangeListener(focusWatch); }
+            @Override public void onViewDetachedFromWindow(View v) { v.getViewTreeObserver().removeOnGlobalFocusChangeListener(focusWatch); }
+        });
 
         load();
+    }
+
+    private boolean isInside(View v) { return isInside(v, root); }
+
+    private static boolean isInside(View v, View parent) {
+        for (android.view.ViewParent p = v.getParent(); v != null; ) {
+            if (v == parent) return true;
+            if (!(p instanceof View)) return false;
+            v = (View) p;
+            p = v.getParent();
+        }
+        return false;
+    }
+
+    /** Recolhe o topo (episódios em tela cheia) ou o mostra de novo, com a arte acompanhando. */
+    private void setCollapsed(boolean on) {
+        if (on == collapsed) return;
+        collapsed = on;
+        float y = on ? -Theme.dp(HEADER_H + 12 - COLLAPSED_TOP) : 0f;
+        pane.animate().translationY(y).setDuration(Theme.DUR_SLOW).setInterpolator(Theme.OUT).start();
+        top.animate().alpha(on ? 0f : 1f).setDuration(Theme.DUR).setInterpolator(Theme.OUT).start();
+        heroBg.animate().translationY(y * 0.6f).alpha(on ? 0.35f : 1f).setDuration(Theme.DUR_SLOW).setInterpolator(Theme.OUT).start();
+    }
+
+    private void activate(View cell) {
+        FocusCard next = cell == null ? null : (FocusCard) ((View[]) cell.getTag())[5];
+        if (next == activeCard) return;
+        if (activeCard != null) activeCard.setActive(false);
+        activeCard = next;
+        if (next != null && list.hasFocus()) next.setActive(true);
+    }
+
+    private void showSeason(String season) {
+        if (season == null || season.equals(curSeason)) return;
+        GlassButton old = curSeason == null ? null : seasonBtn.get(curSeason);
+        if (old != null) old.setOn(false);
+        curSeason = season;
+        GlassButton b = seasonBtn.get(season);
+        if (b != null) {
+            b.setOn(true);
+            // ↓ das ações cai na temporada aberta (não na pílula que estiver mais perto do botão).
+            for (View a : new View[] {actions.play, actions.list, actions.like, actions.dislike}) a.setNextFocusDownId(b.getId());
+        }
+        adapter.set(bySeason.get(season));
     }
 
     /** O último episódio começado e não terminado; senão o seguinte ao último visto; senão o primeiro. */
@@ -252,8 +371,14 @@ public final class SeriesScreen implements Screen {
                 if (series.genre != null) m.append(m.length() > 0 ? "  ·  " : "").append(series.genre);
                 if (series.rating != null) m.append(m.length() > 0 ? "  ·  " : "").append("★ ").append(series.rating);
                 meta.setText(m);
-                plot.setText(series.synopsis == null ? "" : series.synopsis);
-                if (series.backdrop != null) Images.load(backdrop, series.backdrop, Theme.dp(480), Theme.dp(270));
+                plot.setText(series.synopsis == null || series.synopsis.isEmpty() ? "Sem sinopse." : series.synopsis);
+                if (series.backdrop != null && !Images.portrait(series.backdrop)) {
+                    Images.load(backdrop, series.backdrop, Theme.dp(640), Theme.dp(360));
+                } else if (series.poster != null) {
+                    // Sem arte larga: a capa em baixa resolução fica desfocada de fundo (o iPad faz o mesmo).
+                    backdrop.setAlpha(0.6f);
+                    Images.load(backdrop, series.poster, Theme.dp(36), Theme.dp(54));
+                }
                 for (Media e : fe) {
                     List<Media> l = bySeason.get(e.year);
                     if (l == null) bySeason.put(e.year, l = new ArrayList<>());
@@ -269,14 +394,21 @@ public final class SeriesScreen implements Screen {
                     LinearLayout.LayoutParams l = new LinearLayout.LayoutParams(-2, -2);
                     if (seasons.getChildCount() > 0) l.leftMargin = Theme.dp(10);
                     seasons.addView(b, l);
-                    b.setOnFocusChangeListener((v, f) -> { if (f) adapter.set(bySeason.get(season)); });
+                    seasonBtn.put(season, b);
+                    b.setId(View.generateViewId());
+                    b.setNextFocusUpId(actions.play.getId());
+                    b.setOnFocusChangeListener((v, f) -> { if (f) showSeason(season); });
                     b.setOnClickListener(v -> list.requestFocus());
                     if (firstSeason == null) firstSeason = b;
                 }
+                // → na última temporada fica nela (não pula para a grade).
+                View lastB = seasons.getChildAt(seasons.getChildCount() - 1);
+                lastB.setNextFocusRightId(lastB.getId());
                 allEps.clear();
                 allEps.addAll(fe);
                 updatePlayLabel();
-                adapter.set(bySeason.values().iterator().next());
+                Media next = nextEpisode();
+                showSeason(next != null && bySeason.containsKey(next.year) ? next.year : bySeason.keySet().iterator().next());
                 actions.play.requestFocus();
                 if (inList) measureDurations(fe);
             });
@@ -302,10 +434,15 @@ public final class SeriesScreen implements Screen {
         @Override
         public View getView(int pos, View v, ViewGroup parent) {
             if (v == null) {
+                FocusCard card = new FocusCard(c, Theme.R_CARD);
+                card.setFocusable(false);
+                card.setClickable(false);
+                card.setFill(0xCC17171C, 0xFF26262D);
                 LinearLayout row = new LinearLayout(c);
                 row.setOrientation(LinearLayout.HORIZONTAL);
                 row.setGravity(Gravity.CENTER_VERTICAL);
-                row.setPadding(Theme.dp(10), Theme.dp(10), Theme.dp(16), Theme.dp(10));
+                row.setPadding(Theme.dp(7), Theme.dp(7), Theme.dp(10), Theme.dp(7));
+                card.addView(row, new FrameLayout.LayoutParams(-1, -1));
                 FrameLayout thumb = new FrameLayout(c);
                 thumb.setClipToOutline(true);
                 thumb.setOutlineProvider(new android.view.ViewOutlineProvider() {
@@ -319,41 +456,71 @@ public final class SeriesScreen implements Screen {
                 thumb.addView(img, new FrameLayout.LayoutParams(-1, -1));
                 View bar = Cards.progress(c, 0, 3);
                 FrameLayout.LayoutParams bl = new FrameLayout.LayoutParams(-1, Theme.dp(3), Gravity.BOTTOM);
-                bl.setMargins(Theme.dp(8), 0, Theme.dp(8), Theme.dp(6));
+                bl.setMargins(Theme.dp(7), 0, Theme.dp(7), Theme.dp(6));
                 thumb.addView(bar, bl);
-                row.addView(thumb, new LinearLayout.LayoutParams(Theme.dp(136), Theme.dp(76)));
+                TextView badge = Theme.text(c, "✓", Theme.T_MICRO, Theme.TEXT, Theme.BOLD);
+                badge.setGravity(Gravity.CENTER);
+                badge.setBackground(Theme.glass(0xB3101014, Theme.RIM, Theme.R_PILL));
+                FrameLayout.LayoutParams gl = new FrameLayout.LayoutParams(Theme.dp(22), Theme.dp(22), Gravity.TOP | Gravity.END);
+                gl.setMargins(0, Theme.dp(6), Theme.dp(6), 0);
+                thumb.addView(badge, gl);
+                row.addView(thumb, new LinearLayout.LayoutParams(Theme.dp(124), Theme.dp(70)));
                 LinearLayout txt = new LinearLayout(c);
                 txt.setOrientation(LinearLayout.VERTICAL);
-                TextView t = Theme.text(c, "", Theme.T_BODY + 1, Theme.TEXT, Theme.SEMI);
-                TextView d = Theme.text(c, "", Theme.T_CAPTION, Theme.TEXT2, Theme.REG);
+                TextView t = Theme.text(c, "", Theme.T_CAPTION + 1, Theme.TEXT, Theme.SEMI);
+                t.setEllipsize(TextUtils.TruncateAt.END);
+                TextView sub = Theme.text(c, "", Theme.T_MICRO, Theme.TEXT2, Theme.MED);
+                TextView d = Theme.text(c, "", Theme.T_MICRO, Theme.TEXT2, Theme.REG);
                 d.setSingleLine(false);
                 d.setMaxLines(2);
+                d.setEllipsize(TextUtils.TruncateAt.END);
                 txt.addView(t);
+                LinearLayout.LayoutParams sl = new LinearLayout.LayoutParams(-1, -2);
+                sl.topMargin = Theme.dp(3);
+                txt.addView(sub, sl);
                 LinearLayout.LayoutParams dl = new LinearLayout.LayoutParams(-1, -2);
-                dl.topMargin = Theme.dp(5);
+                dl.topMargin = Theme.dp(3);
                 txt.addView(d, dl);
                 LinearLayout.LayoutParams tl = new LinearLayout.LayoutParams(0, -2, 1f);
-                tl.leftMargin = Theme.dp(16);
+                tl.leftMargin = Theme.dp(12);
                 row.addView(txt, tl);
-                row.setTag(new View[] {thumb, img, bar, t, d});
-                v = row;
+                card.setLayoutParams(new android.widget.AbsListView.LayoutParams(-1, Theme.dp(84)));
+                card.setTag(new View[] {thumb, img, bar, t, d, card, sub, badge});
+                v = card;
             }
             View[] h = (View[]) v.getTag();
+            FocusCard card = (FocusCard) h[5];
+            if (card == activeCard) activeCard = null;
+            card.reset();
             Media e = items.get(pos);
             h[0].setBackground(new Art(Art.STILL, e.seed, null));
-            Images.load((ImageView) h[1], e.poster != null ? e.poster : series.backdrop, Theme.dp(136), Theme.dp(76));
+            Images.load((ImageView) h[1], e.poster != null ? e.poster : series.backdrop, Theme.dp(124), Theme.dp(70));
             Long p = progress.get(e.skey);
             long dur = e.durationMin * 60_000L;
             boolean watched = seen.contains(e.skey);
             h[2].setVisibility(!watched && p != null && dur > 0 ? View.VISIBLE : View.GONE);
             if (p != null && dur > 0) ((Cards.Bar) h[2]).set(p / (float) dur);
-            ((TextView) h[3]).setText((watched ? "✓  " : "") + "E" + e.number + "  ·  " + e.title);
-            ((TextView) h[3]).setAlpha(watched ? 0.7f : 1f);
-            String desc = (e.durationMin > 0 ? Cards.duration(e.durationMin) : "")
-                    + (e.synopsis != null ? (e.durationMin > 0 ? "  ·  " : "") + e.synopsis : "");
-            ((TextView) h[4]).setText(desc);
+            h[7].setVisibility(watched ? View.VISIBLE : View.GONE);
+            ((TextView) h[3]).setText(e.number + ". " + epTitle(e));
+            StringBuilder sub = new StringBuilder();
+            if (e.durationMin > 0) sub.append(Cards.duration(e.durationMin));
+            if (watched) sub.append(sub.length() > 0 ? "  ·  " : "").append("✓ assistido");
+            else if (p != null && dur > 0) sub.append(sub.length() > 0 ? "  ·  " : "").append("Restam ")
+                    .append(Cards.duration(Math.max(1, (int) ((dur - p) / 60_000L))));
+            ((TextView) h[6]).setText(sub);
+            h[6].setVisibility(sub.length() == 0 ? View.GONE : View.VISIBLE);
+            ((TextView) h[4]).setText(e.synopsis == null ? "" : e.synopsis);
+            h[4].setVisibility(e.synopsis == null || e.synopsis.isEmpty() ? View.GONE : View.VISIBLE);
             return v;
         }
+    }
+
+    /** Tira o nome da série do título do episódio ("Série - S01E02 - Nome" vira "Nome"). */
+    private String epTitle(Media e) {
+        String t = e.title == null ? "" : e.title;
+        if (series.title != null && t.startsWith(series.title)) t = t.substring(series.title.length());
+        t = t.replaceFirst("^[\\s\\-–:|]+", "").replaceFirst("^[Ss]\\d+\\s*[Ee]\\d+[\\s\\-–:|]*", "").trim();
+        return t.isEmpty() ? "Episódio " + e.number : t;
     }
 
     @Override public View view() { return root; }
@@ -362,8 +529,12 @@ public final class SeriesScreen implements Screen {
 
     @Override
     public boolean onBack() {
-        if (list.hasFocus() && firstSeason != null && bySeason.size() > 1) {
-            firstSeason.requestFocus();
+        if (list.hasFocus() && curSeason != null && seasonBtn.get(curSeason) != null) {
+            seasonBtn.get(curSeason).requestFocus();
+            return true;
+        }
+        if (seasons.hasFocus()) {
+            actions.play.requestFocus();
             return true;
         }
         return false;

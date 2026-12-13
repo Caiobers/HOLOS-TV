@@ -42,23 +42,24 @@ public final class MovieScreen implements Screen {
 
         backdrop = new ImageView(c);
         backdrop.setScaleType(ImageView.ScaleType.CENTER_CROP);
-        backdrop.setAlpha(0.55f);
+        backdrop.setAlpha(0.85f);
         root.addView(backdrop, new FrameLayout.LayoutParams(-1, -1));
         View shade = new View(c);
         shade.setBackground(new GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,
-                new int[] {0xF50A0A0C, 0xC70A0A0C, 0x590A0A0C}));
+                new int[] {0xE60A0A0C, 0x8C0A0A0C, 0x1A0A0A0C}));
         root.addView(shade, new FrameLayout.LayoutParams(-1, -1));
         View bottom = new View(c);
         bottom.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
-                new int[] {0x000A0A0C, 0xE60A0A0C}));
-        root.addView(bottom, new FrameLayout.LayoutParams(-1, Theme.dp(220), Gravity.BOTTOM));
+                new int[] {0x000A0A0C, 0xB30A0A0C, 0xFF0A0A0C}));
+        root.addView(bottom, new FrameLayout.LayoutParams(-1, Theme.dp(330), Gravity.BOTTOM));
 
         LinearLayout body = new LinearLayout(c);
         body.setOrientation(LinearLayout.HORIZONTAL);
-        body.setGravity(Gravity.CENTER_VERTICAL);
+        // Como no iPad: arte larga em cima e pôster + informações embaixo, à esquerda.
+        body.setGravity(Gravity.BOTTOM);
         body.setClipChildren(false);
         body.setClipToPadding(false);
-        body.setPadding(Theme.dp(Theme.EDGE), Theme.dp(40), Theme.dp(Theme.EDGE), Theme.dp(40));
+        body.setPadding(Theme.dp(Theme.EDGE), Theme.dp(40), Theme.dp(Theme.EDGE), Theme.dp(52));
         root.addView(body, new FrameLayout.LayoutParams(-1, -1));
 
         FrameLayout pf = new FrameLayout(c);
@@ -74,39 +75,40 @@ public final class MovieScreen implements Screen {
         poster = new ImageView(c);
         poster.setScaleType(ImageView.ScaleType.CENTER_CROP);
         pf.addView(poster, new FrameLayout.LayoutParams(-1, -1));
-        body.addView(pf, new LinearLayout.LayoutParams(Theme.dp(210), Theme.dp(315)));
+        LinearLayout.LayoutParams pfl = new LinearLayout.LayoutParams(Theme.dp(150), Theme.dp(225));
+        pfl.bottomMargin = Theme.dp(4);
+        body.addView(pf, pfl);
 
         LinearLayout info = new LinearLayout(c);
         info.setOrientation(LinearLayout.VERTICAL);
         info.setClipChildren(false);
         info.setClipToPadding(false);
         LinearLayout.LayoutParams il = new LinearLayout.LayoutParams(0, -2, 1f);
-        il.leftMargin = Theme.dp(40);
+        il.leftMargin = Theme.dp(32);
         body.addView(info, il);
 
         info.addView(Theme.eyebrow(c, "FILME"));
         title = Theme.text(c, m.title, Theme.T_LARGE + 6, Theme.TEXT, Theme.HEAVY);
-        title.setSingleLine(false);
-        title.setMaxLines(2);
+        title.setSingleLine(true);
         title.setEllipsize(TextUtils.TruncateAt.END);
-        info.addView(title, lp(8));
+        info.addView(title, lp(6));
         meta = Theme.text(c, "", Theme.T_BODY, Theme.TEXT2, Theme.MED);
-        info.addView(meta, lp(10));
+        info.addView(meta, lp(6));
         plot = Theme.text(c, "Carregando sinopse…", Theme.T_BODY, Theme.TEXT2, Theme.REG);
         plot.setSingleLine(false);
-        plot.setMaxLines(6);
+        plot.setMaxLines(4);
         plot.setEllipsize(TextUtils.TruncateAt.END);
         plot.setLineSpacing(Theme.dp(3), 1f);
-        LinearLayout.LayoutParams pl = new LinearLayout.LayoutParams(Theme.dp(560), -2);
-        pl.topMargin = Theme.dp(16);
+        LinearLayout.LayoutParams pl = new LinearLayout.LayoutParams(Theme.dp(600), -2);
+        pl.topMargin = Theme.dp(10);
         info.addView(plot, pl);
 
-        actions = new Actions(c, false);
-        info.addView(actions, lp(28));
+        actions = new Actions(c, true);
+        info.addView(actions, lp(18));
         actions.play.setOnClickListener(v -> host.playVod(m));
         actions.bind(m.skey, Db.VOD, host::hint);
 
-        Images.load(poster, m.poster, Theme.dp(210), Theme.dp(315));
+        Images.load(poster, m.poster, Theme.dp(150), Theme.dp(225));
         bindMeta();
         load();
     }
@@ -155,11 +157,16 @@ public final class MovieScreen implements Screen {
                     plot.setText(m.synopsis);
                     plot.setVisibility(View.VISIBLE);
                 } else {
-                    plot.setVisibility(View.GONE);
+                    plot.setText("Sem sinopse.");
                 }
-                if (m.backdrop != null) Images.load(backdrop, m.backdrop, Theme.dp(480), Theme.dp(270));
-                else if (m.poster != null) Images.load(backdrop, m.poster, Theme.dp(240), Theme.dp(360));
-                Images.load(poster, m.poster, Theme.dp(210), Theme.dp(315));
+                if (m.backdrop != null && !Images.portrait(m.backdrop)) {
+                    Images.load(backdrop, m.backdrop, Theme.dp(640), Theme.dp(360));
+                } else if (m.poster != null) {
+                    // Sem arte larga: a capa em baixa resolução vira um fundo desfocado (como no iPad).
+                    backdrop.setAlpha(0.6f);
+                    Images.load(backdrop, m.poster, Theme.dp(36), Theme.dp(54));
+                }
+                Images.load(poster, m.poster, Theme.dp(150), Theme.dp(225));
             });
         });
     }

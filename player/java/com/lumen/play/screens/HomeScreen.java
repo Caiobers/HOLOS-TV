@@ -147,8 +147,10 @@ public final class HomeScreen implements Screen {
         LinearLayout buttons = new LinearLayout(c);
         buttons.setOrientation(LinearLayout.HORIZONTAL);
         buttons.setClipChildren(false);
-        play = new GlassButton(c, "Ver título");
-        list = new GlassButton(c, "+ Minha Lista");
+        // Como no iPad: "Assistir" (abre o título) e o botão redondo da Minha Lista.
+        play = new GlassButton(c, "Assistir").icon(com.lumen.play.design.Icons.PLAY, 22);
+        list = new GlassButton(c, "").icon(com.lumen.play.design.Icons.ADD, 22);
+        list.setContentDescription("Minha Lista");
         buttons.addView(play);
         LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(-2, -2);
         blp.leftMargin = Theme.dp(14);
@@ -595,8 +597,9 @@ public final class HomeScreen implements Screen {
         eyebrow.setText(!real ? "EXEMPLO · CADASTRE SUA LISTA EM AJUSTES"
                 : mine ? "DE MINHA LISTA"
                 : m.kind == Media.SERIES ? "SÉRIE EM DESTAQUE" : "ADICIONADO RECENTEMENTE");
-        list.setText(mine ? "✓ Na Minha Lista" : "+ Minha Lista");
-        play.setText(m.kind == Media.SERIES ? "Ver episódios" : "Ver título");
+        list.setCompoundDrawablesRelative(null, null, null, null);
+        list.icon(mine ? com.lumen.play.design.Icons.CHECK : com.lumen.play.design.Icons.ADD, 22);
+        list.setOn(mine);
         title.setText(m.title);
         synopsis.setText(m.synopsis == null ? "" : m.synopsis);
         if (real && m.rating != null && m.badges.length == 0) m.badges = new String[] {"★ " + m.rating};
