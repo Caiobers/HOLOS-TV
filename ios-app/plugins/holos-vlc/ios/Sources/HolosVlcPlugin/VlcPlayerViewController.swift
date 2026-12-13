@@ -7,7 +7,7 @@ import VLCKitSPM
 /// fechar e AirPlay no alto, retroceder/play/avançar no centro, título e barra de progresso de vidro
 /// embaixo, menu nativo de Áudio e Legendas e de Velocidade. Toque mostra/esconde; toque duplo nas
 /// laterais pula 10 s.
-final class VlcPlayerViewController: UIViewController, UIGestureRecognizerDelegate {
+final class VlcPlayerViewController: UIViewController, UIGestureRecognizerDelegate, AVRoutePickerViewDelegate {
     struct Options {
         let url: URL
         let title: String
@@ -47,6 +47,11 @@ final class VlcPlayerViewController: UIViewController, UIGestureRecognizerDelega
     private var ended = false
     private var airplay = false
     private var castRequested = false
+    private var castDevice: [String: Any]?
+    private let castButton = UIButton(type: .system)
+    private let routePicker = AVRoutePickerView()
+    private weak var castPanel: CastPanel?
+    private var playingBeforeCast = false
     private var finished = false
     private var lastTimeMs: Int32 = -1
     private var stalledTicks = 0
@@ -233,12 +238,11 @@ final class VlcPlayerViewController: UIViewController, UIGestureRecognizerDelega
         }
         stack.addArrangedSubview(tracks)
 
-        // Transmitir para Android TV (app Holos TV ou Google Cast): fecha e o JS abre o card "Transmitir para".
-        let castButton = UIButton(type: .system)
+        // Um só botão de Transmitir: abre o card (iPad, Holos TV, Google Cast e AirPlay) dentro do player.
         castButton.translatesAutoresizingMaskIntoConstraints = false
         castButton.tintColor = .white
-        castButton.setImage(GlassKit.image("tv.badge.wifi", pointSize: 17), for: .normal)
-        castButton.accessibilityLabel = "Transmitir para a TV"
+        castButton.setImage(GlassKit.image("airplayvideo", pointSize: 17), for: .normal)
+        castButton.accessibilityLabel = "Transmitir"
         castButton.addTarget(self, action: #selector(castTapped), for: .touchUpInside)
         stack.addArrangedSubview(castButton)
         NSLayoutConstraint.activate([
@@ -246,15 +250,17 @@ final class VlcPlayerViewController: UIViewController, UIGestureRecognizerDelega
             castButton.heightAnchor.constraint(equalToConstant: 44)
         ])
 
-        let route = AVRoutePickerView()
-        route.translatesAutoresizingMaskIntoConstraints = false
-        route.tintColor = .white
-        route.activeTintColor = .systemBlue
-        route.prioritizesVideoDevices = true
-        stack.addArrangedSubview(route)
+        // Seletor de AirPlay do sistema, escondido: o card o abre pela linha "AirPlay".
+        routePicker.translatesAutoresizingMaskIntoConstraints = false
+        routePicker.prioritizesVideoDevices = true
+        routePicker.alpha = 0.02
+        routePicker.delegate = self
+        controls.addSubview(routePicker)
         NSLayoutConstraint.activate([
-            route.widthAnchor.constraint(equalToConstant: 46),
-            route.heightAnchor.constraint(equalToConstant: 44)
+            routePicker.widthAnchor.constraint(equalToConstant: 2),
+            routePicker.heightAnchor.constraint(equalToConstant: 2),
+            routePicker.centerXAnchor.constraint(equalTo: castButton.centerXAnchor),
+            routePicker.centerYAnchor.constraint(equalTo: castButton.centerYAnchor)
         ])
 
         // Centro: retroceder 10 s, play/pausa, avançar 10 s.
@@ -504,8 +510,49 @@ final class VlcPlayerViewController: UIViewController, UIGestureRecognizerDelega
     }
 
     @objc private func castTapped() {
-        castRequested = true
-        close(error: nil)
+        guard castPanel == nil else { return }
+        playingBeforeCast = player.isPlaying
+        if player.isPlaying { player.pause(); setPlayIcon(playing: false) }
+        hideWork?.cancel()
+        let onAir = AVAudioSession.sharedInstance().currentRoute.outputs.contains { $0.portType == .airPlay }
+        let panel = CastPanel(title: opts.title, airplayActive: onAir)
+        panel.onPick = { [weak self] choice in self?.castPicked(choice) }
+        panel.update(devices: HolosCast.shared.deviceList())
+        HolosCast.shared.onLocalDevices = { [weak panel] list in panel?.update(devices: list) }
+        HolosCast.shared.startBrowsing()
+        panel.present(in: view)
+        castPanel = panel
+    }
+
+    private func castPicked(_ choice: CastPanel.Choice) {
+        castPanel?.dismiss()
+        castPanel = nil
+        HolosCast.shared.onLocalDevices = nil
+        switch choice {
+        case .local:
+            if playingBeforeCast { resumeAfterCast() }
+            keepControls()
+        case .airplay:
+            // Abre o seletor de AirPlay do sistema; se escolher uma TV, o player passa para o da Apple (handoff).
+            for case let b as UIButton in routePicker.subviews { b.sendActions(for: .touchUpInside) }
+        case let .device(id, name, kind):
+            castRequested = true
+            castDevice = ["id": id, "name": name, "kind": kind]
+            close(error: nil)
+        }
+    }
+
+    func routePickerViewDidEndPresentingRoutes(_ routePickerView: AVRoutePickerView) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { [weak self] in
+            guard let self = self, !self.finished else { return }
+            if !self.checkAirPlay(), self.playingBeforeCast, !self.player.isPlaying { self.resumeAfterCast() }
+        }
+    }
+
+    private func resumeAfterCast() {
+        player.play()
+        if rate != 1 { player.rate = rate }
+        setPlayIcon(playing: true)
     }
 
     @objc private func closeTapped() {
@@ -574,7 +621,7 @@ final class VlcPlayerViewController: UIViewController, UIGestureRecognizerDelega
         let pos = Double(player.time.intValue) / 1000
         let dur = Double(media?.length.intValue ?? 0) / 1000
         let start = everPlayed ? max(0, pos) : opts.startAt
-        return ["position": start, "duration": max(0, dur), "ended": ended, "engine": "vlc", "airplay": airplay, "cast": castRequested]
+        return ["position": start, "duration": max(0, dur), "ended": ended, "engine": "vlc", "airplay": airplay, "cast": castRequested, "castDevice": castDevice ?? NSNull()]
     }
 
     private func update() {
