@@ -3,7 +3,7 @@ import { DialogHost, NavBar, Options, PersonSwitcher, Spinner, dialog, haptic } 
 import WebPlayer from './components/WebPlayer.jsx';
 import ArtPicker from './components/ArtPicker.jsx';
 import { CastControl, CastPicker } from './components/Cast.jsx';
-import { castTo, initCast, openCastPicker } from './lib/cast.js';
+import { castNow, castTo, initCast, openCastHub, openCastPicker, useCast } from './lib/cast.js';
 import { nextEpisodeOf, playEpisode, seasonsOf } from './lib/actions.js';
 import { indexCatalog, loadCatalog } from './lib/catalog.js';
 import { NativePlayer, VlcPlayer, isNativeIOS, unsupportedOnIOS } from './lib/player.js';
@@ -40,6 +40,9 @@ export default function App() {
   const [prefs, setPrefsState] = useState(S.getPrefs);
   const [personId, setPersonId] = useState('');
   const [pdata, setPdata] = useState(null);
+  const pdataRef = useRef(pdata);
+  pdataRef.current = pdata;
+  const castSt = useCast();
   const [rawCat, setRawCat] = useState(null);
   const [loading, setLoading] = useState('');
   const [loadErr, setLoadErr] = useState('');
@@ -340,7 +343,7 @@ export default function App() {
   };
 
   const play = useCallback(
-    async ({ sources, title, startAt = 0, live = false, meta = null, asked = false, cast = false }) => {
+    async ({ sources, title, startAt = 0, live = false, meta = null, asked = false, cast = false, here = false }) => {
       // Como no Android: com progresso salvo, pergunta "Retomar 1:02:15" ou "Assistir do começo" antes de tocar.
       if (!live && !asked && startAt > 30) {
         const go = (t) => play({ sources, title, startAt: t, live, meta, asked: true, cast });
@@ -355,9 +358,25 @@ export default function App() {
           }),
         );
       }
+      // TV já escolhida no botão do topo: vai direto para ela e abre o controle remoto.
+      const target = here ? null : castNow().target;
+      if (target) {
+        const a = meta && meta.key && pdataRef.current && pdataRef.current.art ? pdataRef.current.art[meta.key] : null;
+        const poster = (a && a.manual && a.img) || (meta && meta.img) || '';
+        try {
+          await castTo(target, { sources, title, startAt, live, meta, poster, wide: (a && a.manual && a.wide) || '' }, api);
+        } catch (e) {
+          const ok = await dialog.confirm(`Não deu para transmitir em ${target.name}`, {
+            sub: `${(e && e.message) || 'A TV não respondeu.'}`,
+            ok: 'Assistir no iPad',
+          });
+          if (ok) return play({ sources, title, startAt, live, meta, asked: true, here: true });
+        }
+        return;
+      }
       // Transmitir para a TV: abre o card "Transmitir para" (Holos TV / Google Cast); "Continuar no iPad" toca aqui.
       if (cast) {
-        openCastPicker({ sources, title, startAt, live, meta, local: () => play({ sources, title, startAt, live, meta, asked: true }) });
+        openCastPicker({ sources, title, startAt, live, meta, local: () => play({ sources, title, startAt, live, meta, asked: true, here: true }) });
         return;
       }
       // Motor VLC: filmes e episódios abrem nele (qualquer formato, áudio e legendas). Ao vivo usa o player
@@ -645,7 +664,7 @@ export default function App() {
   return (
     <div className="app">
       <div className="ambient" />
-      <NavBar tab={tab} onTab={(t) => (t === 'Ajustes' && setSetKey((n) => n + 1), setTab(t))} person={person} onAvatar={() => setSwitcher(true)} />
+      <NavBar tab={tab} onTab={(t) => (t === 'Ajustes' && setSetKey((n) => n + 1), setTab(t))} person={person} onAvatar={() => setSwitcher(true)} cast={{ on: castSt.target ? castSt.target.name : '', onClick: openCastHub }} />
       <CastPicker ctx={ctx} />
       <CastControl />
       {artFor && (
