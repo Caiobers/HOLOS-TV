@@ -53,6 +53,12 @@ public final class MainActivity extends Activity implements Screen.Host, NavBar.
     private static boolean syncing;
     private static String syncStatus = "";
 
+    /** Celular/tablet: mesma interface da TV, com a escala ajustada à tela (na TV não muda nada). */
+    @Override
+    protected void attachBaseContext(android.content.Context base) {
+        super.attachBaseContext(com.lumen.play.util.Device.scaled(base));
+    }
+
     @Override
     protected void onCreate(Bundle b) {
         super.onCreate(b);
@@ -69,8 +75,9 @@ public final class MainActivity extends Activity implements Screen.Host, NavBar.
         nav = new NavBar(this);
         nav.setListener(this);
         nav.setOnAvatar(() -> showWho(false));
+        nav.setOnCast(() -> showOverlay(new com.lumen.play.screens.CastScreen(this, this, null, 0), true));
         // Recebe "Transmitir" do Holos TV no iPad enquanto o app está aberto.
-        com.lumen.play.util.CastServer.start(this);
+        if (com.lumen.play.util.Device.isTv(this)) com.lumen.play.util.CastServer.start(this);
         refreshNavUser();
         root.addView(nav, new FrameLayout.LayoutParams(-1, -2, Gravity.TOP));
 
@@ -389,11 +396,26 @@ public final class MainActivity extends Activity implements Screen.Host, NavBar.
 
     @Override
     public void playChannel(String cid, long itemId) {
+        if (com.lumen.play.util.CastClient.current != null && com.lumen.play.util.Device.isMobile(this)) {
+            // Celular ligado a uma TV: o canal abre na TV.
+            Media ch = Db.get(this).item(itemId);
+            if (ch != null) {
+                showOverlay(new com.lumen.play.screens.CastScreen(this, this, ch, 0), true);
+                return;
+            }
+        }
         startActivity(PlayerActivity.live(this, cid, itemId));
     }
 
     @Override
     public void playVod(Media m) {
+        if (com.lumen.play.util.CastClient.current != null && com.lumen.play.util.Device.isMobile(this) && m.skey != null) {
+            castVod(m);
+            return;
+        }
+        // Celular: baixado e completo toca do arquivo, sem internet.
+        String local = com.lumen.play.util.Downloads.local(this, m.skey);
+        if (local != null) m.url = local;
         if (m.url == null || m.url.isEmpty()) {
             hint("Este item não tem link de vídeo.");
             return;
@@ -401,8 +423,31 @@ public final class MainActivity extends Activity implements Screen.Host, NavBar.
         startActivity(PlayerActivity.vod(this, m));
     }
 
+    /** Celular ligado a uma TV: em andamento pergunta Continuar ou Do começo, e manda para a TV. */
+    private void castVod(Media m) {
+        com.lumen.play.util.Bg.run(() -> {
+            Db db = Db.get(this);
+            long pos = db.resumePos(m.skey);
+            com.lumen.play.util.Bg.ui(() -> {
+                if (pos <= 0) {
+                    showOverlay(new com.lumen.play.screens.CastScreen(this, this, m, 0), true);
+                    return;
+                }
+                long s = pos / 1000;
+                String at = s >= 3600 ? String.format(java.util.Locale.US, "%d:%02d:%02d", s / 3600, (s % 3600) / 60, s % 60)
+                        : String.format(java.util.Locale.US, "%d:%02d", s / 60, s % 60);
+                showOverlay(new com.lumen.play.screens.OptionsScreen(this, this, m.title, "Assistir na TV " + com.lumen.play.util.CastClient.current.name,
+                        new String[] {"Retomar de " + at, "Assistir do começo"},
+                        new Runnable[] {
+                            () -> showOverlay(new com.lumen.play.screens.CastScreen(this, this, m, pos), true),
+                            () -> showOverlay(new com.lumen.play.screens.CastScreen(this, this, m, 0), true)
+                        }), true);
+            });
+        });
+    }
+
     @Override
-    public void openPopup(Screen s) { showOverlay(s); }
+    public void openPopup(Screen s) { showOverlay(s, true); }
 
     @Override
     public void openMovie(Media m) {
@@ -414,8 +459,22 @@ public final class MainActivity extends Activity implements Screen.Host, NavBar.
         showOverlay(new SeriesScreen(this, this, m));
     }
 
-    private void showOverlay(Screen s) {
-        closeOverlay();
+    /** Janelas abertas por baixo da atual (ex.: o menu de um episódio por cima da página da série). */
+    private final java.util.ArrayDeque<Object[]> under = new java.util.ArrayDeque<>();
+
+    private void showOverlay(Screen s) { showOverlay(s, false); }
+
+    private void showOverlay(Screen s, boolean stack) {
+        if (stack && overlay != null) {
+            // Empilha: a janela de baixo fica, mas sem foco, e volta quando esta fechar.
+            View ov = overlay.view();
+            under.push(new Object[] {overlay, overlayReturnFocus, root.findFocus()});
+            if (ov instanceof android.view.ViewGroup)
+                ((android.view.ViewGroup) ov).setDescendantFocusability(android.view.ViewGroup.FOCUS_BLOCK_DESCENDANTS);
+            overlay = null;
+        } else {
+            while (closeOverlay()) { /* fecha todas */ }
+        }
         overlayReturnFocus = root.findFocus();
         overlay = s;
         View v = overlay.view();
@@ -431,6 +490,26 @@ public final class MainActivity extends Activity implements Screen.Host, NavBar.
 
     private boolean closeOverlay() {
         if (overlay == null) return false;
+        if (!under.isEmpty()) {
+            // Volta para a janela de baixo (ex.: a página da série), com o foco onde estava.
+            Screen o = overlay;
+            View ov = o.view();
+            Object[] u = under.pop();
+            overlay = (Screen) u[0];
+            overlayReturnFocus = (View) u[1];
+            View uv = overlay.view();
+            if (uv instanceof android.view.ViewGroup)
+                ((android.view.ViewGroup) uv).setDescendantFocusability(android.view.ViewGroup.FOCUS_AFTER_DESCENDANTS);
+            View f = (View) u[2];
+            if (f == null || !f.isAttachedToWindow() || !f.requestFocus()) {
+                View d = overlay.defaultFocus();
+                if (d != null) d.requestFocus();
+            }
+            root.removeView(ov);
+            o.onHide();
+            overlay.onShow();
+            return true;
+        }
         Screen o = overlay;
         View ov = overlay.view();
         overlay = null;
@@ -448,6 +527,7 @@ public final class MainActivity extends Activity implements Screen.Host, NavBar.
         }
         root.removeView(ov);
         o.onHide();
+        nav.setCasting(com.lumen.play.util.CastClient.current != null);
         if (o instanceof WhoScreen) stage.postDelayed(this::checkExpiry, 1200);
         // A tela de baixo relê o que pode ter mudado (Minha Lista, joinhas, categorias do Início).
         if (current != null && !(o instanceof PinScreen) && !(o instanceof WhoScreen)) current.onShow();
@@ -710,6 +790,7 @@ public final class MainActivity extends Activity implements Screen.Host, NavBar.
     @Override
     protected void onResume() {
         super.onResume();
+        com.lumen.play.util.Device.immersive(this);
         com.lumen.play.util.CastServer.onVisible(true);
         if (current != null) current.onShow();
         if (overlay != null) overlay.onShow();

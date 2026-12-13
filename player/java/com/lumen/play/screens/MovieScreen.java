@@ -15,6 +15,7 @@ import com.lumen.play.data.Media;
 import com.lumen.play.data.Sync;
 import com.lumen.play.design.Actions;
 import com.lumen.play.design.Art;
+import com.lumen.play.design.GlassButton;
 import com.lumen.play.design.Theme;
 import com.lumen.play.util.Bg;
 import com.lumen.play.util.Images;
@@ -31,6 +32,26 @@ public final class MovieScreen implements Screen {
     private final ImageView backdrop, poster;
     private final TextView title, meta, plot;
     private final Actions actions;
+    private GlassButton dl;
+    private TextView dlLabel;
+
+    /** Estado do download (atualiza a cada segundo enquanto baixa). */
+    private void refreshDl() {
+        if (dl == null) return;
+        com.lumen.play.util.Downloads.Info i = com.lumen.play.util.Downloads.info(c, m.skey);
+        boolean on = i != null && i.status == com.lumen.play.util.Downloads.DONE;
+        dl.setOn(on);
+        dlLabel.setText(i == null ? "" : com.lumen.play.util.Downloads.label(i));
+        dlLabel.setVisibility(i == null ? View.GONE : View.VISIBLE);
+        root.removeCallbacks(dlTick);
+        if (i != null && (i.status == com.lumen.play.util.Downloads.RUNNING || i.status == com.lumen.play.util.Downloads.QUEUED))
+            root.postDelayed(dlTick, 1000);
+    }
+
+    private final Runnable dlTick = new Runnable() {
+        @Override
+        public void run() { if (root.isAttachedToWindow()) refreshDl(); }
+    };
 
     public MovieScreen(Context ctx, Host host, Media movie) {
         this.c = ctx;
@@ -107,6 +128,19 @@ public final class MovieScreen implements Screen {
         info.addView(actions, lp(18));
         actions.play.setOnClickListener(v -> host.playVod(m));
         actions.bind(m.skey, Db.VOD, host::hint);
+        if (com.lumen.play.util.Device.isMobile(c)) {
+            // Celular: Baixar (para ver sem internet) e Transmitir para a TV, como no iPad.
+            dl = actions.extra(com.lumen.play.design.Icons.DOWNLOAD, "Baixar");
+            dl.setOnClickListener(v -> DownloadUi.toggle(c, host, m, this::refreshDl));
+            GlassButton cast = actions.extra(com.lumen.play.design.Icons.CAST, "Transmitir para a TV");
+            cast.setOnClickListener(v -> Bg.run(() -> {
+                long resume = m.skey == null ? 0 : Db.get(c).resumePos(m.skey);
+                Bg.ui(() -> host.openPopup(new CastScreen(c, host, m, resume)));
+            }));
+            dlLabel = Theme.text(c, "", Theme.T_CAPTION, Theme.TEXT2, Theme.MED);
+            info.addView(dlLabel, lp(10));
+            refreshDl();
+        }
 
         Images.load(poster, m.poster, Theme.dp(150), Theme.dp(225));
         bindMeta();

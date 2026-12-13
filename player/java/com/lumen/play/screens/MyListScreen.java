@@ -31,7 +31,7 @@ import java.util.Map;
  * OK abre; segurar OK tira da fileira (do histórico ou da lista).
  */
 public final class MyListScreen implements Screen {
-    private static final String[] ORDER = {"cw", "ser", "vod", "done_vod", "done_ser"};
+    private static final String[] ORDER = {"cw", "ser", "vod", "dl", "done_vod", "done_ser"};
 
     private final Context c;
     private final Host host;
@@ -106,6 +106,10 @@ public final class MyListScreen implements Screen {
             List<Media> cw = db.continueWatching(20);
             List<Media> ser = db.list(db.favorites(Db.SERIES, -1));
             List<Media> vod = db.list(db.favorites(Db.VOD, -1));
+            // Celular: o que foi baixado para ver sem internet (como a fileira Baixados do iPad).
+            List<Media> dls = new java.util.ArrayList<>();
+            if (com.lumen.play.util.Downloads.enabled(c))
+                for (com.lumen.play.util.Downloads.Info i : com.lumen.play.util.Downloads.all(c)) dls.add(com.lumen.play.util.Downloads.media(i));
             List<Media> done = db.watched(60);
             List<Media> doneVod = new java.util.ArrayList<>(), doneSer = new java.util.ArrayList<>();
             for (Media m : done) (m.kind == Media.SERIES ? doneSer : doneVod).add(m);
@@ -115,6 +119,7 @@ public final class MyListScreen implements Screen {
                 setShelf("cw", "Continuar Assistindo", cw);
                 setShelf("ser", "Séries", ser);
                 setShelf("vod", "Filmes", vod);
+                setShelf("dl", "Baixados", dls);
                 // Como no iPad: Já assistidos separado em Filmes e Séries, cada um com o olho para esconder.
                 setShelf("done_vod", "Já assistidos · Filmes", doneVod);
                 setShelf("done_ser", "Já assistidos · Séries", doneSer);
@@ -132,7 +137,7 @@ public final class MyListScreen implements Screen {
 
     private void setShelf(String key, String name, List<Media> items) {
         StringBuilder sig = new StringBuilder();
-        for (Media m : items) sig.append('|').append(m.skey).append(':').append(Math.round(m.progress * 50)).append(':').append(m.myRate).append(':').append(m.poster);
+        for (Media m : items) sig.append('|').append(m.skey).append(':').append(Math.round(m.progress * 50)).append(':').append(m.myRate).append(':').append(m.poster).append(':').append(m.subtitle);
         if (sig.toString().equals(signatures.get(key)) && (items.isEmpty() || shelves.containsKey(key))) return;
         signatures.put(key, sig.toString());
         Shelf old = shelves.remove(key);
@@ -165,6 +170,22 @@ public final class MyListScreen implements Screen {
                 else if (m.kind == Media.SERIES) host.openSeries(m);
                 else host.openMovie(m);
             });
+            if (key.equals("dl")) {
+                slot.card.setOnClickListener(v -> {
+                    com.lumen.play.util.Downloads.Info i = com.lumen.play.util.Downloads.info(c, m.skey);
+                    if (i != null && i.status == com.lumen.play.util.Downloads.DONE) host.playVod(m);
+                    else host.hint(i == null ? "Download apagado" : com.lumen.play.util.Downloads.label(i));
+                });
+                slot.card.setOnLongClickListener(v -> {
+                    host.openPopup(new ConfirmScreen(c, host, "Apagar o download de " + m.title + (m.subtitle != null && m.kind == Media.EPISODE ? " · " + m.subtitle.trim() : "") + "?", "Apagar", () -> {
+                        com.lumen.play.util.Downloads.remove(c, m.skey);
+                        reload();
+                    }));
+                    return true;
+                });
+                s.add(slot);
+                continue;
+            }
             if (key.startsWith("done")) {
                 // ↑ num card de Já assistidos vai para o olho da fileira.
                 slot.card.setNextFocusUpId(eyeBtn.getId());

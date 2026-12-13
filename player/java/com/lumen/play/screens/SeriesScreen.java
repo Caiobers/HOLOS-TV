@@ -145,6 +145,16 @@ public final class SeriesScreen implements Screen {
             if (e != null) playEpisode(e);
         });
         actions.bind(s.skey, Db.SERIES, host::hint);
+        if (com.lumen.play.util.Device.isMobile(c)) {
+            // Celular: transmite o próximo episódio para a TV (como o botão do iPad).
+            GlassButton cast = actions.extra(com.lumen.play.design.Icons.CAST, "Transmitir para a TV");
+            cast.setOnClickListener(v -> {
+                Media e = nextEpisode();
+                if (e == null) return;
+                Long p = progress.get(e.skey);
+                host.openPopup(new CastScreen(c, host, episodeMedia(e), seen.contains(e.skey) || p == null ? 0 : p));
+            });
+        }
 
         HorizontalScrollView hs = new HorizontalScrollView(c);
         hs.setHorizontalScrollBarEnabled(false);
@@ -197,7 +207,10 @@ public final class SeriesScreen implements Screen {
         list.setOnFocusChangeListener((v, f) -> activate(f ? list.getSelectedView() : null));
         list.setOnScrollListener(new android.widget.AbsListView.OnScrollListener() {
             @Override
-            public void onScrollStateChanged(android.widget.AbsListView v, int st) {}
+            public void onScrollStateChanged(android.widget.AbsListView v, int st) {
+                // Toque: arrastar os episódios recolhe o topo (no controle remoto quem faz isso é o foco).
+                if (st == SCROLL_STATE_TOUCH_SCROLL && v.isInTouchMode()) setCollapsed(true);
+            }
 
             @Override
             public void onScroll(android.widget.AbsListView v, int first, int count, int total) {
@@ -214,6 +227,8 @@ public final class SeriesScreen implements Screen {
             return true;
         });
 
+        // Toque nas temporadas com o topo recolhido: mostra o topo de novo.
+        heroBg.setOnClickListener(v -> setCollapsed(false));
         final android.view.ViewTreeObserver.OnGlobalFocusChangeListener focusWatch = (o, n) -> {
             if (n == null || !isInside(n)) return;
             setCollapsed(isInside(n, seasons) || isInside(n, list));
@@ -290,13 +305,55 @@ public final class SeriesScreen implements Screen {
         List<Media> sl = bySeason.get(e.year);
         if (sl != null) for (Media x : sl) season.add(x.skey);
         boolean allSeen = seen.containsAll(season);
-        host.openPopup(new OptionsScreen(c, host, "E" + e.number + "  ·  " + e.title, "Temporada " + e.year,
-                new String[] {on ? "Marcar como não assistido" : "Marcar como assistido",
-                        allSeen ? "Desmarcar a temporada " + e.year : "Marcar a temporada " + e.year + " como assistida"},
-                new Runnable[] {
-                    () -> markSeen(java.util.Collections.singletonList(e.skey), !on),
-                    () -> markSeen(season, !allSeen)
-                }));
+        List<String> labels = new ArrayList<>();
+        List<Runnable> acts = new ArrayList<>();
+        labels.add(on ? "Marcar como não assistido" : "Marcar como assistido");
+        acts.add(() -> markSeen(java.util.Collections.singletonList(e.skey), !on));
+        labels.add(allSeen ? "Desmarcar a temporada " + e.year : "Marcar a temporada " + e.year + " como assistida");
+        acts.add(() -> markSeen(season, !allSeen));
+        if (com.lumen.play.util.Device.isMobile(c)) {
+            // Celular: transmitir e baixar, como no iPad.
+            labels.add("Transmitir para a TV");
+            acts.add(() -> {
+                Long p = progress.get(e.skey);
+                host.openPopup(new CastScreen(c, host, episodeMedia(e), seen.contains(e.skey) || p == null ? 0 : p));
+            });
+            com.lumen.play.util.Downloads.Info di = com.lumen.play.util.Downloads.info(c, e.skey);
+            labels.add(di == null || di.status == com.lumen.play.util.Downloads.FAILED ? "Baixar episódio"
+                    : di.status == com.lumen.play.util.Downloads.DONE ? "Apagar download" : "Cancelar download");
+            acts.add(() -> DownloadUi.toggle(c, host, episodeMedia(e), adapter::notifyDataSetChanged));
+            if (sl != null && sl.size() > 1) {
+                labels.add("Baixar a temporada " + e.year);
+                acts.add(() -> {
+                    List<Media> all = new ArrayList<>();
+                    for (Media x : sl) all.add(episodeMedia(x));
+                    DownloadUi.season(c, host, all, adapter::notifyDataSetChanged);
+                    startDlTick();
+                });
+            }
+        }
+        host.openPopup(new OptionsScreen(c, host, e.number + ". " + epTitle(e), "Temporada " + e.year,
+                labels.toArray(new String[0]), acts.toArray(new Runnable[0])));
+    }
+
+    /** Celular: redesenha a grade a cada 2 s enquanto houver episódio baixando. */
+    private final Runnable dlTick = new Runnable() {
+        @Override
+        public void run() {
+            if (!root.isAttachedToWindow()) return;
+            boolean busy = false;
+            for (Media x : allEps) {
+                com.lumen.play.util.Downloads.Info i = com.lumen.play.util.Downloads.info(c, x.skey);
+                if (i != null && (i.status == com.lumen.play.util.Downloads.RUNNING || i.status == com.lumen.play.util.Downloads.QUEUED)) busy = true;
+            }
+            adapter.notifyDataSetChanged();
+            if (busy) root.postDelayed(this, 2000);
+        }
+    };
+
+    private void startDlTick() {
+        root.removeCallbacks(dlTick);
+        root.postDelayed(dlTick, 1500);
     }
 
     private void markSeen(List<String> keys, boolean on) {
@@ -323,7 +380,8 @@ public final class SeriesScreen implements Screen {
         actions.setPlayLabel((started ? "Continuar " : "Assistir ") + (e.subtitle == null ? "" : e.subtitle.replace(" · ", "")));
     }
 
-    private void playEpisode(Media e) {
+    /** O episódio como item tocável (título da série, "T1 · E2  Nome", próximo episódio pela série). */
+    private Media episodeMedia(Media e) {
         Media play = new Media(Media.EPISODE, e.id, series.title);
         play.skey = e.skey;
         play.dbKind = Db.EPISODE;
@@ -331,7 +389,12 @@ public final class SeriesScreen implements Screen {
         play.subtitle = e.subtitle + "  " + e.title;
         play.poster = e.poster != null ? e.poster : series.poster;
         play.parent = series.sid; // o player busca o próximo episódio desta série
-        host.playVod(play);
+        play.seriesTitle = series.title;
+        return play;
+    }
+
+    private void playEpisode(Media e) {
+        host.playVod(episodeMedia(e));
     }
 
     private static LinearLayout.LayoutParams lp(int w, int topDp) {
@@ -398,7 +461,10 @@ public final class SeriesScreen implements Screen {
                     b.setId(View.generateViewId());
                     b.setNextFocusUpId(actions.play.getId());
                     b.setOnFocusChangeListener((v, f) -> { if (f) showSeason(season); });
-                    b.setOnClickListener(v -> list.requestFocus());
+                    b.setOnClickListener(v -> {
+                        showSeason(season);
+                        if (!v.isInTouchMode()) list.requestFocus();
+                    });
                     if (firstSeason == null) firstSeason = b;
                 }
                 // → na última temporada fica nela (não pula para a grade).
@@ -507,6 +573,10 @@ public final class SeriesScreen implements Screen {
             if (watched) sub.append(sub.length() > 0 ? "  ·  " : "").append("✓ assistido");
             else if (p != null && dur > 0) sub.append(sub.length() > 0 ? "  ·  " : "").append("Restam ")
                     .append(Cards.duration(Math.max(1, (int) ((dur - p) / 60_000L))));
+            if (com.lumen.play.util.Device.isMobile(c)) {
+                com.lumen.play.util.Downloads.Info di = com.lumen.play.util.Downloads.info(c, e.skey);
+                if (di != null) sub.append(sub.length() > 0 ? "  ·  " : "").append(com.lumen.play.util.Downloads.label(di));
+            }
             ((TextView) h[6]).setText(sub);
             h[6].setVisibility(sub.length() == 0 ? View.GONE : View.VISIBLE);
             ((TextView) h[4]).setText(e.synopsis == null ? "" : e.synopsis);
@@ -529,6 +599,11 @@ public final class SeriesScreen implements Screen {
 
     @Override
     public boolean onBack() {
+        if (collapsed && root.isInTouchMode()) {
+            setCollapsed(false);
+            list.setSelection(0);
+            return true;
+        }
         if (list.hasFocus() && curSeason != null && seasonBtn.get(curSeason) != null) {
             seasonBtn.get(curSeason).requestFocus();
             return true;

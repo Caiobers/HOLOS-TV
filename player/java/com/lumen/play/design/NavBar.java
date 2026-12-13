@@ -82,6 +82,16 @@ public final class NavBar extends FrameLayout {
         avatarBox.setClipToPadding(false);
         avatarBox.setElevation(Theme.dp(8));
         addView(avatarBox, new FrameLayout.LayoutParams(-2, -2, Gravity.START | Gravity.TOP));
+        if (com.lumen.play.util.Device.isMobile(c)) {
+            // Celular: ao lado do avatar, o botão redondo "Transmitir para a TV" (como no iPad).
+            cast = new GlassButton(c, "").icon(Icons.CAST, 20);
+            cast.setContentDescription("Transmitir para a TV");
+            cast.setOnClickListener(v -> { if (onCast != null) onCast.run(); });
+            FrameLayout.LayoutParams cl = new FrameLayout.LayoutParams(-2, -2, Gravity.START | Gravity.TOP);
+            cl.leftMargin = Theme.dp(62);
+            cl.topMargin = Theme.dp(2);
+            addView(cast, cl);
+        }
 
         tabs[HOME].setSelectedTab(true);
         tabs[SETTINGS].setFocusable(false); // só a partir da barra (ver focusWatch)
@@ -104,6 +114,14 @@ public final class NavBar extends FrameLayout {
     }
 
     public void setOnAvatar(Runnable r) { onAvatar = r; }
+
+    private GlassButton cast;
+    private Runnable onCast;
+
+    public void setOnCast(Runnable r) { onCast = r; }
+
+    /** Aceso enquanto o celular está ligado a uma TV. */
+    public void setCasting(boolean on) { if (cast != null) cast.setOn(on); }
 
     public View avatar() { return avatar; }
 
