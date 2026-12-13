@@ -64,6 +64,44 @@ public final class Shelf extends LinearLayout {
         scroller.setPadding(Theme.dp(dp), scroller.getPaddingTop(), Theme.dp(dp), scroller.getPaddingBottom());
     }
 
+    /**
+     * Olho ao lado do título (como no iPad): esconde ou mostra os cards da fileira. O estado fica com quem chama;
+     * onToggle recebe o novo valor de "escondida".
+     */
+    public GlassButton eye(boolean off, java.util.function.Consumer<Boolean> onToggle) {
+        Context c = getContext();
+        LinearLayout head = new LinearLayout(c);
+        head.setOrientation(HORIZONTAL);
+        head.setGravity(android.view.Gravity.CENTER_VERTICAL);
+        head.setClipChildren(false);
+        head.setClipToPadding(false);
+        head.setPadding(h.getPaddingLeft(), 0, h.getPaddingRight(), 0);
+        removeView(h);
+        h.setPadding(0, 0, 0, 0);
+        head.addView(h, new LinearLayout.LayoutParams(-2, -2));
+        final GlassButton b = new GlassButton(c, "");
+        b.setContentDescription("Mostrar ou esconder a fileira");
+        LinearLayout.LayoutParams bl = new LinearLayout.LayoutParams(-2, -2);
+        bl.leftMargin = Theme.dp(14);
+        head.addView(b, bl);
+        addView(head, 0);
+        final boolean[] st = {off};
+        Runnable show = () -> {
+            b.setCompoundDrawablesRelative(null, null, null, null);
+            b.icon(st[0] ? Icons.EYE_OFF : Icons.EYE, 18);
+            scroller.setVisibility(st[0] ? GONE : VISIBLE);
+            h.setAlpha(st[0] ? 0.6f : 1f);
+            setPadding(0, 0, 0, st[0] ? Theme.dp(14) : 0);
+        };
+        show.run();
+        b.setOnClickListener(v -> {
+            st[0] = !st[0];
+            show.run();
+            onToggle.accept(st[0]);
+        });
+        return b;
+    }
+
     public void add(Cards.Slot s) {
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, -2);
         if (row.getChildCount() > 0) lp.leftMargin = Theme.dp(Theme.GAP);

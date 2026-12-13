@@ -722,6 +722,8 @@ public final class LiveScreen implements Screen {
         return b.toString();
     }
 
+    private static final java.text.SimpleDateFormat HHMM = new java.text.SimpleDateFormat("HH:mm", java.util.Locale.ROOT);
+
     private final class ChanAdapter extends CursorAdapter {
         ChanAdapter() { super(c, null, 0); }
 
@@ -757,12 +759,21 @@ public final class LiveScreen implements Screen {
             LinearLayout.LayoutParams wl = new LinearLayout.LayoutParams(-1, -2);
             wl.topMargin = Theme.dp(2);
             texts.addView(now, wl);
+            // Como no iPad: barrinha do programa atual e "21:30 · Próximo programa".
+            View bar = Cards.progress(ctx, 0, 2);
+            LinearLayout.LayoutParams brl = new LinearLayout.LayoutParams(Theme.dp(120), Theme.dp(2));
+            brl.topMargin = Theme.dp(4);
+            texts.addView(bar, brl);
+            TextView next = Theme.text(ctx, "", Theme.T_MICRO, Theme.TEXT3, Theme.REG);
+            LinearLayout.LayoutParams xl = new LinearLayout.LayoutParams(-1, -2);
+            xl.topMargin = Theme.dp(3);
+            texts.addView(next, xl);
             LinearLayout.LayoutParams nl = new LinearLayout.LayoutParams(0, -2, 1f);
             nl.leftMargin = Theme.dp(10);
             row.addView(texts, nl);
             TextView star = Theme.text(ctx, "★", Theme.T_BODY, 0xFFFFD60A, Theme.BOLD);
             row.addView(star);
-            row.setTag(new View[] {num, logo, name, star, now, ini});
+            row.setTag(new View[] {num, logo, name, star, now, ini, bar, next});
             return row;
         }
 
@@ -796,6 +807,18 @@ public final class LiveScreen implements Screen {
             String now = cu.getColumnCount() > Db.C_NOW ? cu.getString(Db.C_NOW) : null;
             ((TextView) h[4]).setText(now == null ? "" : now);
             h[4].setVisibility(now == null ? View.GONE : View.VISIBLE);
+            long st = now == null || cu.isNull(Db.C_NOW_START) ? 0 : cu.getLong(Db.C_NOW_START);
+            long en = now == null || cu.isNull(Db.C_NOW_STOP) ? 0 : cu.getLong(Db.C_NOW_STOP);
+            long t = System.currentTimeMillis();
+            boolean hasBar = en > st && st > 0;
+            h[6].setVisibility(hasBar ? View.VISIBLE : View.GONE);
+            if (hasBar) ((Cards.Bar) h[6]).set(Math.max(0f, Math.min(1f, (t - st) / (float) (en - st))));
+            String nx = cu.getColumnCount() > Db.C_NEXT ? cu.getString(Db.C_NEXT) : null;
+            TextView nt = (TextView) h[7];
+            if (en > 0 && nx != null) {
+                nt.setText(HHMM.format(new java.util.Date(en)) + "  ·  " + nx);
+                nt.setVisibility(View.VISIBLE);
+            } else nt.setVisibility(View.GONE);
         }
     }
 
@@ -844,7 +867,19 @@ public final class LiveScreen implements Screen {
     public void onShow() {
         shown = true;
         if (!loaded) load();
+        root.removeCallbacks(tick);
+        root.postDelayed(tick, 60_000);
     }
+
+    /** A cada minuto, redesenha as barrinhas de progresso da programação na lista. */
+    private final Runnable tick = new Runnable() {
+        @Override
+        public void run() {
+            if (!shown) return;
+            chanAdapter.notifyDataSetChanged();
+            root.postDelayed(this, 60_000);
+        }
+    };
 
     /**
      * A aba TV ao Vivo foi aberta pela barra: volta para Favoritos (sem busca pendente). Voltar do player, fechar um
@@ -864,6 +899,7 @@ public final class LiveScreen implements Screen {
     @Override
     public void onHide() {
         shown = false;
+        root.removeCallbacks(tick);
         preview.release();
     }
 

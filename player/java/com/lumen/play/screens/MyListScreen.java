@@ -31,7 +31,7 @@ import java.util.Map;
  * OK abre; segurar OK tira da fileira (do histórico ou da lista).
  */
 public final class MyListScreen implements Screen {
-    private static final String[] ORDER = {"cw", "ser", "vod", "done"};
+    private static final String[] ORDER = {"cw", "ser", "vod", "done_vod", "done_ser"};
 
     private final Context c;
     private final Host host;
@@ -106,14 +106,18 @@ public final class MyListScreen implements Screen {
             List<Media> cw = db.continueWatching(20);
             List<Media> ser = db.list(db.favorites(Db.SERIES, -1));
             List<Media> vod = db.list(db.favorites(Db.VOD, -1));
-            List<Media> done = db.watched(40);
+            List<Media> done = db.watched(60);
+            List<Media> doneVod = new java.util.ArrayList<>(), doneSer = new java.util.ArrayList<>();
+            for (Media m : done) (m.kind == Media.SERIES ? doneSer : doneVod).add(m);
             Bg.ui(() -> {
                 loading = false;
                 subtitle.setText(who + " · segure OK em um item para tirar da lista");
                 setShelf("cw", "Continuar Assistindo", cw);
                 setShelf("ser", "Séries", ser);
                 setShelf("vod", "Filmes", vod);
-                setShelf("done", "Já assistidos", done);
+                // Como no iPad: Já assistidos separado em Filmes e Séries, cada um com o olho para esconder.
+                setShelf("done_vod", "Já assistidos · Filmes", doneVod);
+                setShelf("done_ser", "Já assistidos · Séries", doneSer);
                 boolean none = shelves.isEmpty();
                 empty.setVisibility(none ? View.VISIBLE : View.GONE);
                 emptyBody.setText(Store.configured(c)
@@ -123,6 +127,8 @@ public final class MyListScreen implements Screen {
             });
         });
     }
+
+    private com.lumen.play.design.GlassButton eyeBtn;
 
     private void setShelf(String key, String name, List<Media> items) {
         StringBuilder sig = new StringBuilder();
@@ -145,6 +151,12 @@ public final class MyListScreen implements Screen {
         }
         boolean wide = key.equals("cw");
         Shelf s = new Shelf(c, name + "  ·  " + items.size());
+        if (key.startsWith("done")) {
+            final String pk = Users.active(c) + ":" + key;
+            final android.content.SharedPreferences sp = c.getSharedPreferences("mylist_eye", 0);
+            eyeBtn = s.eye(sp.getBoolean(pk, false), off -> sp.edit().putBoolean(pk, off).apply());
+            eyeBtn.setId(View.generateViewId());
+        }
         for (Media m : items) {
             // Minha Lista: poucos itens, capa no maior tamanho do TMDB.
             Cards.Slot slot = wide ? Cards.wide(c, m) : Cards.poster(c, m, true);
@@ -153,7 +165,9 @@ public final class MyListScreen implements Screen {
                 else if (m.kind == Media.SERIES) host.openSeries(m);
                 else host.openMovie(m);
             });
-            if (key.equals("done")) {
+            if (key.startsWith("done")) {
+                // ↑ num card de Já assistidos vai para o olho da fileira.
+                slot.card.setNextFocusUpId(eyeBtn.getId());
                 // Já assistidos: só abre (para rever ou mudar o joinha); não sai segurando OK.
                 s.add(slot);
                 continue;

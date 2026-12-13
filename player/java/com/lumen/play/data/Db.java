@@ -253,8 +253,10 @@ public final class Db extends SQLiteOpenHelper {
     private Cursor withNow(String inner, String[] args) {
         long now = System.currentTimeMillis();
         String p = "(SELECT %s FROM prog WHERE ch=x.epg AND stop>" + now + " AND start<=" + now + " ORDER BY start DESC LIMIT 1)";
+        // Coluna 13: título do próximo programa (a lista mostra "21:30 · Próximo", como no iPad).
+        String nx = "(SELECT title FROM prog WHERE ch=x.epg AND start>" + now + " ORDER BY start LIMIT 1)";
         return getReadableDatabase().rawQuery("SELECT x.*, " + String.format(p, "title") + ", " + String.format(p, "start")
-                + ", " + String.format(p, "stop") + " FROM (" + inner + ") x", args);
+                + ", " + String.format(p, "stop") + ", " + nx + " FROM (" + inner + ") x", args);
     }
 
     /** Como {@link #items}, mais o programa atual de cada canal: colunas 10 título, 11 início, 12 fim (ms). */
@@ -276,13 +278,10 @@ public final class Db extends SQLiteOpenHelper {
             inner = "SELECT " + ITEM_COLS + " FROM item WHERE kind='live' AND cid=?" + safe("item.") + " ORDER BY num, _id";
             args = new String[] {cid};
         }
-        long now = System.currentTimeMillis();
-        String p = "(SELECT %s FROM prog WHERE ch=x.epg AND stop>" + now + " AND start<=" + now + " ORDER BY start DESC LIMIT 1)";
-        return getReadableDatabase().rawQuery("SELECT x.*, " + String.format(p, "title") + ", " + String.format(p, "start")
-                + ", " + String.format(p, "stop") + " FROM (" + inner + ") x", args);
+        return withNow(inner, args);
     }
 
-    public static final int C_NOW = 10, C_NOW_START = 11, C_NOW_STOP = 12;
+    public static final int C_NOW = 10, C_NOW_START = 11, C_NOW_STOP = 12, C_NEXT = 13;
 
     /** Próximos programas de um canal (a partir do atual). Cada item: {título, início, fim, descrição}. */
     public List<String[]> programs(String ch, int limit) {
