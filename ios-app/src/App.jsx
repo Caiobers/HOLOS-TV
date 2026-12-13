@@ -3,14 +3,14 @@ import { DialogHost, NavBar, Options, PersonSwitcher, Spinner, dialog, haptic } 
 import WebPlayer from './components/WebPlayer.jsx';
 import ArtPicker from './components/ArtPicker.jsx';
 import { CastControl, CastPicker } from './components/Cast.jsx';
-import { castNow, castTo, initCast, openCastHub, openCastPicker, useCast } from './lib/cast.js';
+import { castNow, castTo, initCast, openCastHub, openCastPicker, setCompatOffer, useCast } from './lib/cast.js';
 import { nextEpisodeOf, playEpisode, seasonsOf } from './lib/actions.js';
 import { indexCatalog, loadCatalog } from './lib/catalog.js';
 import { NativePlayer, VlcPlayer, isNativeIOS, unsupportedOnIOS } from './lib/player.js';
 import * as S from './lib/store.js';
 import { isAdultCat, makeApi } from './lib/xtream.js';
 import { findArt } from './lib/art.js';
-import { downloadKey, getDownload, initDownloads, localUrl, removeDownload } from './lib/downloads.js';
+import { castable, downloadKey, extLabel, getDownload, initDownloads, localUrl, queueDownload, removeDownload } from './lib/downloads.js';
 import Catalog from './screens/Catalog.jsx';
 import Home from './screens/Home.jsx';
 import Live from './screens/Live.jsx';
@@ -72,11 +72,55 @@ export default function App() {
     initCast((meta, r) => saveRef.current && saveRef.current(meta, r));
   }, []);
 
+  // Vídeo que não vai por transmissão (MKV/AVI): oferece baixar em MP4 (convertido no iPad) ou ver aqui.
+  // Resolve 'download' ou 'local'.
+  const compatOffer = useCallback(async (meta, source) => {
+    const k = dlKeyOf(meta);
+    const d = k && getDownload(k);
+    const have = d && d.status === 'done';
+    const busy = d && (d.status === 'converting' || (d.compat && (d.status === 'downloading' || d.status === 'queued')));
+    if (busy) {
+      await dialog.confirm('Ainda preparando para transmitir', {
+        sub: 'Este título está sendo baixado em formato compatível. Quando terminar (Minha Lista › Baixados), é só transmitir de novo.',
+        ok: 'Continuar no iPad',
+      });
+      return 'local';
+    }
+    const ok = meta && k
+      ? await dialog.confirm('Vídeo incompatível com transmissão', {
+          sub: `Este título está em ${extLabel(source) || 'um formato'} que a TV não recebe por AirPlay nem Google Cast. ${
+            have ? 'Converta o arquivo baixado' : 'Baixe o título'
+          } em formato compatível com transmissão (MP4) para conseguir transmitir. A conversão acontece no iPad, com o app aberto.`,
+          ok: have ? 'Converter título' : 'Baixar título',
+          cancel: 'Continuar no iPad',
+        })
+      : (await dialog.confirm('Vídeo incompatível com transmissão', { sub: `Ele está em ${extLabel(source)}.`, ok: 'Continuar no iPad' }), false);
+    if (!ok) return 'local';
+    const ext = (source.split('?')[0].split('.').pop() || 'mkv').toLowerCase();
+    const entry =
+      meta.type === 'movie'
+        ? { kind: 'movie', id: meta.id, ext, name: meta.name, img: meta.img }
+        : {
+            kind: 'ep', id: meta.epId, ext, name: `${meta.name} · ${meta.epLabel || ''}`, img: meta.wide || meta.img,
+            seriesId: meta.id, seriesName: meta.name, seriesImg: meta.img, season: meta.season, episode: meta.episode, epTitle: meta.epTitle || '',
+          };
+    queueDownload(api, { ...entry, compat: true });
+    sayRef.current && sayRef.current(have ? 'Convertendo para transmissão… acompanhe em Minha Lista › Baixados' : 'Baixando em formato compatível… acompanhe em Minha Lista › Baixados');
+    return 'download';
+  }, [api]);
+  const sayRef = useRef(null);
+  useEffect(() => {
+    setCompatOffer(async (req) => {
+      if ((await compatOffer(req.meta, req.sources[0])) === 'local' && req.local) req.local();
+    });
+  }, [compatOffer]);
+
   const say = useCallback((msg) => {
     setToast(msg);
     clearTimeout(toastT.current);
     toastT.current = setTimeout(() => setToast(''), 2600);
   }, []);
+  sayRef.current = say;
 
   const setPrefs = (p) => {
     S.setPrefs(p);
@@ -364,8 +408,9 @@ export default function App() {
         const a = meta && meta.key && pdataRef.current && pdataRef.current.art ? pdataRef.current.art[meta.key] : null;
         const poster = (a && a.manual && a.img) || (meta && meta.img) || '';
         try {
-          await castTo(target, { sources, title, startAt, live, meta, poster, wide: (a && a.manual && a.wide) || '' }, api);
+          await castTo(target, { sources, title, startAt, live, meta, poster, wide: (a && a.manual && a.wide) || '', local: () => play({ sources, title, startAt, live, meta, asked: true, here: true }) }, api);
         } catch (e) {
+          if (e && e.handled) return;
           const ok = await dialog.confirm(`Não deu para transmitir em ${target.name}`, {
             sub: `${(e && e.message) || 'A TV não respondeu.'}`,
             ok: 'Assistir no iPad',
@@ -395,8 +440,9 @@ export default function App() {
               try {
                 if (sub) sub.remove();
                 sub = null;
-                await castTo(res.castDevice, { sources, title, startAt: at2, live: isLive, meta }, api);
+                await castTo(res.castDevice, { sources, title, startAt: at2, live: isLive, meta, local: () => vlc(url, isLive, handoff, at2) }, api);
               } catch (e) {
+                if (e && e.handled) return { ok: true };
                 await dialog.confirm('Não deu para transmitir', {
                   sub: `${(e && e.message) || 'A TV não respondeu.'}\n\nO vídeo continua no iPad.`,
                   ok: 'Continuar no iPad',
@@ -413,12 +459,31 @@ export default function App() {
             // endereço do iPad na rede (a Apple TV busca o vídeo pelo proxy do app).
             if (sub) sub.remove();
             sub = null;
-            say('Transmitindo por AirPlay…');
             let airUrl = url;
-            try {
-              const r = await VlcPlayer.proxy({ url: sources[0], userAgent: 'VLC/3.0.20 LibVLC/3.0.20', lan: true });
-              if (r && r.url) airUrl = r.url;
-            } catch {}
+            const pos0 = res.position || startAt;
+            if (url.startsWith('file:') && castable(url)) {
+              // Arquivo baixado em MP4: o player da Apple manda direto do iPad para a TV.
+            } else {
+              let src = sources[0];
+              if (!castable(src)) {
+                const k = dlKeyOf(meta);
+                const d = k && getDownload(k);
+                const local = d && d.status === 'done' && castable(d.file) ? await localUrl(k) : null;
+                if (!local) {
+                  // MKV/AVI: o AirPlay não leva. Oferece baixar em formato compatível, ou continua no iPad.
+                  if ((await compatOffer(meta, src)) === 'local') return vlc(url, false, false, pos0);
+                  return { ok: true };
+                }
+                src = local;
+              }
+              if (src.startsWith('file:')) airUrl = src;
+              else
+                try {
+                  const r = await VlcPlayer.proxy({ url: src, userAgent: 'VLC/3.0.20 LibVLC/3.0.20', lan: true });
+                  if (r && r.url) airUrl = r.url;
+                } catch {}
+            }
+            say('Transmitindo por AirPlay…');
             sub = await NativePlayer.addListener('progress', (d) => saveProgress(meta, d));
             try {
               const r2 = await NativePlayer.play({ url: airUrl, title, startAt: res.position || startAt, live: false, idleMin: prefs.idleMin, ua: 'vlc' });

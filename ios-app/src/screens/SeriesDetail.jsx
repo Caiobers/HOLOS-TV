@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Art, DetailHero, heroPick, DownloadButton, Icon, Pill, RoundButton, useLongPress } from '../components/ui.jsx';
-import { downloadKey, queueDownload, removeDownload, useDownloads } from '../lib/downloads.js';
+import { askDownload, downloadKey, removeDownload, useDownloads } from '../lib/downloads.js';
 import { nextEpisodeOf, playEpisode, seasonsOf } from '../lib/actions.js';
 import { isFinished } from '../lib/store.js';
 import { NativePlayer, isNativeIOS } from '../lib/player.js';
@@ -88,11 +88,11 @@ export default function SeriesDetail({ ctx, item, onClose }) {
 
   const sItem = { ...item, wide: back || '' };
   const dls = useDownloads();
-  const queueEp = (e) =>
-    queueDownload(ctx.api, {
+  const epEntry = (e) => ({
       kind: 'ep', id: e.id, ext: e.ext, name: `${item.name} · T${e.season}E${e.episode}`, img: e.img || back || item.img,
       seriesId: item.id, seriesName: item.name, seriesImg: item.img, season: e.season, episode: e.episode, epTitle: e.title || '',
     });
+  const queueEp = (e) => askDownload(ctx.api, epEntry(e));
   const lastEp = h && seasons.flatMap((s) => s.eps).find((e) => e.id === h.epId);
   // Episódio já assistido: o botão passa para o seguinte.
   const nextEp = lastEp && isFinished(h) ? nextEpisodeOf(seasons, h.epId) : null;
@@ -154,7 +154,7 @@ export default function SeriesDetail({ ctx, item, onClose }) {
               const busy = keys.filter((k) => dls[k] && (dls[k].status === 'downloading' || dls[k].status === 'queued')).length;
               return (
                 <>
-                  <button className="pill" onClick={() => cur.eps.forEach((e) => queueEp(e))} disabled={done === keys.length}>
+                  <button className="pill" onClick={() => askDownload(ctx.api, cur.eps.map(epEntry))} disabled={done === keys.length}>
                     <Icon name="download" size={17} /> {done === keys.length ? `Temporada ${cur.n} baixada` : `Baixar temporada ${cur.n}`}
                   </button>
                   <span className="muted small">

@@ -37,8 +37,8 @@ export function CastPicker({ ctx }) {
       await castTo(d, picker, ctx.api);
       haptic('success');
     } catch (e) {
-      setErr((e && e.message) || 'Não deu para transmitir');
       setBusy('');
+      if (!(e && e.handled)) setErr((e && e.message) || 'Não deu para transmitir');
     }
   };
   const row = (d) => (
@@ -86,7 +86,6 @@ export function CastPicker({ ctx }) {
           </div>
         )}
         {err && <div className="cast-err">{err}</div>}
-        {!picker.live && cast.length > 0 && <p className="muted small cast-note">Pelo Google Cast, MKV depende da TV. Se não abrir, use outra versão do título ou a TV com o app Holos TV.</p>}
         <button
           className="opt cancel strong cast-local"
           onClick={() => {

@@ -128,7 +128,7 @@ export function DetailHero({ src, poster, name, onClose }) {
 export function DownloadButton({ d, onStart, onRemove, small = false, label = 'Baixar' }) {
   const st = d ? d.status : 'none';
   const pct = d && d.progress ? Math.max(0.03, d.progress) : 0.03;
-  const busy = st === 'downloading' || st === 'queued';
+  const busy = st === 'downloading' || st === 'queued' || st === 'converting';
   const R = 15;
   const C = 2 * Math.PI * R;
   const click = async (e) => {
@@ -137,10 +137,11 @@ export function DownloadButton({ d, onStart, onRemove, small = false, label = 'B
     if (st === 'done') {
       if (await dialog.confirm('Apagar o download?', { sub: 'O título continua no catálogo; só o arquivo some do iPad.', ok: 'Apagar', danger: true })) onRemove();
     } else if (busy) {
-      if (await dialog.confirm('Cancelar o download?', { ok: 'Cancelar download', danger: true })) onRemove();
+      if (st === 'converting') await dialog.confirm('Convertendo para transmissão', { sub: 'O iPad está deixando o vídeo compatível com AirPlay e Google Cast. Deixe o app aberto até terminar.', ok: 'OK' });
+      else if (await dialog.confirm('Cancelar o download?', { ok: 'Cancelar download', danger: true })) onRemove();
     } else onStart();
   };
-  const title = st === 'done' ? 'Baixado' : st === 'queued' ? 'Na fila' : st === 'downloading' ? `Baixando ${Math.round((d.progress || 0) * 100)}%` : st === 'paused' ? 'Pausado: toque para continuar' : st === 'error' ? 'Falhou: toque para tentar de novo' : label;
+  const title = st === 'done' ? 'Baixado' : st === 'queued' ? 'Na fila' : st === 'downloading' ? `Baixando ${Math.round((d.progress || 0) * 100)}%` : st === 'converting' ? `Convertendo para transmissão ${Math.round((d.progress || 0) * 100)}%` : st === 'paused' ? 'Pausado: toque para continuar' : st === 'error' ? 'Falhou: toque para tentar de novo' : label;
   return (
     <button className={'round-glass dl-btn' + (small ? ' small' : ' action') + (st === 'done' ? ' on' : '') + (st === 'error' ? ' err' : '')} onClick={click} aria-label={title} title={title}>
       {busy ? (
@@ -430,8 +431,11 @@ export function haptic(style = 'light') {
 let pushDialog = null;
 export const dialog = {
   /** Promise<boolean> */
-  confirm: (title, { sub = '', ok = 'Confirmar', danger = false } = {}) =>
-    new Promise((resolve) => (pushDialog ? pushDialog({ kind: 'confirm', title, sub, ok, danger, resolve }) : resolve(window.confirm(title)))),
+  confirm: (title, { sub = '', ok = 'Confirmar', danger = false, cancel = 'Cancelar' } = {}) =>
+    new Promise((resolve) => (pushDialog ? pushDialog({ kind: 'confirm', title, sub, ok, danger, cancel, resolve }) : resolve(window.confirm(title)))),
+  /** Alerta com botões empilhados. Promise<value|null>. options: [{label, value}] */
+  choose: (title, { sub = '', options = [] } = {}) =>
+    new Promise((resolve) => (pushDialog ? pushDialog({ kind: 'choose', title, sub, options, resolve }) : resolve(options[0] ? options[0].value : null))),
   /** Promise<string|null> */
   prompt: (title, { sub = '', value = '', placeholder = '', ok = 'OK', numeric = false, secure = false, maxLength = 40 } = {}) =>
     new Promise((resolve) =>
@@ -482,14 +486,27 @@ export function DialogHost() {
             />
           )}
         </div>
+        {d.kind === 'choose' ? (
+          <div className="alert-btns stack">
+            {d.options.map((o) => (
+              <button type="button" key={o.value} className="strong" onClick={() => done(o.value)}>
+                {o.label}
+              </button>
+            ))}
+            <button type="button" onClick={cancel}>
+              Cancelar
+            </button>
+          </div>
+        ) : (
         <div className="alert-btns">
           <button type="button" onClick={cancel}>
-            Cancelar
+            {d.cancel || 'Cancelar'}
           </button>
           <button type="submit" className={'strong' + (d.danger ? ' danger' : '')}>
             {d.ok}
           </button>
         </div>
+        )}
       </form>
     </div>
   );

@@ -1,5 +1,6 @@
 import { useSyncExternalStore } from 'react';
 import { VlcPlayer, isNativeIOS } from './player.js';
+import { castable, downloadKey, getDownload, localUrl } from './downloads.js';
 
 /**
  * Transmitir para a TV: app Holos TV da TV (ele toca com a conta dele) ou Google Cast (a TV busca o vídeo
@@ -106,9 +107,31 @@ function holosBody(req) {
   return { ...base, kind: 'movie', id: String(m.id), ext: m.ext || 'mp4' };
 }
 
+const dlKey = (m) => (!m ? null : m.type === 'movie' ? downloadKey('movie', m.id) : m.type === 'series' && m.epId ? downloadKey('ep', m.epId) : null);
+
+// Vídeo que o Google Cast não recebe (MKV/AVI): o App mostra "Baixar título" / "Continuar no iPad".
+let compatOffer = null;
+export const setCompatOffer = (fn) => (compatOffer = fn);
+
 /** Começa a transmitir req para o aparelho device ({id, name, kind}). */
 export async function castTo(device, req, api) {
   let url = req.sources[0];
+  let src = url;
+  if (device.kind === 'cast' && !req.live && !castable(src)) {
+    // Já baixado em MP4 (convertido): a TV busca o arquivo do iPad.
+    const k = dlKey(req.meta);
+    const d = k && getDownload(k);
+    const local = d && d.status === 'done' && castable(d.file) ? await localUrl(k) : null;
+    if (local) {
+      url = src = local;
+    } else {
+      closeCastPicker();
+      if (compatOffer) compatOffer(req, device);
+      const e = new Error('Vídeo incompatível com transmissão');
+      e.handled = true;
+      throw e;
+    }
+  }
   if (device.kind === 'cast') {
     if (req.live) {
       // Ao vivo: HLS direto do provedor (o receptor do Google Cast toca m3u8, não .ts solto).
@@ -125,7 +148,7 @@ export async function castTo(device, req, api) {
   const res = await VlcPlayer.castPlay({
     device: device.id,
     url,
-    contentType: typeOf(req.sources[0], req.live),
+    contentType: typeOf(src, req.live),
     title: req.title,
     image: req.poster || (req.meta && req.meta.img) || '',
     startAt: req.live ? 0 : req.startAt || 0,

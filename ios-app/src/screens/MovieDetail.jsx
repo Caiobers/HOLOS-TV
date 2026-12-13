@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { Art, DetailHero, heroPick, DownloadButton, Icon, RoundButton } from '../components/ui.jsx';
-import { downloadKey, queueDownload, removeDownload, useDownloads } from '../lib/downloads.js';
+import { askDownload, downloadKey, removeDownload, useDownloads } from '../lib/downloads.js';
 import { isNativeIOS } from '../lib/player.js';
 import { playMovie } from '../lib/actions.js';
 import { fmtLeft, isFinished } from '../lib/store.js';
@@ -55,7 +55,7 @@ export default function MovieDetail({ ctx, item, onClose }) {
               <DownloadButton
                 d={dl}
                 label="Baixar filme"
-                onStart={() => queueDownload(ctx.api, { kind: 'movie', id: item.id, ext: (info && info.container_extension) || item.ext, name: item.name, img: item.img })}
+                onStart={() => askDownload(ctx.api, { kind: 'movie', id: item.id, ext: (info && info.container_extension) || item.ext, name: item.name, img: item.img })}
                 onRemove={() => removeDownload(downloadKey('movie', item.id))}
               />
             )}

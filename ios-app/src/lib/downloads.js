@@ -1,10 +1,12 @@
 import { useSyncExternalStore } from 'react';
 import { VlcPlayer, isNativeIOS } from './player.js';
+import { dialog } from '../components/ui.jsx';
 
 /**
  * Downloads para ver offline. Ficam neste iPad (não por pessoa) e aparecem em Minha Lista › Baixados.
  * Cada entrada: { key ('movie:12' | 'ep:345'), kind ('movie'|'ep'), id, ext, name, img, file,
- *   status ('queued'|'downloading'|'paused'|'done'|'error'), progress, bytes, error, at,
+ *   status ('queued'|'downloading'|'converting'|'paused'|'done'|'error'), progress, bytes, error, at,
+ *   compat (pedido em formato compatível com transmissão), converted, convertError,
  *   série: seriesId, seriesName, seriesImg, season, episode, epTitle, epImg }
  * O arquivo é baixado pelo plugin nativo (pelo proxy do app) e apagado sozinho quando é assistido até o fim.
  */
@@ -55,7 +57,13 @@ export async function initDownloads(api) {
     await VlcPlayer.addListener('download', (ev) => {
       const d = state[ev.key];
       if (!d) return;
-      if (ev.status === 'done') patch(ev.key, { status: 'done', progress: 1, bytes: ev.bytes || 0, error: '' });
+      if (ev.status === 'done') {
+        const file = ev.file || d.file;
+        patch(ev.key, {
+          status: 'done', progress: 1, bytes: ev.bytes || d.bytes || 0, error: '', file,
+          ext: (file.split('.').pop() || d.ext).toLowerCase(), converted: !!ev.converted || d.converted, convertError: ev.convertError || '',
+        });
+      } else if (ev.status === 'converting') patch(ev.key, { status: 'converting', progress: ev.progress || 0, error: '' });
       else if (ev.status === 'error') patch(ev.key, { status: 'error', error: ev.error || 'Falhou' });
       else patch(ev.key, { status: 'downloading', progress: ev.progress || 0, bytes: ev.total || d.bytes || 0 });
       if (ev.status === 'done' || ev.status === 'error') pump();
@@ -68,6 +76,10 @@ export async function initDownloads(api) {
     for (const [k, d] of Object.entries(next)) {
       if (d.status === 'done' && !files.has(d.file)) {
         delete next[k];
+        changed = true;
+      } else if (d.status === 'converting' && !active.has(k)) {
+        // O app fechou no meio da conversão: o arquivo original continua lá.
+        next[k] = { ...d, status: 'done', progress: 1, convertError: 'A conversão foi interrompida (o app fechou).' };
         changed = true;
       } else if (d.status === 'downloading' && !active.has(k)) {
         next[k] = { ...d, status: 'paused', progress: 0 };
@@ -92,7 +104,7 @@ function pump() {
     running++;
     const url = d.kind === 'movie' ? apiRef.movieUrl(d.id, d.ext) : apiRef.episodeUrl(d.id, d.ext);
     patch(d.key, { status: 'downloading', progress: 0, error: '' });
-    VlcPlayer.download({ key: d.key, file: d.file, url, userAgent: 'VLC/3.0.20 LibVLC/3.0.20' }).catch((e) =>
+    VlcPlayer.download({ key: d.key, file: d.file, url, userAgent: 'VLC/3.0.20 LibVLC/3.0.20', compat: !!d.compat }).catch((e) =>
       patch(d.key, { status: 'error', error: (e && e.message) || 'Falhou' }),
     );
   }
@@ -103,11 +115,12 @@ export function queueDownload(api, entry) {
   apiRef = api;
   const key = downloadKey(entry.kind, entry.id);
   const cur = state[key];
-  if (cur && (cur.status === 'done' || cur.status === 'downloading' || cur.status === 'queued')) return;
+  if (cur && cur.status === 'done' && entry.compat && !castable(cur.file)) return convertDownload(key);
+  if (cur && (cur.status === 'done' || cur.status === 'downloading' || cur.status === 'queued' || cur.status === 'converting')) return;
   const ext = (entry.ext || 'mp4').replace(/[^a-z0-9]/gi, '') || 'mp4';
   state = {
     ...state,
-    [key]: { ...entry, key, ext, file: key.replace(':', '_') + '.' + ext, status: 'queued', progress: 0, bytes: 0, error: '', at: Date.now() },
+    [key]: { ...entry, compat: !!entry.compat && !castable('x.' + ext), key, ext, file: key.replace(':', '_') + '.' + ext, status: 'queued', progress: 0, bytes: 0, error: '', at: Date.now() },
   };
   save();
   pump();
@@ -140,3 +153,44 @@ export async function localUrl(key) {
 }
 
 export const fmtBytes = (b) => (b >= 1e9 ? (b / 1e9).toFixed(1).replace('.', ',') + ' GB' : b >= 1e6 ? Math.round(b / 1e6) + ' MB' : '');
+
+/** O AirPlay e o Google Cast recebem este arquivo/endereço sem conversão? (MKV, AVI etc. não) */
+export const castable = (nameOrUrl) => /\.(mp4|m4v|mov|m3u8)$/i.test(String(nameOrUrl || '').split('?')[0]);
+export const extLabel = (nameOrUrl) => (String(nameOrUrl || '').split('?')[0].split('.').pop() || '').toUpperCase();
+
+/** Converte um download já feito para MP4 (compatível com transmissão). */
+export async function convertDownload(key) {
+  const d = state[key];
+  if (!d || d.status !== 'done' || castable(d.file)) return;
+  patch(key, { status: 'converting', progress: 0, compat: true, convertError: '' });
+  try {
+    await VlcPlayer.convertDownload({ key, file: d.file });
+  } catch (e) {
+    patch(key, { status: 'done', convertError: (e && e.message) || 'Falhou' });
+  }
+}
+
+/**
+ * Botão Download: se o formato original não vai por transmissão (MKV/AVI…), pergunta se baixa no original
+ * ou em formato compatível (MP4, convertido no iPad depois de baixar). entries: uma ou várias (temporada).
+ * Resolve true se começou.
+ */
+export async function askDownload(api, entries) {
+  const list = Array.isArray(entries) ? entries : [entries];
+  const odd = list.filter((e) => !castable('x.' + (e.ext || 'mp4')));
+  let compat = false;
+  if (odd.length) {
+    const ext = (odd[0].ext || '').toUpperCase();
+    const pick = await dialog.choose('Em qual formato baixar?', {
+      sub: `${list.length > 1 ? 'Estes episódios estão' : 'Este título está'} em ${ext}, que toca no iPad mas não vai por AirPlay nem Google Cast.`,
+      options: [
+        { label: `Formato original (${ext})`, value: 'orig' },
+        { label: 'Compatível com transmissão (MP4)', value: 'compat' },
+      ],
+    });
+    if (!pick) return false;
+    compat = pick === 'compat';
+  }
+  list.forEach((e) => queueDownload(api, { ...e, compat }));
+  return true;
+}

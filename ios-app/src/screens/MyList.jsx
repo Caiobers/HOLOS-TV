@@ -41,14 +41,17 @@ export default function MyList({ ctx }) {
     return ep + dlState(d, size);
   };
   const dlState = (d, size) => {
-    if (d.status === 'done') return `Baixado${size ? ' · ' + size : ''}`;
+    if (d.status === 'done') return `Baixado${size ? ' · ' + size : ''}${d.converted ? ' · pronto para transmitir' : d.convertError ? ' · não foi convertido' : ''}`;
     if (d.status === 'downloading') return `Baixando ${Math.round((d.progress || 0) * 100)}%${size ? ' de ' + size : ''}`;
+    if (d.status === 'converting') return `Convertendo para transmissão ${Math.round((d.progress || 0) * 100)}%`;
     if (d.status === 'queued') return 'Na fila';
     if (d.status === 'paused') return 'Pausado · toque para continuar';
     return 'Falhou · toque para tentar de novo';
   };
   const playDl = async (d) => {
     if (d.status === 'paused' || d.status === 'error') return queueDownload(ctx.api, { ...d, status: undefined });
+    if (d.status === 'converting')
+      return dialog.confirm('Convertendo para transmissão', { sub: 'O iPad está deixando o vídeo compatível com AirPlay e Google Cast. Deixe o app aberto até terminar.', ok: 'OK' });
     if (d.status !== 'done') {
       if (await dialog.confirm(`Cancelar o download de ${d.name}?`, { ok: 'Cancelar download', danger: true })) removeDownload(d.key);
       return;

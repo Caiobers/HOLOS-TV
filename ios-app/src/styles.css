@@ -959,3 +959,5 @@ h2 { font-size: 22px; font-weight: 700; letter-spacing: -0.02em; }
 .cast-card > *:not(.cast-cover) { position: relative; }
 .cast-card .cast-top { margin-top: 70px; }
 .cast-card .cast-poster { width: 128px; }
+.alert-btns.stack { grid-template-columns: 1fr; }
+.alert-btns.stack button + button { box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12); }

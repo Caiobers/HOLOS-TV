@@ -16,7 +16,10 @@ final class HolosDownloads: NSObject, URLSessionDownloadDelegate {
         cfg.timeoutIntervalForResource = 60 * 60 * 12
         return URLSession(configuration: cfg, delegate: self, delegateQueue: .main)
     }()
-    private var tasks: [Int: (key: String, file: String)] = [:]
+    private var tasks: [Int: (key: String, file: String, compat: Bool)] = [:]
+    /// Conversões para formato compatível com transmissão (uma por vez).
+    private var converting: String?
+    private var convertQueue: [(key: String, file: String)] = []
     private var lastEmit: [String: Date] = [:]
     private var bgTask: UIBackgroundTaskIdentifier = .invalid
 
@@ -31,7 +34,7 @@ final class HolosDownloads: NSObject, URLSessionDownloadDelegate {
         dir.appendingPathComponent((file as NSString).lastPathComponent)
     }
 
-    func start(key: String, file: String, url: URL, userAgent: String) {
+    func start(key: String, file: String, url: URL, userAgent: String, compat: Bool = false) {
         if tasks.values.contains(where: { $0.key == key }) { return }
         HolosProxy.shared.local(for: url, userAgent: userAgent) { local in
             DispatchQueue.main.async {
@@ -40,7 +43,7 @@ final class HolosDownloads: NSObject, URLSessionDownloadDelegate {
                     return
                 }
                 let t = self.session.downloadTask(with: local)
-                self.tasks[t.taskIdentifier] = (key, file)
+                self.tasks[t.taskIdentifier] = (key, file, compat)
                 t.resume()
                 self.refreshAwake()
                 self.onEvent?(["key": key, "status": "downloading", "progress": 0])
@@ -65,7 +68,67 @@ final class HolosDownloads: NSObject, URLSessionDownloadDelegate {
     }
 
     func active() -> [String] {
-        tasks.values.map { $0.key }
+        tasks.values.map { $0.key } + convertQueue.map { $0.key } + (converting.map { [$0] } ?? [])
+    }
+
+    /// Formatos que o AirPlay e o Google Cast recebem sem conversão.
+    static func castable(_ file: String) -> Bool {
+        ["mp4", "m4v", "mov"].contains((file as NSString).pathExtension.lowercased())
+    }
+
+    /// Converte um arquivo já baixado para MP4 (compatível com transmissão). Eventos: "converting" e "done".
+    func convert(key: String, file: String) {
+        if converting == key || convertQueue.contains(where: { $0.key == key }) { return }
+        convertQueue.append((key, file))
+        onEvent?(["key": key, "status": "converting", "progress": 0, "queued": converting != nil])
+        nextConvert()
+    }
+
+    private func nextConvert() {
+        guard converting == nil, !convertQueue.isEmpty else { return refreshAwake() }
+        let job = convertQueue.removeFirst()
+        converting = job.key
+        refreshAwake()
+        let src = HolosDownloads.url(for: job.file)
+        let base = (job.file as NSString).deletingPathExtension
+        let outName = base + ".mp4"
+        let tmp = FileManager.default.temporaryDirectory.appendingPathComponent(base + "-conv.mp4")
+        guard FileManager.default.fileExists(atPath: src.path) else {
+            converting = nil
+            onEvent?(["key": job.key, "status": "error", "error": "O arquivo baixado não está mais no iPad."])
+            return nextConvert()
+        }
+        var last = Date.distantPast
+        HolosConvert.run(input: src, output: tmp, progress: { [weak self] p in
+            let now = Date()
+            if now.timeIntervalSince(last) < 1 { return }
+            last = now
+            self?.onEvent?(["key": job.key, "status": "converting", "progress": p])
+        }, done: { [weak self] ok, err in
+            guard let self = self else { return }
+            self.converting = nil
+            let fm = FileManager.default
+            if ok {
+                let dest = HolosDownloads.url(for: outName)
+                try? fm.removeItem(at: dest)
+                do {
+                    try fm.moveItem(at: tmp, to: dest)
+                    if dest.path != src.path { try? fm.removeItem(at: src) }
+                    var values = URLResourceValues()
+                    values.isExcludedFromBackup = true
+                    var d = dest
+                    try? d.setResourceValues(values)
+                    let bytes = ((try? fm.attributesOfItem(atPath: dest.path))?[.size] as? NSNumber)?.int64Value ?? 0
+                    self.onEvent?(["key": job.key, "status": "done", "file": outName, "bytes": bytes, "progress": 1, "converted": true])
+                } catch {
+                    self.onEvent?(["key": job.key, "status": "done", "file": job.file, "progress": 1, "convertError": error.localizedDescription])
+                }
+            } else {
+                try? fm.removeItem(at: tmp)
+                self.onEvent?(["key": job.key, "status": "done", "file": job.file, "progress": 1, "convertError": err ?? "Falhou"])
+            }
+            self.nextConvert()
+        })
     }
 
     func list() -> [[String: Any]] {
@@ -79,7 +142,7 @@ final class HolosDownloads: NSObject, URLSessionDownloadDelegate {
 
     /// Tela acesa e um pouco de tempo extra em segundo plano enquanto houver download.
     private func refreshAwake() {
-        let busy = !tasks.isEmpty
+        let busy = !tasks.isEmpty || converting != nil
         UIApplication.shared.isIdleTimerDisabled = busy
         if busy && bgTask == .invalid {
             bgTask = UIApplication.shared.beginBackgroundTask(withName: "holos.downloads") { [weak self] in
@@ -128,7 +191,12 @@ final class HolosDownloads: NSObject, URLSessionDownloadDelegate {
             var d = dest
             try? d.setResourceValues(values)
             let bytes = ((try? fm.attributesOfItem(atPath: dest.path))?[.size] as? NSNumber)?.int64Value ?? 0
-            onEvent?(["key": info.key, "status": "done", "file": info.file, "bytes": bytes, "progress": 1])
+            if info.compat && !HolosDownloads.castable(info.file) {
+                // Pedido "compatível com transmissão": converte agora (o original some quando terminar).
+                convert(key: info.key, file: info.file)
+            } else {
+                onEvent?(["key": info.key, "status": "done", "file": info.file, "bytes": bytes, "progress": 1])
+            }
         } catch {
             onEvent?(["key": info.key, "status": "error", "error": "Não deu para salvar o arquivo: \(error.localizedDescription)"])
         }

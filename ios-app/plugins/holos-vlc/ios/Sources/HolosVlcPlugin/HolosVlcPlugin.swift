@@ -20,6 +20,7 @@ public class HolosVlcPlugin: CAPPlugin, CAPBridgedPlugin {
         CAPPluginMethod(name: "cancelDownload", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "removeDownload", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "listDownloads", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "convertDownload", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "fileUrl", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "castBrowse", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "castStopBrowse", returnType: CAPPluginReturnPromise),
@@ -110,7 +111,21 @@ public class HolosVlcPlugin: CAPPlugin, CAPBridgedPlugin {
         }
         DispatchQueue.main.async {
             self.wireDownloads()
-            HolosDownloads.shared.start(key: key, file: file, url: url, userAgent: call.getString("userAgent") ?? "VLC/3.0.20 LibVLC/3.0.20")
+            HolosDownloads.shared.start(key: key, file: file, url: url, userAgent: call.getString("userAgent") ?? "VLC/3.0.20 LibVLC/3.0.20",
+                                        compat: call.getBool("compat") ?? false)
+            call.resolve()
+        }
+    }
+
+    /// Converte um download já feito para MP4 (compatível com AirPlay/Google Cast). { key, file }
+    @objc func convertDownload(_ call: CAPPluginCall) {
+        guard let key = call.getString("key"), let file = call.getString("file") else {
+            call.reject("Parâmetros inválidos")
+            return
+        }
+        DispatchQueue.main.async {
+            self.wireDownloads()
+            HolosDownloads.shared.convert(key: key, file: file)
             call.resolve()
         }
     }

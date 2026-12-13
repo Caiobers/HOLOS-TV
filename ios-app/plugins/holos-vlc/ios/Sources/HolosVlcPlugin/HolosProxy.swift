@@ -222,7 +222,76 @@ final class ProxyConnection {
             let l = line.lowercased()
             if l.hasPrefix("range:") || l.hasPrefix("if-range:") { rangeHeaders.append(line) }
         }
+        if target.0.isFileURL { return serveFile(target.0) }
         fetch(target.0)
+    }
+
+    // MARK: Arquivo baixado no iPad (a TV busca o MP4 convertido daqui, com Range para avançar/voltar)
+
+    private func serveFile(_ url: URL) {
+        let fm = FileManager.default
+        guard let size = ((try? fm.attributesOfItem(atPath: url.path))?[.size] as? NSNumber)?.int64Value, size > 0,
+              let fh = try? FileHandle(forReadingFrom: url) else { return reply(status: 404) }
+        var start: Int64 = 0
+        var end: Int64 = size - 1
+        var partial = false
+        if let r = rangeHeaders.first(where: { $0.lowercased().hasPrefix("range:") }),
+           let spec = r.split(separator: "=", maxSplits: 1).last {
+            let ab = spec.split(separator: "-", maxSplits: 1, omittingEmptySubsequences: false).map { $0.trimmingCharacters(in: .whitespaces) }
+            if ab.count == 2 {
+                if ab[0].isEmpty, let n = Int64(ab[1]) {
+                    start = max(0, size - n)
+                } else {
+                    start = Int64(ab[0]) ?? 0
+                    if let e = Int64(ab[1]) { end = min(e, size - 1) }
+                }
+                partial = true
+            }
+        }
+        guard start <= end, start < size else {
+            try? fh.close()
+            return reply(status: 416)
+        }
+        let len = end - start + 1
+        let ext = url.pathExtension.lowercased()
+        let type = ext == "mkv" ? "video/x-matroska" : ext == "mov" ? "video/quicktime" : "video/mp4"
+        var head = partial ? "HTTP/1.1 206 Partial Content\r\n" : "HTTP/1.1 200 OK\r\n"
+        head += "Content-Type: \(type)\r\nContent-Length: \(len)\r\nAccept-Ranges: bytes\r\n"
+        if partial { head += "Content-Range: bytes \(start)-\(end)/\(size)\r\n" }
+        head += "Access-Control-Allow-Origin: *\r\nConnection: close\r\n\r\n"
+        client.send(content: Data(head.utf8), completion: .contentProcessed { [weak self] err in
+            guard let self = self else { return }
+            if err != nil || self.method == "HEAD" {
+                try? fh.close()
+                return err != nil ? self.shutdown() : self.finish()
+            }
+            fh.seek(toFileOffset: UInt64(start))
+            self.queue.async { self.sendFile(fh, remaining: len) }
+        })
+    }
+
+    private func sendFile(_ fh: FileHandle, remaining: Int64) {
+        if closed {
+            try? fh.close()
+            return
+        }
+        if remaining <= 0 {
+            try? fh.close()
+            return finish()
+        }
+        let data = fh.readData(ofLength: Int(min(remaining, 512 * 1024)))
+        if data.isEmpty {
+            try? fh.close()
+            return finish()
+        }
+        client.send(content: data, completion: .contentProcessed { [weak self] err in
+            guard let self = self else { return }
+            if err != nil {
+                try? fh.close()
+                return self.shutdown()
+            }
+            self.queue.async { self.sendFile(fh, remaining: remaining - Int64(data.count)) }
+        })
     }
 
     // MARK: Servidor
