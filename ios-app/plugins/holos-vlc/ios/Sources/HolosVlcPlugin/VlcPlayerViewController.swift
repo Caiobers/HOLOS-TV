@@ -46,6 +46,7 @@ final class VlcPlayerViewController: UIViewController, UIGestureRecognizerDelega
     private var everPlayed = false
     private var ended = false
     private var airplay = false
+    private var castRequested = false
     private var finished = false
     private var lastTimeMs: Int32 = -1
     private var stalledTicks = 0
@@ -231,6 +232,19 @@ final class VlcPlayerViewController: UIViewController, UIGestureRecognizerDelega
             self?.trackMenu() ?? []
         }
         stack.addArrangedSubview(tracks)
+
+        // Transmitir para Android TV (app Holos TV ou Google Cast): fecha e o JS abre o card "Transmitir para".
+        let castButton = UIButton(type: .system)
+        castButton.translatesAutoresizingMaskIntoConstraints = false
+        castButton.tintColor = .white
+        castButton.setImage(GlassKit.image("tv.badge.wifi", pointSize: 17), for: .normal)
+        castButton.accessibilityLabel = "Transmitir para a TV"
+        castButton.addTarget(self, action: #selector(castTapped), for: .touchUpInside)
+        stack.addArrangedSubview(castButton)
+        NSLayoutConstraint.activate([
+            castButton.widthAnchor.constraint(equalToConstant: 46),
+            castButton.heightAnchor.constraint(equalToConstant: 44)
+        ])
 
         let route = AVRoutePickerView()
         route.translatesAutoresizingMaskIntoConstraints = false
@@ -489,6 +503,11 @@ final class VlcPlayerViewController: UIViewController, UIGestureRecognizerDelega
         keepControls()
     }
 
+    @objc private func castTapped() {
+        castRequested = true
+        close(error: nil)
+    }
+
     @objc private func closeTapped() {
         close(error: nil)
     }
@@ -555,7 +574,7 @@ final class VlcPlayerViewController: UIViewController, UIGestureRecognizerDelega
         let pos = Double(player.time.intValue) / 1000
         let dur = Double(media?.length.intValue ?? 0) / 1000
         let start = everPlayed ? max(0, pos) : opts.startAt
-        return ["position": start, "duration": max(0, dur), "ended": ended, "engine": "vlc", "airplay": airplay]
+        return ["position": start, "duration": max(0, dur), "ended": ended, "engine": "vlc", "airplay": airplay, "cast": castRequested]
     }
 
     private func update() {

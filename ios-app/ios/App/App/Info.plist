@@ -30,7 +30,12 @@
 		<true/>
 	</dict>
 	<key>NSLocalNetworkUsageDescription</key>
-	<string>Para tocar listas IPTV de servidores na sua rede local.</string>
+	<string>O Holos TV usa a rede local para transmitir filmes, séries e canais para as TVs da casa (AirPlay, Google Cast e o app Holos TV da TV).</string>
+	<key>NSBonjourServices</key>
+	<array>
+		<string>_holostv._tcp</string>
+		<string>_googlecast._tcp</string>
+	</array>
 	<key>UIApplicationSceneManifest</key>
 	<dict>
 		<key>UIApplicationSupportsMultipleScenes</key>

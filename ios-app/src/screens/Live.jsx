@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { ChannelLogo, Hold, Icon, LupaField, matchWords } from '../components/ui.jsx';
 import { playLive, recentChannels } from '../lib/actions.js';
-import { kindOf, liveSources } from '../lib/player.js';
+import { isNativeIOS, kindOf, liveSources } from '../lib/player.js';
 
 // EPG curto por canal, buscado só quando precisa.
 const epgCache = new Map();
@@ -140,6 +140,11 @@ function Preview({ ctx, ch, paused, onFull, prev, onPrev }) {
           <button className={'pill' + (fav ? ' on' : '')} onClick={() => ctx.toggleFav(ch)}>
             <Icon name={fav ? 'starFill' : 'star'} size={16} className={fav ? 'star-ico' : ''} /> {fav ? 'Favorito' : 'Favoritar'}
           </button>
+          {isNativeIOS() && (
+            <button className="pill" onClick={() => playLive(ctx, ch, { cast: true })}>
+              <Icon name="tv" size={16} /> Transmitir
+            </button>
+          )}
           {prev && (
             <button className="pill" onClick={onPrev} title={prev.name}>
               <Icon name="chevronLeft" size={16} /> Canal anterior

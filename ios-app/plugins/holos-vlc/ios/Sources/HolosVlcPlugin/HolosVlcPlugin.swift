@@ -20,13 +20,76 @@ public class HolosVlcPlugin: CAPPlugin, CAPBridgedPlugin {
         CAPPluginMethod(name: "cancelDownload", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "removeDownload", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "listDownloads", returnType: CAPPluginReturnPromise),
-        CAPPluginMethod(name: "fileUrl", returnType: CAPPluginReturnPromise)
+        CAPPluginMethod(name: "fileUrl", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "castBrowse", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "castStopBrowse", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "castPlay", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "castControl", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "castState", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "castEnd", returnType: CAPPluginReturnPromise)
     ]
 
     private weak var screen: VlcPlayerViewController?
 
     @objc func available(_ call: CAPPluginCall) {
         call.resolve(["ok": true])
+    }
+
+    // MARK: Transmitir para a TV (Holos TV / Google Cast)
+
+    private func wireCast() {
+        if HolosCast.shared.onState != nil { return }
+        HolosCast.shared.onDevices = { [weak self] list in self?.notifyListeners("castDevices", data: ["devices": list]) }
+        HolosCast.shared.onState = { [weak self] st in self?.notifyListeners("castState", data: st) }
+    }
+
+    /// Procura TVs na rede; a lista chega no evento "castDevices" (e volta na hora com as já achadas).
+    @objc func castBrowse(_ call: CAPPluginCall) {
+        DispatchQueue.main.async {
+            self.wireCast()
+            HolosCast.shared.startBrowsing()
+            call.resolve(["devices": HolosCast.shared.deviceList()])
+        }
+    }
+
+    @objc func castStopBrowse(_ call: CAPPluginCall) {
+        DispatchQueue.main.async {
+            HolosCast.shared.stopBrowsing()
+            call.resolve()
+        }
+    }
+
+    /// { device, url, contentType, title, image, startAt, live, holos: {...} }
+    @objc func castPlay(_ call: CAPPluginCall) {
+        guard let device = call.getString("device") else { return call.reject("Escolha uma TV") }
+        let opts = call.options as? [String: Any] ?? [:]
+        DispatchQueue.main.async {
+            self.wireCast()
+            HolosCast.shared.play(deviceId: device, opts: opts) { err in
+                if let err = err { call.reject(err) } else { call.resolve(HolosCast.shared.state()) }
+            }
+        }
+    }
+
+    /// { action: play|pause|seek|stop|volume, value }
+    @objc func castControl(_ call: CAPPluginCall) {
+        let action = call.getString("action") ?? ""
+        let value = call.getDouble("value")
+        DispatchQueue.main.async {
+            HolosCast.shared.control(action: action, value: value)
+            call.resolve()
+        }
+    }
+
+    @objc func castState(_ call: CAPPluginCall) {
+        DispatchQueue.main.async { call.resolve(HolosCast.shared.state()) }
+    }
+
+    @objc func castEnd(_ call: CAPPluginCall) {
+        DispatchQueue.main.async {
+            HolosCast.shared.end()
+            call.resolve()
+        }
     }
 
     // MARK: Downloads (ver offline)

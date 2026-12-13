@@ -45,6 +45,13 @@ export default function MovieDetail({ ctx, item, onClose }) {
             </button>
             <RoundButton icon={ctx.inList(item) ? 'check' : 'plus'} on={ctx.inList(item)} label="Minha Lista" onClick={() => ctx.toggleList(item)} />
             {isNativeIOS() && (
+              <RoundButton
+                icon="tv"
+                label="Transmitir para a TV"
+                onClick={() => playMovie(ctx, { ...item, ext: (info && info.container_extension) || item.ext, wide: (info && Array.isArray(info.backdrop_path) && info.backdrop_path[0]) || '' }, canResume ? h.pos : 0, { cast: true })}
+              />
+            )}
+            {isNativeIOS() && (
               <DownloadButton
                 d={dl}
                 label="Baixar filme"

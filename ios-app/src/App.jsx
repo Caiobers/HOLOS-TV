@@ -2,6 +2,8 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { DialogHost, NavBar, Options, PersonSwitcher, Spinner, dialog, haptic } from './components/ui.jsx';
 import WebPlayer from './components/WebPlayer.jsx';
 import ArtPicker from './components/ArtPicker.jsx';
+import { CastControl, CastPicker } from './components/Cast.jsx';
+import { initCast, openCastPicker } from './lib/cast.js';
 import { nextEpisodeOf, playEpisode, seasonsOf } from './lib/actions.js';
 import { indexCatalog, loadCatalog } from './lib/catalog.js';
 import { NativePlayer, VlcPlayer, isNativeIOS, unsupportedOnIOS } from './lib/player.js';
@@ -63,6 +65,9 @@ export default function App() {
   useEffect(() => {
     if (api) initDownloads(api);
   }, [api]);
+  useEffect(() => {
+    initCast((meta, r) => saveRef.current && saveRef.current(meta, r));
+  }, []);
 
   const say = useCallback((msg) => {
     setToast(msg);
@@ -253,6 +258,8 @@ export default function App() {
     },
     [update],
   );
+  const saveRef = useRef(saveProgress);
+  saveRef.current = saveProgress;
 
   /**
    * Toca um conteúdo. No iPhone/iPad usa o AVPlayer nativo (mais confiável, com PiP); se ele falhar
@@ -333,10 +340,10 @@ export default function App() {
   };
 
   const play = useCallback(
-    async ({ sources, title, startAt = 0, live = false, meta = null, asked = false }) => {
+    async ({ sources, title, startAt = 0, live = false, meta = null, asked = false, cast = false }) => {
       // Como no Android: com progresso salvo, pergunta "Retomar 1:02:15" ou "Assistir do começo" antes de tocar.
       if (!live && !asked && startAt > 30) {
-        const go = (t) => play({ sources, title, startAt: t, live, meta, asked: true });
+        const go = (t) => play({ sources, title, startAt: t, live, meta, asked: true, cast });
         return new Promise((done) =>
           setOptions({
             title: `Continuar assistindo · ${title}`,
@@ -348,6 +355,11 @@ export default function App() {
           }),
         );
       }
+      // Transmitir para a TV: abre o card "Transmitir para" (Holos TV / Google Cast); "Continuar no iPad" toca aqui.
+      if (cast) {
+        openCastPicker({ sources, title, startAt, live, meta, local: () => play({ sources, title, startAt, live, meta, asked: true }) });
+        return;
+      }
       // Motor VLC: filmes e episódios abrem nele (qualquer formato, áudio e legendas). Ao vivo usa o player
       // da Apple (Picture-in-Picture) e só cai no VLC se ele falhar.
       const vlc = async (url, isLive, handoff = !isLive, at = startAt) => {
@@ -355,6 +367,13 @@ export default function App() {
         try {
           sub = await VlcPlayer.addListener('progress', (d) => !isLive && saveProgress(meta, d));
           const res = await VlcPlayer.play({ url, title, startAt: at, live: isLive, idleMin: prefs.idleMin, airplayHandoff: handoff });
+          if (res && res.cast) {
+            // Botão Transmitir no player: guarda o ponto e abre o card com as TVs, a partir dele.
+            if (!isLive) saveProgress(meta, res);
+            const at2 = isLive ? 0 : res.position || at;
+            openCastPicker({ sources, title, startAt: at2, live: isLive, meta, local: () => vlc(url, isLive, handoff, at2) });
+            return { ok: true };
+          }
           if (res && res.airplay) {
             // AirPlay escolhido: o VLC não transmite vídeo. Reabre no player da Apple, no mesmo ponto, com o
             // endereço do iPad na rede (a Apple TV busca o vídeo pelo proxy do app).
@@ -612,6 +631,8 @@ export default function App() {
     <div className="app">
       <div className="ambient" />
       <NavBar tab={tab} onTab={(t) => (t === 'Ajustes' && setSetKey((n) => n + 1), setTab(t))} person={person} onAvatar={() => setSwitcher(true)} />
+      <CastPicker ctx={ctx} />
+      <CastControl />
       {artFor && (
         <ArtPicker
           item={artFor}
