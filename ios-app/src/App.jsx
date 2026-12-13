@@ -3,7 +3,7 @@ import { DialogHost, NavBar, Options, PersonSwitcher, Spinner, dialog, haptic } 
 import WebPlayer from './components/WebPlayer.jsx';
 import ArtPicker from './components/ArtPicker.jsx';
 import { CastControl, CastPicker } from './components/Cast.jsx';
-import { initCast, openCastPicker } from './lib/cast.js';
+import { castTo, initCast, openCastPicker } from './lib/cast.js';
 import { nextEpisodeOf, playEpisode, seasonsOf } from './lib/actions.js';
 import { indexCatalog, loadCatalog } from './lib/catalog.js';
 import { NativePlayer, VlcPlayer, isNativeIOS, unsupportedOnIOS } from './lib/player.js';
@@ -371,6 +371,21 @@ export default function App() {
             // Botão Transmitir no player: guarda o ponto e abre o card com as TVs, a partir dele.
             if (!isLive) saveProgress(meta, res);
             const at2 = isLive ? 0 : res.position || at;
+            if (res.castDevice && res.castDevice.id) {
+              // TV escolhida no card do próprio player: transmite direto, sem outro card.
+              try {
+                if (sub) sub.remove();
+                sub = null;
+                await castTo(res.castDevice, { sources, title, startAt: at2, live: isLive, meta }, api);
+              } catch (e) {
+                await dialog.confirm('Não deu para transmitir', {
+                  sub: `${(e && e.message) || 'A TV não respondeu.'}\n\nO vídeo continua no iPad.`,
+                  ok: 'Continuar no iPad',
+                });
+                return vlc(url, isLive, handoff, at2);
+              }
+              return { ok: true };
+            }
             openCastPicker({ sources, title, startAt: at2, live: isLive, meta, local: () => vlc(url, isLive, handoff, at2) });
             return { ok: true };
           }
@@ -506,7 +521,7 @@ export default function App() {
       const webSources = !live && isNativeIOS() ? [...new Set([...(await viaProxy(sources[0])), ...sources])] : sources;
       await new Promise((done) => setPlayer({ sources: webSources, title, startAt, live, meta, done }));
     },
-    [prefs.engine, prefs.idleMin, saveProgress, afterPlay, say],
+    [prefs.engine, prefs.idleMin, saveProgress, afterPlay, say, api],
   );
 
   const ctx = {

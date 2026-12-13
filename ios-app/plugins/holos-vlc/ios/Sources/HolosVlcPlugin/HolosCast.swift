@@ -19,6 +19,8 @@ final class HolosCast {
 
     var onDevices: (([[String: Any]]) -> Void)?
     var onState: (([String: Any]) -> Void)?
+    /// Card de Transmitir dentro do player (além do evento para o JS).
+    var onLocalDevices: (([[String: Any]]) -> Void)?
 
     private var browsers: [NWBrowser] = []
     private(set) var devices: [String: Device] = [:]
@@ -74,7 +76,11 @@ final class HolosCast {
         }
     }
 
-    private func emitDevices() { onDevices?(deviceList()) }
+    private func emitDevices() {
+        let list = deviceList()
+        onDevices?(list)
+        onLocalDevices?(list)
+    }
 
     // MARK: Transmitir
 
