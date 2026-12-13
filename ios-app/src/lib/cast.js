@@ -1,0 +1,152 @@
+import { useSyncExternalStore } from 'react';
+import { VlcPlayer, isNativeIOS } from './player.js';
+
+/**
+ * Transmitir para a TV: app Holos TV da TV (ele toca com a conta dele) ou Google Cast (a TV busca o vídeo
+ * pelo proxy do app na rede local). Estado único para o card de controle e a barrinha do rodapé.
+ */
+let state = { active: false, picker: null, devices: [], full: false };
+const subs = new Set();
+const set = (p) => {
+  state = { ...state, ...p };
+  subs.forEach((f) => f());
+};
+export const useCast = () =>
+  useSyncExternalStore(
+    (f) => (subs.add(f), () => subs.delete(f)),
+    () => state,
+  );
+export const castNow = () => state;
+
+let wired = false;
+let onProgress = null;
+let lastSave = 0;
+
+/** Liga os eventos (uma vez). saveProgress(meta, {position, duration}) guarda o Continuar Assistindo. */
+export async function initCast(saveProgress) {
+  onProgress = saveProgress;
+  if (wired || !isNativeIOS()) return;
+  wired = true;
+  try {
+    await VlcPlayer.addListener('castDevices', (d) => set({ devices: (d && d.devices) || [] }));
+    await VlcPlayer.addListener('castState', (st) => {
+      const s = state.session;
+      if (!s) return;
+      if (st.active === false) {
+        save(true, st);
+        set({ active: false, session: null, full: false, status: null });
+        return;
+      }
+      set({ active: true, status: { ...state.status, ...st } });
+      save(false, st);
+    });
+  } catch {}
+}
+
+function save(force, st) {
+  const s = state.session;
+  if (!s || !s.meta || s.live || !onProgress) return;
+  const now = Date.now();
+  if (!force && now - lastSave < 10000) return;
+  lastSave = now;
+  const position = st.position != null ? st.position : state.status && state.status.position;
+  const duration = st.duration || (state.status && state.status.duration) || 0;
+  if (position > 5) onProgress(s.meta, { position, duration, ended: !!st.ended });
+}
+
+/** Abre o card "Transmitir para". req: { sources, title, startAt, live, meta, local } (local = tocar no iPad). */
+export async function openCastPicker(req) {
+  set({ picker: req });
+  try {
+    const r = await VlcPlayer.castBrowse();
+    if (r && r.devices) set({ devices: r.devices });
+  } catch {}
+}
+
+export function closeCastPicker() {
+  set({ picker: null });
+  VlcPlayer.castStopBrowse().catch(() => {});
+}
+
+const typeOf = (url, live) => {
+  const p = (url || '').split('?')[0].toLowerCase();
+  if (live || p.endsWith('.m3u8')) return 'application/x-mpegURL';
+  if (p.endsWith('.mkv')) return 'video/x-matroska';
+  if (p.endsWith('.avi')) return 'video/x-msvideo';
+  if (p.endsWith('.ts')) return 'video/mp2t';
+  if (p.endsWith('.webm')) return 'video/webm';
+  return 'video/mp4';
+};
+
+/** Corpo do /play para o app Holos TV da TV. */
+function holosBody(req) {
+  const m = req.meta || {};
+  const base = { title: req.title, startAt: Math.floor(req.startAt || 0), img: m.img || '' };
+  if (req.live || m.type === 'live') return { ...base, kind: 'live', id: String(m.id) };
+  if (m.type === 'series')
+    return {
+      ...base,
+      kind: 'episode',
+      id: String(m.epId),
+      ext: m.ext || 'mp4',
+      seriesId: String(m.id),
+      seriesName: m.name || '',
+      season: m.season || 0,
+      episode: m.episode || 0,
+      epTitle: m.epTitle || '',
+    };
+  return { ...base, kind: 'movie', id: String(m.id), ext: m.ext || 'mp4' };
+}
+
+/** Começa a transmitir req para o aparelho device ({id, name, kind}). */
+export async function castTo(device, req, api) {
+  let url = req.sources[0];
+  if (device.kind === 'cast') {
+    if (req.live) {
+      // Ao vivo: HLS direto do provedor (o receptor do Google Cast toca m3u8, não .ts solto).
+      url = api && req.meta && req.meta.id ? api.liveUrl(req.meta.id, 'm3u8') : url;
+    } else {
+      // Filmes/episódios: a TV busca pelo proxy do app (endereço do iPad na rede); servidores bloqueados no DNS
+      // continuam funcionando e o usuário/senha não vão para a TV.
+      try {
+        const r = await VlcPlayer.proxy({ url, userAgent: 'VLC/3.0.20 LibVLC/3.0.20', lan: true });
+        if (r && r.url) url = r.url;
+      } catch {}
+    }
+  }
+  const res = await VlcPlayer.castPlay({
+    device: device.id,
+    url,
+    contentType: typeOf(req.sources[0], req.live),
+    title: req.title,
+    image: (req.meta && req.meta.img) || '',
+    startAt: req.live ? 0 : req.startAt || 0,
+    live: !!req.live,
+    holos: holosBody(req),
+  });
+  lastSave = Date.now();
+  set({
+    picker: null,
+    active: true,
+    full: true,
+    session: { device, title: req.title, img: (req.meta && (req.meta.wide || req.meta.img)) || '', poster: (req.meta && req.meta.img) || '', meta: req.meta, live: !!req.live },
+    status: { ...res, position: req.startAt || 0 },
+  });
+  VlcPlayer.castStopBrowse().catch(() => {});
+}
+
+export const castControl = (action, value) => {
+  if (action === 'seek' || action === 'volume') set({ status: { ...state.status, [action === 'seek' ? 'position' : 'volume']: value } });
+  if (action === 'pause' || action === 'play') set({ status: { ...state.status, state: action === 'pause' ? 'paused' : 'playing' } });
+  return VlcPlayer.castControl({ action, value }).catch(() => {});
+};
+
+export async function castStop() {
+  save(true, {});
+  try {
+    await VlcPlayer.castEnd();
+  } catch {}
+  set({ active: false, session: null, full: false, status: null });
+}
+
+export const showCastControl = (full) => set({ full });

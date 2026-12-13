@@ -121,6 +121,17 @@ export default function SeriesDetail({ ctx, item, onClose }) {
                 </button>
               )}
               <RoundButton icon={ctx.inList(item) ? 'check' : 'plus'} on={ctx.inList(item)} label="Minha Lista" onClick={() => ctx.toggleList(item)} />
+              {isNativeIOS() && (resumeEp || (seasons[0] && seasons[0].eps[0])) && (
+                <RoundButton
+                  icon="tv"
+                  label="Transmitir para a TV"
+                  onClick={() =>
+                    resumeEp
+                      ? playEpisode(ctx, sItem, resumeEp, nextEp || isFinished(h) ? 0 : h.pos, { cast: true })
+                      : playEpisode(ctx, sItem, seasons[0].eps[0], 0, { cast: true })
+                  }
+                />
+              )}
               <RoundButton icon="thumbUp" on={r === 1} label="Gostei" onClick={() => ctx.rate(item, 1)} />
               <RoundButton icon="thumbDown" on={r === -1} label="Não gostei" onClick={() => ctx.rate(item, -1)} />
             </div>

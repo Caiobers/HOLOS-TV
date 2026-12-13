@@ -360,6 +360,27 @@ const ICONS = {
       <rect x="12" y="11.5" width="6.5" height="5" rx="1" fill="currentColor" stroke="none" />
     </>
   ),
+  tv: (
+    <>
+      <rect x="3" y="4.5" width="18" height="12.5" rx="2.5" />
+      <path d="M8.5 20.5h7M12 17v3.5" />
+      <path d="M8.5 13.5a4.5 4.5 0 0 1 7 0M10.3 11.4a2 2 0 0 1 3.4 0" />
+    </>
+  ),
+  pause: <path d="M8 5.5v13M16 5.5v13" strokeWidth="3.2" strokeLinecap="round" />,
+  back10: (
+    <>
+      <path d="M4.5 12a7.5 7.5 0 1 0 2.2-5.3L4.5 9" />
+      <path d="M4.5 4.5V9H9" />
+    </>
+  ),
+  fwd10: (
+    <>
+      <path d="M19.5 12a7.5 7.5 0 1 1-2.2-5.3L19.5 9" />
+      <path d="M19.5 4.5V9H15" />
+    </>
+  ),
+  speaker: <path d="M4 9.5h3.5L12 5.5v13l-4.5-4H4zM15.5 9a4 4 0 0 1 0 6M18 6.5a7.5 7.5 0 0 1 0 11" strokeLinejoin="round" />,
   photo: (
     <>
       <rect x="3.5" y="5" width="17" height="14" rx="2.5" />

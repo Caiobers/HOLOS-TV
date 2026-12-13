@@ -885,3 +885,43 @@ h2 { font-size: 22px; font-weight: 700; letter-spacing: -0.02em; }
 .people-item.add { color: var(--accent, #0A84FF); }
 .me-photo .avatar { display: grid; place-items: center; height: 96px; aspect-ratio: 1; overflow: hidden; }
 .me-photo .avatar img { width: 100%; height: 100%; object-fit: cover; border-radius: 50%; }
+
+/* Transmitir para a TV */
+.cast-sheet { max-width: 620px; width: 100%; }
+.cast-row { display: flex; align-items: center; gap: 14px; width: 100%; min-height: 62px; padding: 8px 16px; background: none; color: inherit; text-align: left; }
+.cast-row + .cast-row { box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08); }
+.cast-row:disabled { opacity: 0.6; }
+.cast-ic { width: 40px; height: 40px; border-radius: 11px; display: grid; place-items: center; flex: none; background: rgba(255, 255, 255, 0.12); }
+.cast-ic.holos { background: #F5C542; color: #000; font-weight: 800; font-size: 10px; letter-spacing: 0.02em; }
+.cast-t { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.cast-t b { font-size: 17px; font-weight: 600; }
+.cast-t span { font-size: 13px; color: var(--text2); }
+.cast-ok { color: #34C759; font-size: 13px; font-weight: 600; }
+.cast-empty { display: flex; gap: 12px; align-items: center; justify-content: center; padding: 26px 10px; color: var(--text2); text-align: center; font-size: 15px; line-height: 1.4; }
+.cast-err { margin: 12px 4px 0; padding: 10px 14px; border-radius: 14px; background: rgba(255, 69, 58, 0.16); color: #ff8a80; font-size: 14px; }
+.cast-note { margin: 10px 6px 0; }
+.cast-local { width: 100%; margin-top: 14px; }
+.cast-card { max-width: 640px; width: 100%; padding-bottom: 20px; }
+.cast-top { display: flex; gap: 20px; align-items: flex-end; margin: 6px 0 18px; }
+.cast-poster { width: 108px; aspect-ratio: 2 / 3; border-radius: 14px; object-fit: cover; background: rgba(255, 255, 255, 0.08); box-shadow: 0 18px 40px rgba(0, 0, 0, 0.5); flex: none; }
+.cast-head { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 6px; }
+.cast-live { align-self: flex-start; font-size: 12px; font-weight: 700; padding: 5px 10px; border-radius: 999px; background: rgba(52, 199, 89, 0.2); color: #5fe08a; }
+.cast-name { font-size: 24px; font-weight: 700; letter-spacing: -0.02em; line-height: 1.15; }
+.cast-scrub, .cast-vol input { -webkit-appearance: none; appearance: none; width: 100%; height: 7px; border-radius: 9px; outline: none; margin: 14px 0 6px;
+  background: linear-gradient(90deg, #fff var(--p, 50%), rgba(255, 255, 255, 0.2) var(--p, 50%)); }
+.cast-scrub::-webkit-slider-thumb, .cast-vol input::-webkit-slider-thumb { -webkit-appearance: none; width: 22px; height: 22px; border-radius: 50%; background: #fff; box-shadow: 0 2px 8px rgba(0, 0, 0, 0.4); }
+.cast-times { display: flex; justify-content: space-between; font-size: 13px; color: var(--text2); font-variant-numeric: tabular-nums; }
+.cast-ctr { display: flex; justify-content: center; align-items: center; gap: 30px; margin: 20px 0; }
+.cast-c { position: relative; width: 62px; height: 62px; border-radius: 50%; display: grid; place-items: center; color: #fff; padding: 0; }
+.cast-c i { position: absolute; font-style: normal; font-size: 9px; font-weight: 800; top: 50%; left: 50%; transform: translate(-50%, -38%); }
+.cast-c.big { width: 82px; height: 82px; background: #fff; color: #000; }
+.cast-vol { display: flex; align-items: center; gap: 12px; color: var(--text2); margin-bottom: 18px; }
+.cast-vol input { margin: 0; background: rgba(255, 255, 255, 0.2); height: 5px; }
+.danger-txt { color: #ff6b61 !important; }
+.cast-bar { position: fixed; left: 50%; transform: translateX(-50%); bottom: calc(var(--sab) + 16px); z-index: 60; width: min(560px, calc(100% - 32px));
+  height: 70px; border-radius: 999px; display: flex; align-items: center; gap: 12px; padding: 0 10px; cursor: pointer; animation: fade var(--dur) var(--out); }
+.cast-bar-img { width: 50px; height: 50px; border-radius: 50%; object-fit: cover; background: rgba(255, 255, 255, 0.12); flex: none; }
+.cast-bar-t { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.cast-bar-t b { font-size: 15px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cast-bar-t span { font-size: 12px; color: var(--text2); }
+.cast-bar-btn { width: 46px; height: 46px; border-radius: 50%; display: grid; place-items: center; background: none; color: #fff; padding: 0; }

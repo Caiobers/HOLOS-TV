@@ -1,8 +1,10 @@
 import { liveSources } from './player.js';
 import { isFinished } from './store.js';
 
-export function playMovie(ctx, m, startAt = 0) {
+/** opts.cast: abre o card "Transmitir para" em vez de tocar no iPad. */
+export function playMovie(ctx, m, startAt = 0, opts = {}) {
   ctx.play({
+    ...opts,
     sources: [ctx.api.movieUrl(m.id, m.ext)],
     title: m.name,
     startAt,
@@ -40,9 +42,10 @@ export function nextEpisodeOf(seasons, epId) {
 }
 
 /** ep: {id, title, season, episode, ext}; series: item da lista. */
-export function playEpisode(ctx, series, ep, startAt = 0) {
+export function playEpisode(ctx, series, ep, startAt = 0, opts = {}) {
   const label = `T${ep.season}E${ep.episode}`;
   ctx.play({
+    ...opts,
     sources: [ctx.api.episodeUrl(ep.id, ep.ext)],
     title: `${series.name} · ${label}${ep.title ? ' · ' + ep.title : ''}`,
     startAt,
@@ -63,9 +66,9 @@ export function playEpisode(ctx, series, ep, startAt = 0) {
   });
 }
 
-export function playLive(ctx, ch) {
+export function playLive(ctx, ch, opts = {}) {
   ctx.markLive(ch);
-  return ctx.play({ sources: liveSources(ctx.api, ch.id, ctx.prefs.liveFormat), title: ch.name, live: true, meta: { type: 'live', id: ch.id } });
+  return ctx.play({ ...opts, sources: liveSources(ctx.api, ch.id, ctx.prefs.liveFormat), title: ch.name, live: true, meta: { type: 'live', id: ch.id, name: ch.name, img: ch.img || ch.logo || '' } });
 }
 
 /** Retoma um item do histórico (Continuar Assistindo). */
