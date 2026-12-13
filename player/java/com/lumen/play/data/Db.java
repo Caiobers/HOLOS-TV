@@ -395,9 +395,36 @@ public final class Db extends SQLiteOpenHelper {
         getWritableDatabase().delete("art", "skey=? AND manual=1", new String[] {skey});
     }
 
+    /** {_id} de um canal pela chave (transmissão do iPad), ou null. */
+    public long[] liveRef(String skey) {
+        try (Cursor c = getReadableDatabase().rawQuery("SELECT _id FROM item WHERE skey=? AND kind='live' LIMIT 1", new String[] {skey})) {
+            return c.moveToFirst() ? new long[] {c.getLong(0)} : null;
+        }
+    }
+
+    public String liveCid(String skey) {
+        try (Cursor c = getReadableDatabase().rawQuery("SELECT cid FROM item WHERE skey=? LIMIT 1", new String[] {skey})) {
+            return c.moveToFirst() ? c.getString(0) : null;
+        }
+    }
+
+    public Media itemByKey(String skey) {
+        try (Cursor c = getReadableDatabase().rawQuery("SELECT " + ITEM_COLS + " FROM item WHERE skey=? LIMIT 1", new String[] {skey})) {
+            return c.moveToFirst() ? media(c) : null;
+        }
+    }
+
     public String nameOf(String skey) {
         try (Cursor c = getReadableDatabase().rawQuery("SELECT name FROM item WHERE skey=? LIMIT 1", new String[] {skey})) {
             return c.moveToFirst() ? c.getString(0) : null;
+        }
+    }
+
+    /** {poster, backdrop} guardados (automáticos ou à mão), ou null. */
+    public String[] artOf(String skey) {
+        if (skey == null) return null;
+        try (Cursor c = getReadableDatabase().rawQuery("SELECT poster, backdrop FROM art WHERE skey=?", new String[] {skey})) {
+            return c.moveToFirst() ? new String[] {c.getString(0), c.getString(1)} : null;
         }
     }
 

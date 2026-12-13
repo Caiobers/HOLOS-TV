@@ -36,6 +36,8 @@ public final class ConfigActivity extends Activity {
         if ("ts".equals(fmt) || "m3u8".equals(fmt)) Store.setLiveExt(this, fmt);
         if (i.hasExtra("ua")) Store.setUa(this, i.getStringExtra("ua"));
         if (i.hasExtra("epg")) Store.setEpg(this, i.getStringExtra("epg"));
+        // Chave do TMDB (opcional) colada no notebook: adb shell am start ... --es tmdb <chave>
+        if (i.hasExtra("tmdb")) com.lumen.play.data.Prefs.setTmdbKey(this, i.getStringExtra("tmdb"));
         if (ok) {
             Db.get(this).clearCatalog();
             startActivity(new Intent(this, MainActivity.class).putExtra("configured", true)

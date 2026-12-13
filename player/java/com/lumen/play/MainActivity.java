@@ -69,6 +69,8 @@ public final class MainActivity extends Activity implements Screen.Host, NavBar.
         nav = new NavBar(this);
         nav.setListener(this);
         nav.setOnAvatar(() -> showWho(false));
+        // Recebe "Transmitir" do Holos TV no iPad enquanto o app está aberto.
+        com.lumen.play.util.CastServer.start(this);
         refreshNavUser();
         root.addView(nav, new FrameLayout.LayoutParams(-1, -2, Gravity.TOP));
 
@@ -708,6 +710,7 @@ public final class MainActivity extends Activity implements Screen.Host, NavBar.
     @Override
     protected void onResume() {
         super.onResume();
+        com.lumen.play.util.CastServer.onVisible(true);
         if (current != null) current.onShow();
         if (overlay != null) overlay.onShow();
         stage.postDelayed(this::checkExpiry, 2500);
@@ -754,6 +757,7 @@ public final class MainActivity extends Activity implements Screen.Host, NavBar.
     @Override
     protected void onPause() {
         super.onPause();
+        com.lumen.play.util.CastServer.onVisible(false);
         releaseRecognizer();
         if (current != null) current.onHide();
     }
@@ -762,6 +766,7 @@ public final class MainActivity extends Activity implements Screen.Host, NavBar.
     protected void onDestroy() {
         // Desbloqueio do controle parental vale só até fechar o app.
         if (isFinishing()) Prefs.lock();
+        com.lumen.play.util.CastServer.stop();
         super.onDestroy();
     }
 }
