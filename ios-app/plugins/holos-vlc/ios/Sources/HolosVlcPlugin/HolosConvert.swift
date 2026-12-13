@@ -38,7 +38,7 @@ final class HolosConvert: NSObject {
     private func inspect() {
         let m = VLCMedia(url: input)
         probe = m
-        _ = m.parse(withOptions: VLCMediaParsingOptions(rawValue: 0), timeout: 8000)
+        _ = m.parse(options: VLCMediaParsingOptions(rawValue: 0), timeout: 8000)
         waitParsed(tries: 0)
     }
 
