@@ -71,7 +71,7 @@ public final class PlayerActivity extends Activity {
     public static final String EXTRA_MODE = "mode", EXTRA_CID = "cid", EXTRA_ID = "id",
             EXTRA_URL = "url", EXTRA_TITLE = "title", EXTRA_SUB = "sub", EXTRA_KEY = "skey",
             EXTRA_KIND = "kind", EXTRA_POSTER = "poster", EXTRA_RESUME = "resume", EXTRA_SERIES = "series",
-            EXTRA_SERIES_TITLE = "series_title";
+            EXTRA_SERIES_TITLE = "series_title", EXTRA_START = "start_ms", EXTRA_CAST_KIND = "cast_kind", EXTRA_CAST_ID = "cast_id";
     private static final long HIDE_MS = 4000; // barra de progresso some em até 4 s
     private static final long PANEL_MS = 5000; // Áudio e legendas fecha sozinho se nada for escolhido
 
@@ -123,7 +123,36 @@ public final class PlayerActivity extends Activity {
         Theme.init(this);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         buildUi();
-        Intent i = getIntent();
+        load(getIntent());
+    }
+
+    /** Transmissão do iPad (ou um novo play) com o player já aberto: troca o que está tocando. */
+    @Override
+    protected void onNewIntent(Intent i) {
+        super.onNewIntent(i);
+        setIntent(i);
+        saveProgress(false);
+        hidePanel();
+        hideGuide();
+        channels.clear();
+        guideAdapter.notifyDataSetChanged();
+        current = null;
+        nextEp = null;
+        nextOffered = false;
+        load(i);
+        if (!liveMode && started) begin();
+    }
+
+    /** Posição pedida pelo iPad (ms; -1 = nenhuma): toca dali sem perguntar "Retomar?". */
+    private long castStartMs = -1;
+    private String castKind, castId;
+    private boolean started;
+
+    private void load(Intent i) {
+        castStartMs = i.getLongExtra(EXTRA_START, -1);
+        castKind = i.getStringExtra(EXTRA_CAST_KIND);
+        castId = i.getStringExtra(EXTRA_CAST_ID);
+        resumeAsked = castStartMs >= 0;
         liveMode = "live".equals(i.getStringExtra(EXTRA_MODE));
         if (liveMode) {
             String cid = i.getStringExtra(EXTRA_CID);
@@ -1320,9 +1349,22 @@ public final class PlayerActivity extends Activity {
         super.onStart();
         com.lumen.play.util.EpDur.paused = true; // nada de medir episódios enquanto o vídeo usa a conexão
         infoBar.post(tick);
+        started = true;
+        begin();
+    }
+
+    private void begin() {
         if (liveMode) {
             if (!channels.isEmpty()) playIndex(index);
         } else if (current != null && current.url != null) {
+            if (castStartMs >= 0) {
+                long at = castStartMs;
+                castStartMs = -1;
+                bindInfo(current);
+                start(current, at > 0 ? at : C.TIME_UNSET);
+                showInfo();
+                return;
+            }
             long resume = current.skey == null ? 0 : Db.get(this).resumePos(current.skey);
             if (player != null && player.getCurrentPosition() > 0) resume = player.getCurrentPosition();
             bindInfo(current);
@@ -1340,8 +1382,65 @@ public final class PlayerActivity extends Activity {
     }
 
     @Override
+    protected void onResume() {
+        super.onResume();
+        com.lumen.play.util.CastServer.onVisible(true);
+    }
+
+    @Override
+    protected void onPause() {
+        super.onPause();
+        com.lumen.play.util.CastServer.onVisible(false);
+    }
+
+    // ---------- transmissão do iPad (CastServer, thread principal) ----------
+
+    /** Estado para o iPad: playing/paused/buffering/idle, posição e duração em segundos. */
+    public static org.json.JSONObject castState() throws org.json.JSONException {
+        org.json.JSONObject o = new org.json.JSONObject();
+        PlayerActivity p = live;
+        if (p == null || p.isFinishing() || p.player == null || p.current == null) return o.put("state", "idle");
+        ExoPlayer x = p.player;
+        String st = x.getPlaybackState() == Player.STATE_BUFFERING ? "buffering"
+                : x.getPlaybackState() == Player.STATE_ENDED || x.getPlaybackState() == Player.STATE_IDLE ? "idle"
+                : x.isPlaying() || x.getPlayWhenReady() ? "playing" : "paused";
+        String kind = p.castKind, id = p.castId;
+        String k = p.current.skey;
+        if (k != null && k.startsWith("x:")) {
+            String[] a = k.split(":");
+            if (a.length == 3) {
+                kind = "vod".equals(a[1]) ? "movie" : a[1];
+                id = a[2];
+            }
+        }
+        o.put("state", st).put("kind", kind == null ? (p.liveMode ? "live" : "movie") : kind).put("id", id == null ? "" : id)
+                .put("title", p.current.title == null ? "" : p.current.title)
+                .put("position", Math.max(0, x.getCurrentPosition()) / 1000.0)
+                .put("duration", x.getDuration() == C.TIME_UNSET || p.liveMode ? 0 : x.getDuration() / 1000.0);
+        return o;
+    }
+
+    /** play, pause, seek (segundos), stop. false se não há nada tocando. */
+    public static boolean castControl(String action, double value) {
+        PlayerActivity p = live;
+        if (p == null || p.isFinishing()) return false;
+        if ("stop".equals(action)) {
+            p.finish();
+            return true;
+        }
+        if (p.player == null) return false;
+        if ("play".equals(action)) p.player.setPlayWhenReady(true);
+        else if ("pause".equals(action)) p.player.setPlayWhenReady(false);
+        else if ("seek".equals(action) && !p.liveMode) p.player.seekTo((long) (Math.max(0, value) * 1000));
+        else return false;
+        p.showInfo();
+        return true;
+    }
+
+    @Override
     protected void onStop() {
         super.onStop();
+        started = false;
         com.lumen.play.util.EpDur.paused = false;
         infoBar.removeCallbacks(tick);
         if (idleBox != null) {
