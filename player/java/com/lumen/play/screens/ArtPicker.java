@@ -81,7 +81,7 @@ final class ArtPicker implements Screen {
         final boolean series = Db.SERIES.equals(TitleMenu.favKind(m));
         Bg.net(() -> {
             boolean manual = Db.get(c).manualArt(m.skey) != null;
-            List<ArtSearch.Cand> list = ArtSearch.candidates(m.title, series, m.year);
+            List<ArtSearch.Cand> list = ArtSearch.candidates(m.title, series, m.year, com.lumen.play.data.Prefs.tmdbKey(c));
             Bg.ui(() -> show(c, host, m, list, manual));
         });
     }

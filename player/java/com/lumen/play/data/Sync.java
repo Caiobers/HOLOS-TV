@@ -330,14 +330,17 @@ public final class Sync {
                 // sem rede agora: tenta de novo numa próxima vez
                 continue;
             }
-            if (poster == null) {
-                // Provedor sem capa: a melhor de outras fontes (TVmaze, Wikipédia, Apple) que bata com o nome.
+            boolean series = Db.SERIES.equals(it[2]);
+            String key = Prefs.tmdbKey(c);
+            // Como no iPad: sem capa do provedor (ou sem fundo largo e com chave do TMDB), procura em outras fontes.
+            if (poster == null || (backdrop == null && (series || !key.isEmpty()))) {
                 String name = db.nameOf(it[0]);
-                com.lumen.play.util.ArtSearch.Cand best = name == null ? null
-                        : com.lumen.play.util.ArtSearch.best(name, Db.SERIES.equals(it[2]), null);
-                if (best != null) {
-                    poster = best.img;
-                    if (backdrop == null) backdrop = best.wide;
+                if (name != null) {
+                    String[] pk = com.lumen.play.util.ArtSearch.pick(com.lumen.play.util.ArtSearch.candidates(name, series, null, key));
+                    android.util.Log.i("HolosArt", "fontes \"" + name + "\" poster=" + (poster != null ? "provedor" : pk[2])
+                            + " fundo=" + (backdrop != null ? "provedor" : pk[3]) + " tmdb=" + !key.isEmpty());
+                    if (poster == null) poster = pk[0];
+                    if (backdrop == null) backdrop = pk[1];
                 }
             }
             db.putArt(it[0], poster, backdrop);
@@ -388,9 +391,34 @@ public final class Sync {
     /** Capa trocada à mão vale no destaque do Início e na página do título (sem fundo largo: usa a capa). */
     public static void applyManualArt(Context c, Media m) {
         String[] a = Db.get(c).manualArt(m.skey);
-        if (a == null || a[0] == null) return;
-        m.poster = a[0];
-        m.backdrop = a[1];
+        if (a != null && a[0] != null) {
+            m.poster = a[0];
+            m.backdrop = a[1];
+            return;
+        }
+        if (m.backdrop != null) return;
+        // Sem fundo largo do provedor: o que a atualização de capas achou, ou uma busca rápida (TMDB com chave,
+        // TVmaze nas séries), guardada por 7 dias. Sem fonte de fundo (filme sem chave), não procura.
+        String[] art = Db.get(c).artOf(m.skey);
+        if (art != null && art[1] != null) {
+            m.backdrop = art[1];
+            if (m.poster == null) m.poster = art[0];
+            return;
+        }
+        boolean series = m.kind == Media.SERIES || Db.SERIES.equals(m.dbKind);
+        String key = Prefs.tmdbKey(c);
+        if (!series && key.isEmpty()) return;
+        android.content.SharedPreferences sp = c.getSharedPreferences("wide_art", Context.MODE_PRIVATE);
+        String cached = sp.getString(m.skey + "|" + !key.isEmpty(), null);
+        if (cached != null) {
+            if (!cached.startsWith("~")) m.backdrop = cached;
+            else if (System.currentTimeMillis() - parseLong(cached.substring(1)) < 7L * 86_400_000L) return;
+            if (m.backdrop != null) return;
+        }
+        String[] pk = com.lumen.play.util.ArtSearch.pick(com.lumen.play.util.ArtSearch.candidates(m.title, series, m.year, key));
+        android.util.Log.i("HolosArt", "fundo \"" + m.title + "\" = " + (pk[1] != null ? pk[3] : "nenhum"));
+        if (pk[1] != null) m.backdrop = pk[1];
+        sp.edit().putString(m.skey + "|" + !key.isEmpty(), pk[1] != null ? pk[1] : "~" + System.currentTimeMillis()).apply();
     }
 
     /** Diagnóstico sem dados da conta: que campos vieram e o tamanho da sinopse (logcat HolosInfo). */

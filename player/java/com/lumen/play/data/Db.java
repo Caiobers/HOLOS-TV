@@ -420,6 +420,14 @@ public final class Db extends SQLiteOpenHelper {
         }
     }
 
+    /** {poster, backdrop} guardados (automáticos ou à mão), ou null. */
+    public String[] artOf(String skey) {
+        if (skey == null) return null;
+        try (Cursor c = getReadableDatabase().rawQuery("SELECT poster, backdrop FROM art WHERE skey=?", new String[] {skey})) {
+            return c.moveToFirst() ? new String[] {c.getString(0), c.getString(1)} : null;
+        }
+    }
+
     /** {poster, backdrop} escolhidos à mão, ou null. */
     public String[] manualArt(String skey) {
         if (skey == null) return null;

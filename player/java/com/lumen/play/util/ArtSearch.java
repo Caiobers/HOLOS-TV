@@ -64,12 +64,18 @@ public final class ArtSearch {
     }
 
     /** Todas as capas achadas para o nome, melhores primeiro, sem repetidas (no máximo 18). */
-    public static List<Cand> candidates(String name, boolean series, String year) {
+    public static List<Cand> candidates(String name, boolean series, String year) { return candidates(name, series, year, null); }
+
+    /** tmdbKey: chave pessoal do TMDB (opcional); com ela vêm pôster w780 e fundo original do TMDB. */
+    public static List<Cand> candidates(String name, boolean series, String year, String tmdbKey) {
         String q = clean(name);
         List<Cand> out = new ArrayList<>();
         if (q.isEmpty()) return out;
         if (year == null) year = yearOf(name);
         String want = norm(q);
+        if (tmdbKey != null && !tmdbKey.isEmpty()) {
+            try { tmdb(q, want, series, year, tmdbKey, out); } catch (Exception e) { android.util.Log.w("HolosArt", "tmdb " + e.getMessage()); }
+        }
         if (series) {
             try { tvmaze(q, want, year, out); } catch (Exception ignored) { }
         }
@@ -86,6 +92,35 @@ public final class ArtSearch {
     public static Cand best(String name, boolean series, String year) {
         for (Cand c : candidates(name, series, year)) if (c.score >= 2) return c;
         return null;
+    }
+
+    /** {pôster, fundo largo} que batem bem com o nome (cada um pode faltar), da lista já buscada. */
+    public static String[] pick(List<Cand> l) {
+        String img = null, wide = null, src = null, wsrc = null;
+        for (Cand c : l) {
+            if (c.score < 2) continue;
+            if (img == null) { img = c.img; src = c.src; }
+            if (wide == null && c.wide != null) { wide = c.wide; wsrc = c.src; }
+        }
+        return new String[] {img, wide, src, wsrc};
+    }
+
+    private static void tmdb(String q, String want, boolean series, String year, String key, List<Cand> out) throws Exception {
+        String kind = series ? "tv" : "movie";
+        String url = "https://api.themoviedb.org/3/search/" + kind + "?language=pt-BR&api_key=" + Uri.encode(key) + "&query=" + Uri.encode(q)
+                + (year != null ? (series ? "&first_air_date_year=" : "&year=") + year : "");
+        org.json.JSONArray r = new org.json.JSONObject(get(url)).optJSONArray("results");
+        for (int i = 0; r != null && i < r.length() && i < 10; i++) {
+            org.json.JSONObject x = r.getJSONObject(i);
+            String pp = x.optString("poster_path", "");
+            if (pp.isEmpty() || "null".equals(pp)) continue;
+            String bp = x.optString("backdrop_path", "");
+            String name = x.optString(series ? "name" : "title", "");
+            String date = x.optString(series ? "first_air_date" : "release_date", null);
+            double sc = Math.max(score(want, name, date, year), score(want, x.optString(series ? "original_name" : "original_title", ""), date, year));
+            out.add(new Cand("https://image.tmdb.org/t/p/w780" + pp, bp.isEmpty() || "null".equals(bp) ? null : "https://image.tmdb.org/t/p/original" + bp,
+                    name, "TMDB", sc + 0.5));
+        }
     }
 
     private static void tvmaze(String q, String want, String year, List<Cand> out) throws Exception {

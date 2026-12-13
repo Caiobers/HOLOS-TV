@@ -14,6 +14,12 @@ public final class Prefs {
         return c.getApplicationContext().getSharedPreferences("app", Context.MODE_PRIVATE);
     }
 
+    // ---------- capas ----------
+
+    /** Chave pessoal (grátis) do TMDB, opcional, como no iPad: capas e fundos largos em alta. Fica só nesta TV. */
+    public static String tmdbKey(Context c) { return sp(c).getString("tmdb_key", ""); }
+    public static void setTmdbKey(Context c, String k) { sp(c).edit().putString("tmdb_key", k == null ? "" : k.trim()).apply(); }
+
     // ---------- legendas ----------
 
     public static final String[] SUB_COLORS = {"Branco", "Amarelo", "Ciano", "Verde"};

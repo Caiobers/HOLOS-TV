@@ -70,6 +70,8 @@ public final class SettingsScreen implements Screen {
         buildAccount();
         buildProfiles();
         buildForm();
+        section("capas", "Capas", "Buscar capas e fundos em outras fontes");
+        buildArt();
         section("reproducao", "Reprodução", "Formato dos canais ao vivo");
         buildPlayback();
         section("idioma", "Idioma", "Áudio e legendas preferidos");
@@ -103,6 +105,8 @@ public final class SettingsScreen implements Screen {
     private final LinearLayout gallery;
     private final java.util.Map<String, LinearLayout> pages = new java.util.LinkedHashMap<>();
     private final java.util.Map<String, View> cards = new java.util.HashMap<>();
+    /** Linha de baixo de cada card: mostra o estado atual (como no iPad). */
+    private final java.util.Map<String, TextView> cardSubs = new java.util.HashMap<>();
     private LinearLayout page;
     private String open;
 
@@ -131,6 +135,7 @@ public final class SettingsScreen implements Screen {
         tx.setPadding(Theme.dp(22), Theme.dp(20), Theme.dp(22), Theme.dp(18));
         tx.addView(Theme.text(c, title, Theme.T_HEADLINE + 2, Theme.TEXT, Theme.BOLD));
         TextView st = Theme.text(c, sub, Theme.T_CAPTION + 0.5f, Theme.TEXT2, Theme.MED);
+        cardSubs.put(key, st);
         st.setSingleLine(false);
         st.setMaxLines(2);
         tx.addView(st, lp(-1, 8));
@@ -141,6 +146,34 @@ public final class SettingsScreen implements Screen {
         if (n % 3 > 0) cl.leftMargin = Theme.dp(18);
         r.addView(card, cl);
         cards.put(key, card);
+    }
+
+    /** Mosaico com o estado de cada assunto: quem está assistindo, automáticos, ocultos, capas. */
+    private void refreshCards() {
+        String me = com.lumen.play.data.Users.name(c, com.lumen.play.data.Users.active(c));
+        int others = com.lumen.play.data.Users.all(c).size() - 1;
+        setSub("pessoas", others <= 0 ? me : me + " e mais " + (others == 1 ? "1 pessoa" : others + " pessoas"));
+        int pct = Prefs.seenPct(c);
+        setSub("timer", "Próximo episódio " + (Prefs.autoNext(c) ? "ligado" : "desligado") + " · assistido "
+                + (pct > 0 ? "em " + pct + "%" : "só no fim"));
+        setSub("parental", Prefs.parentalOn(c) ? "PIN ligado" : "PIN para conteúdo adulto");
+        boolean key = !Prefs.tmdbKey(c).isEmpty();
+        setSub("capas", key ? "TMDB ligado · Wikipédia, TVmaze e Apple" : "Wikipédia, TVmaze e Apple · TMDB opcional");
+        if (tmdbNote != null) {
+            tmdbNote.setText(key ? "Ligada: capas e fundos largos em alta vêm primeiro do TMDB."
+                    : "Melhora muito as capas e a imagem grande da página dos filmes. É grátis: crie em themoviedb.org › "
+                    + "Configurações › API e cole a \"Chave da API\" (v3). Fica só nesta TV.");
+            tmdbBtn.setText(key ? "Trocar chave" : "Adicionar chave");
+        }
+        Bg.run(() -> {
+            int n = Db.get(c).hiddenList().size();
+            Bg.ui(() -> setSub("ocultos", n > 0 ? n + (n == 1 ? " oculto" : " ocultos") : "Canais e categorias escondidos"));
+        });
+    }
+
+    private void setSub(String key, String text) {
+        TextView t = cardSubs.get(key);
+        if (t != null) t.setText(text);
     }
 
     private void openSection(String key) {
@@ -231,27 +264,6 @@ public final class SettingsScreen implements Screen {
         addButton(r, change);
         accountPanel.addView(r, lp(-2, 20));
         refresh.setOnClickListener(v -> host.sync());
-        // Só as capas da Minha Lista: rápido, sem baixar a lista inteira.
-        GlassButton arts = new GlassButton(c, "Atualizar capas da Minha Lista");
-        LinearLayout r2 = row();
-        addButton(r2, arts);
-        accountPanel.addView(r2, lp(-2, 10));
-        arts.setOnClickListener(v -> {
-            if (artsRunning) return;
-            artsRunning = true;
-            arts.setText("Atualizando capas…");
-            Bg.net(() -> {
-                int[] res = com.lumen.play.data.Sync.refreshMyListArt(c);
-                com.lumen.play.util.Images.clearMemory();
-                Bg.ui(() -> {
-                    artsRunning = false;
-                    arts.setText("Atualizar capas da Minha Lista");
-                    host.hint(res[0] == 0 ? "A Minha Lista está vazia (ou a lista não é Xtream)."
-                            : res[1] + " de " + res[0] + " capas atualizadas em alta.");
-                    host.refreshAll();
-                });
-            });
-        });
         change.setOnClickListener(v -> {
             formPanel.setVisibility(View.VISIBLE);
             (xtreamMode ? server : m3u).requestFocus();
@@ -880,6 +892,52 @@ public final class SettingsScreen implements Screen {
         choice(n, "nightly", Prefs.nightly(c) ? 1 : 0, new String[] {"Ligado", "Desligado"}, new int[] {1, 0});
     }
 
+    // ---------- capas (como no iPad) ----------
+
+    private void buildArt() {
+        LinearLayout p = panel("Capas", "Pôster e imagem grande da página");
+        note(p, "Sem capa ou sem imagem larga no provedor, o app procura no TMDB (com a sua chave), no TVmaze (séries), "
+                + "na Wikipédia e na Apple. Para escolher uma capa à mão, segure OK num título e escolha Trocar capa; "
+                + "a escolhida não é trocada pela atualização.");
+        LinearLayout accountPanel = p;
+        // Só as capas da Minha Lista: rápido, sem baixar a lista inteira.
+        GlassButton arts = new GlassButton(c, "Atualizar capas da Minha Lista");
+        LinearLayout r2 = row();
+        addButton(r2, arts);
+        accountPanel.addView(r2, lp(-2, 16));
+        arts.setOnClickListener(v -> {
+            if (artsRunning) return;
+            artsRunning = true;
+            arts.setText("Atualizando capas…");
+            Bg.net(() -> {
+                int[] res = com.lumen.play.data.Sync.refreshMyListArt(c);
+                com.lumen.play.util.Images.clearMemory();
+                Bg.ui(() -> {
+                    artsRunning = false;
+                    arts.setText("Atualizar capas da Minha Lista");
+                    host.hint(res[0] == 0 ? "A Minha Lista está vazia (ou a lista não é Xtream)."
+                            : res[1] + " de " + res[0] + " capas atualizadas em alta.");
+                    host.refreshAll();
+                });
+            });
+        });
+        LinearLayout k = panel("TMDB", "Chave pessoal (opcional)");
+        tmdbNote = note(k, "");
+        GlassButton kb = new GlassButton(c, "");
+        tmdbBtn = kb;
+        LinearLayout r3 = row();
+        addButton(r3, kb);
+        k.addView(r3, lp(-2, 16));
+        kb.setOnClickListener(v -> host.openPopup(new InputScreen(c, host, "Chave do TMDB (v3)", Prefs.tmdbKey(c), val -> {
+            Prefs.setTmdbKey(c, val);
+            host.hint(val == null || val.trim().isEmpty() ? "Chave do TMDB removida" : "Chave do TMDB salva");
+            refreshState();
+        })));
+    }
+
+    private TextView tmdbNote;
+    private GlassButton tmdbBtn;
+
     // ---------- ocultos ----------
 
     private LinearLayout hiddenList;
@@ -1010,6 +1068,7 @@ public final class SettingsScreen implements Screen {
     // ---------- estado ----------
 
     private void refreshState() {
+        refreshCards();
         boolean conf = Store.configured(c);
         accountPanel.setVisibility(conf ? View.VISIBLE : View.GONE);
         // Lista nova ainda sem dados: mostra as outras para poder voltar.
