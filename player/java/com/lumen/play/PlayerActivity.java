@@ -115,6 +115,12 @@ public final class PlayerActivity extends Activity {
     private static PlayerActivity live;
     private boolean wasPip;
 
+    /** Celular/tablet: mesma interface da TV, com a escala ajustada à tela (na TV não muda nada). */
+    @Override
+    protected void attachBaseContext(android.content.Context base) {
+        super.attachBaseContext(com.lumen.play.util.Device.scaled(base));
+    }
+
     @Override
     protected void onCreate(Bundle b) {
         super.onCreate(b);
@@ -1114,6 +1120,90 @@ public final class PlayerActivity extends Activity {
         Bg.run(() -> Db.get(this).saveHistory(m.skey, vodKind, m.title, m.subtitle, vodPoster, m.url, pos, dur));
     }
 
+    // ---------- toque (celular/tablet) ----------
+    // Toque: mostra/esconde as informações. Dois toques: à esquerda volta 10 s, à direita avança, no meio pausa.
+    // Ao vivo: deslizar para cima/baixo troca de canal e da esquerda para a direita abre o guia.
+    // Segurar: Áudio e legendas.
+
+    private android.view.GestureDetector gestures;
+
+    @Override
+    public boolean dispatchTouchEvent(android.view.MotionEvent ev) {
+        if (idleAsking) {
+            if (ev.getActionMasked() == android.view.MotionEvent.ACTION_UP) dismissIdle();
+            return true;
+        }
+        armIdle();
+        boolean overlay = guide.getVisibility() == View.VISIBLE || panel.getVisibility() == View.VISIBLE;
+        if (overlay) {
+            if (ev.getActionMasked() == android.view.MotionEvent.ACTION_DOWN) {
+                View o = panel.getVisibility() == View.VISIBLE ? panel : guide;
+                int[] at = new int[2];
+                o.getLocationOnScreen(at);
+                boolean inside = ev.getRawX() >= at[0] && ev.getRawX() <= at[0] + o.getWidth()
+                        && ev.getRawY() >= at[1] && ev.getRawY() <= at[1] + o.getHeight();
+                if (!inside) {
+                    if (panel.getVisibility() == View.VISIBLE) hidePanel();
+                    else hideGuide();
+                    return true;
+                }
+                if (panel.getVisibility() == View.VISIBLE) armPanelTimer();
+            }
+            return super.dispatchTouchEvent(ev);
+        }
+        if (gestures == null) gestures = new android.view.GestureDetector(this, new android.view.GestureDetector.SimpleOnGestureListener() {
+            @Override public boolean onDown(android.view.MotionEvent e) { return true; }
+
+            @Override
+            public boolean onSingleTapConfirmed(android.view.MotionEvent e) {
+                if (countingDown) {
+                    playNextEpisode();
+                    return true;
+                }
+                if (infoVisible()) hideInfo();
+                else showInfo();
+                return true;
+            }
+
+            @Override
+            public boolean onDoubleTap(android.view.MotionEvent e) {
+                float w = getWindow().getDecorView().getWidth();
+                if (liveMode) {
+                    if (e.getX() > w * 2 / 3) previousChannel();
+                    else showPanel();
+                } else if (e.getX() < w / 3) seek(-1, 0);
+                else if (e.getX() > w * 2 / 3) seek(1, 0);
+                else togglePause();
+                return true;
+            }
+
+            @Override
+            public void onLongPress(android.view.MotionEvent e) { showPanel(); }
+
+            @Override
+            public boolean onFling(android.view.MotionEvent a, android.view.MotionEvent b, float vx, float vy) {
+                if (a == null || b == null) return false;
+                float dx = b.getX() - a.getX(), dy = b.getY() - a.getY();
+                if (Math.abs(dy) > Math.abs(dx) && Math.abs(dy) > Theme.dp(60)) {
+                    if (liveMode) zap(dy < 0 ? 1 : -1);
+                    else if (dy < 0) showPanel();
+                    else hideInfo();
+                    return true;
+                }
+                if (Math.abs(dx) > Theme.dp(80)) {
+                    if (liveMode && dx > 0) showGuide();
+                    else if (!liveMode) seek(dx > 0 ? 1 : -1, 0);
+                    return true;
+                }
+                return false;
+            }
+        });
+        // Botões que aparecem por cima (ex.: contagem do próximo episódio) recebem o toque normalmente.
+        if (super.dispatchTouchEvent(ev) && ev.getActionMasked() != android.view.MotionEvent.ACTION_DOWN) return true;
+        gestures.onTouchEvent(ev);
+        return true;
+    }
+
     // ---------- teclas ----------
 
     @Override
@@ -1384,6 +1474,7 @@ public final class PlayerActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
+        com.lumen.play.util.Device.immersive(this);
         com.lumen.play.util.CastServer.onVisible(true);
     }
 

@@ -40,6 +40,13 @@ public final class Actions extends LinearLayout {
         dislike.setOnClickListener(v -> rate(rate == -1 ? 0 : -1));
     }
 
+    /** Botão redondo extra (celular: Baixar e Transmitir), depois dos joinhas. */
+    public GlassButton extra(String icon, String label) {
+        GlassButton b = add(new GlassButton(getContext(), "").icon(icon, 22));
+        b.setContentDescription(label);
+        return b;
+    }
+
     private GlassButton add(GlassButton b) {
         LinearLayout.LayoutParams l = new LinearLayout.LayoutParams(-2, -2);
         if (getChildCount() > 0) l.leftMargin = Theme.dp(compact ? 10 : 14);
