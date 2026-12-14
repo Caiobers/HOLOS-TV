@@ -729,7 +729,19 @@ export default function App() {
   return (
     <div className="app">
       <div className="ambient" />
-      <NavBar tab={tab} onTab={(t) => (t === 'Ajustes' && setSetKey((n) => n + 1), setTab(t))} person={person} onAvatar={() => setSwitcher(true)} cast={{ on: castSt.target ? castSt.target.name : '', onClick: openCastHub }} />
+      <NavBar tab={tab} onTab={(t) => (t === 'Ajustes' && setSetKey((n) => n + 1), setTab(t))} person={person}
+        onAvatar={() => setSwitcher(true)}
+        onSwipe={(dir) => {
+          const i = people.findIndex((p) => p.id === personId);
+          if (people.length < 2 || i < 0) return;
+          const next = people[(i + dir + people.length) % people.length];
+          setPersonId(next.id);
+          setPdata(S.getPersonData(next.id));
+          setPrefs({ ...prefs, lastPerson: next.id });
+          setDetail(null);
+          say(next.name);
+        }}
+        cast={{ on: castSt.target ? castSt.target.name : '', onClick: openCastHub }} />
       <CastPicker ctx={ctx} />
       <CastControl />
       {artFor && (

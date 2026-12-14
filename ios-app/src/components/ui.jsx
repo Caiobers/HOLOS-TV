@@ -610,7 +610,85 @@ export function EmptyCard({ title, hint, onClick }) {
   );
 }
 
-export function NavBar({ tab, onTab, person, onAvatar, cast }) {
+/**
+ * Avatar do topo: toque abre a troca de pessoa; deslizar para cima/baixo troca direto, com o avatar
+ * rolando como uma roda (o anterior sai por um lado e o novo entra pelo outro).
+ */
+function NavMe({ person, onAvatar, onSwipe }) {
+  const g = useRef(null);
+  const [drag, setDrag] = useState(0);
+  const [roll, setRoll] = useState(null); // { prev, dir }
+  const last = useRef(person);
+  useEffect(() => {
+    const before = last.current;
+    last.current = person;
+    if (!before || before.id === person.id) return;
+    const dir = g.current && g.current.dir ? g.current.dir : 1;
+    setRoll({ prev: before, dir, n: Date.now() });
+    const t = setTimeout(() => setRoll(null), 420);
+    return () => clearTimeout(t);
+  }, [person]);
+  const down = (e) => {
+    g.current = { y: e.clientY, dy: 0, swiped: false, id: e.pointerId };
+    try {
+      e.currentTarget.setPointerCapture(e.pointerId);
+    } catch {}
+  };
+  const move = (e) => {
+    const s = g.current;
+    if (!s || s.swiped || s.y == null) return;
+    s.dy = e.clientY - s.y;
+    setDrag(Math.max(-26, Math.min(26, s.dy * 0.6)));
+  };
+  const up = () => {
+    const s = g.current;
+    if (!s || s.y == null) return;
+    setDrag(0);
+    if (Math.abs(s.dy) > 14 && onSwipe) {
+      s.swiped = true;
+      s.dir = s.dy > 0 ? 1 : -1;
+      haptic('medium');
+      onSwipe(s.dir);
+    }
+    s.y = null;
+  };
+  const click = () => {
+    if (g.current && g.current.swiped) {
+      g.current.swiped = false;
+      return;
+    }
+    haptic();
+    onAvatar();
+  };
+  return (
+    <button
+      className="nav-me glass"
+      onClick={click}
+      onPointerDown={down}
+      onPointerMove={move}
+      onPointerUp={up}
+      onPointerCancel={up}
+      aria-label={`Perfil: ${person.name}. Toque para trocar de perfil ou deslize para cima ou para baixo`}
+    >
+      <span className="me-wheel">
+        {roll && (
+          <span key={'o' + roll.n} className={'me-slot out ' + (roll.dir > 0 ? 'down' : 'up')}>
+            <Avatar p={roll.prev} className="avatar me" />
+          </span>
+        )}
+        <span
+          key={'i' + person.id}
+          className={'me-slot' + (roll ? ' in ' + (roll.dir > 0 ? 'down' : 'up') : '')}
+          style={drag ? { transform: `translateY(${drag}px) scale(${1 - Math.abs(drag) / 140})`, transition: 'none' } : undefined}
+        >
+          <Avatar p={person} className="avatar me" />
+        </span>
+      </span>
+    </button>
+  );
+}
+
+export function NavBar({ tab, onTab, person, onAvatar, onSwipe, cast }) {
   const ref = useRef(null);
   const [glide, setGlide] = useState(null);
   // A "gota" de vidro desliza até a aba ativa (com mola), como a barra de abas do iOS 26.
@@ -628,9 +706,7 @@ export function NavBar({ tab, onTab, person, onAvatar, cast }) {
     <header className="nav">
       <div className="nav-scrim" />
       {person && (
-        <button className="nav-me glass" onClick={() => (haptic(), onAvatar())} aria-label={`Perfil: ${person.name}. Trocar de perfil`}>
-          <Avatar p={person} className="avatar me" />
-        </button>
+        <NavMe person={person} onAvatar={onAvatar} onSwipe={onSwipe} />
       )}
       {cast && (
         <button

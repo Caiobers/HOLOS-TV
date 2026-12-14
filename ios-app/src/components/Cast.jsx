@@ -139,10 +139,7 @@ function CastHub({ ctx, devices, target, active, session, waited }) {
           <span className="cast-hub-ic">
             <Icon name="cast" size={22} />
           </span>
-          <div>
-            <b>Transmitir para</b>
-            <span>{target ? `Toque num filme, episódio ou canal para ver em ${target.name}.` : 'Escolha a TV. Depois, é só tocar num título.'}</span>
-          </div>
+          <b>Transmitir para</b>
         </div>
         <div className="cast-hub-list">
           <button className={'cast-row hub' + (!target ? ' sel' : '')} onClick={here}>
