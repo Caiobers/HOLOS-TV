@@ -309,11 +309,19 @@ public final class Db extends SQLiteOpenHelper {
         return out;
     }
 
+    /**
+     * Minha Lista (filmes e séries): o que foi adicionado ou assistido por último vem primeiro (a série conta o
+     * episódio assistido mais recente). Empate: ordem de adição.
+     */
+    private static final String RECENT = "MAX(f.ts, COALESCE((SELECT MAX(h.ts) FROM hist h WHERE h.usr=? AND (h.skey=i.skey "
+            + "OR (i.kind='series' AND h.skey IN (SELECT e.skey FROM epi e WHERE e.series=i.sid)))), 0))";
+
     public Cursor favorites(String kind, int limit) {
         return getReadableDatabase().rawQuery("SELECT " + prefixed("i").replace("i.logo", "COALESCE(a.poster, i.logo) AS logo")
                 + " FROM item i JOIN fav f ON f.skey=i.skey AND f.usr=? LEFT JOIN art a ON a.skey=i.skey "
-                + "WHERE i.kind=?" + safe("i.") + " GROUP BY i.skey ORDER BY f.ts DESC" + (limit > 0 ? " LIMIT " + limit : ""),
-                new String[] {u(), kind});
+                + "WHERE i.kind=?" + safe("i.") + " GROUP BY i.skey ORDER BY " + (LIVE.equals(kind) ? "f.ts" : RECENT) + " DESC, f.ts DESC"
+                + (limit > 0 ? " LIMIT " + limit : ""),
+                LIVE.equals(kind) ? new String[] {u(), kind} : new String[] {u(), kind, u()});
     }
 
     // ---------- capas melhores e "Já assistidos" ----------
