@@ -99,3 +99,17 @@ export function recentChannels(pdata, cat, limit = 30) {
 
 /** Ordem de "adicionados recentemente" do Android: com capa primeiro, depois os mais novos. */
 export const byRecent = (a, b) => (!a.img - !b.img) || b.added - a.added;
+
+/**
+ * Minha Lista em ordem de atividade: o título adicionado ou assistido mais recentemente vem primeiro.
+ * Empate (títulos antigos sem data) segue a ordem em que foram adicionados.
+ */
+export function myListKeys(pdata) {
+  const at = pdata.listAt || {};
+  const hist = pdata.history || {};
+  const act = (k) => Math.max(at[k] || 0, (hist[k] && hist[k].at) || 0);
+  return pdata.myList
+    .map((k, i) => ({ k, i, t: act(k) }))
+    .sort((a, b) => b.t - a.t || a.i - b.i)
+    .map((x) => x.k);
+}
