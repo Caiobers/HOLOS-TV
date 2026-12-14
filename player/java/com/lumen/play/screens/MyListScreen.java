@@ -115,7 +115,7 @@ public final class MyListScreen implements Screen {
             for (Media m : done) (m.kind == Media.SERIES ? doneSer : doneVod).add(m);
             Bg.ui(() -> {
                 loading = false;
-                subtitle.setText(who + " · segure OK em um item para tirar da lista");
+                subtitle.setText(who + " · segure OK num título para tirar da lista ou trocar a capa");
                 setShelf("cw", "Continuar Assistindo", cw);
                 setShelf("ser", "Séries", ser);
                 setShelf("vod", "Filmes", vod);
@@ -189,7 +189,12 @@ public final class MyListScreen implements Screen {
             if (key.startsWith("done")) {
                 // ↑ num card de Já assistidos vai para o olho da fileira.
                 slot.card.setNextFocusUpId(eyeBtn.getId());
-                // Já assistidos: só abre (para rever ou mudar o joinha); não sai segurando OK.
+                // Já assistidos: abre para rever ou mudar o joinha; segurar só troca a capa.
+                slot.card.setOnLongClickListener(v -> {
+                    host.openPopup(new OptionsScreen(c, host, m.title, null, new String[] {"Trocar capa"},
+                            new Runnable[] {() -> host.openPopup(new ArtPicker(c, host, m))}));
+                    return true;
+                });
                 s.add(slot);
                 continue;
             }
@@ -201,17 +206,9 @@ public final class MyListScreen implements Screen {
                 s.add(slot);
                 continue;
             }
+            // Segurar: Remover da Minha Lista ou Trocar capa (como no iPad).
             slot.card.setOnLongClickListener(v -> {
-                String q = wide ? "Deseja remover " + m.title + " do Continuar Assistindo?"
-                        : "Deseja remover " + m.title + " da sua lista?";
-                host.openPopup(new ConfirmScreen(c, host, q, "Remover", () -> {
-                    Bg.run(() -> {
-                        if (wide) Db.get(c).removeHistory(m.skey);
-                        else Db.get(c).toggleFav(m.skey, key.equals("ser") ? Db.SERIES : Db.VOD);
-                        Bg.ui(this::reload);
-                    });
-                    host.hint(wide ? "Removido de Continuar Assistindo" : "Removido da Minha Lista");
-                }));
+                TitleMenu.list(c, host, m, this::reload);
                 return true;
             });
             s.add(slot);
