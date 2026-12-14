@@ -203,7 +203,7 @@ export default function App() {
       for (const k of todo) {
         if (!alive) return;
         const it = cat.byKey.get(k);
-        const a = await findArt(api, k, it.name, prefsRef.current.tmdbKey || '');
+        const a = await findArt(api, k, it.name, prefsRef.current.tmdbKey || '', { order: prefsRef.current.artOrder, always: prefsRef.current.artAlways !== false });
         if (!alive) return;
         update((d) => {
           d.art = { ...d.art, [k]: { img: a.img || '', wide: a.wide || '', at: Date.now() } };

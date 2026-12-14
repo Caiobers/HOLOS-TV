@@ -1,6 +1,6 @@
-import { findArt } from '../lib/art.js';
+import { ART_SOURCES, findArt } from '../lib/art.js';
 import React, { useEffect, useState } from 'react';
-import { Avatar, Icon, Pill, dialog, pickPhoto } from '../components/ui.jsx';
+import { Avatar, Icon, Pill, dialog, haptic, pickPhoto } from '../components/ui.jsx';
 import { NativePlayer, capabilities, isNativeIOS } from '../lib/player.js';
 import { COLORS, fmtAgo, isFinished, newPerson } from '../lib/store.js';
 import { playLive, resume } from '../lib/actions.js';
@@ -160,6 +160,7 @@ function ArtRefresh({ ctx }) {
   const key = ctx.prefs.tmdbKey || '';
   const run = async () => {
     // As capas escolhidas à mão (Trocar capa) ficam como estão.
+    const opts = { order: ctx.prefs.artOrder || ART_SOURCES, always: ctx.prefs.artAlways !== false };
     const keys = ctx.pdata.myList.filter((k) => (k.startsWith('movie:') || k.startsWith('series:')) && !(ctx.pdata.art[k] && ctx.pdata.art[k].manual));
     if (!keys.length) return ctx.say('Nada para atualizar na Minha Lista.');
     const art = {};
@@ -167,7 +168,7 @@ function ArtRefresh({ ctx }) {
     for (const k of keys) {
       setBusy(`${++n} de ${keys.length}`);
       const it = ctx.cat.byKey.get(k);
-      const a = await findArt(ctx.api, k, (it && it.name) || '', key);
+      const a = await findArt(ctx.api, k, (it && it.name) || '', key, opts);
       if (a.img || a.wide) art[k] = { ...a, at: Date.now() };
     }
     ctx.update((d) => {
@@ -190,12 +191,56 @@ function ArtRefresh({ ctx }) {
   };
   return (
     <>
-      <Row label="Atualizar capas da Minha Lista" hint="Sem pôster no provedor, procura no TMDB (com chave), na Apple, no TVmaze e na Wikipédia. Para escolher uma capa à mão, segure o título e toque em Trocar capa.">
+      <Row label="Atualizar capas da Minha Lista" hint="Procura nas fontes abaixo, na ordem de preferência. Capas escolhidas à mão (segure o título › Trocar capa) não mudam.">
         <Pill onClick={() => !busy && run()}>{busy ? `Atualizando ${busy}…` : 'Atualizar capas'}</Pill>
       </Row>
+      <ArtOrder ctx={ctx} />
       <Row label="Chave do TMDB (opcional)" hint={key ? 'Ligada: capas e fundos em alta do TMDB.' : 'Melhora muito as capas. É grátis e fica só neste aparelho.'}>
         <Pill onClick={setKey}>{key ? 'Trocar chave' : 'Adicionar chave'}</Pill>
       </Row>
+    </>
+  );
+}
+
+/** Ordem de preferência das fontes de capa (setas para subir/descer) e "sempre usar, mesmo com capa do servidor". */
+function ArtOrder({ ctx }) {
+  const order = (ctx.prefs.artOrder || ART_SOURCES).filter((s) => ART_SOURCES.includes(s));
+  ART_SOURCES.forEach((s) => !order.includes(s) && order.push(s));
+  const always = ctx.prefs.artAlways !== false;
+  const move = (i, d) => {
+    const j = i + d;
+    if (j < 0 || j >= order.length) return;
+    const next = [...order];
+    [next[i], next[j]] = [next[j], next[i]];
+    haptic('light');
+    ctx.setPrefs({ ...ctx.prefs, artOrder: next });
+  };
+  const note = { TMDB: ctx.prefs.tmdbKey ? 'filmes e séries · pôster e fundo' : 'precisa da chave (abaixo)', TVmaze: 'só séries', Apple: 'filmes e séries · só pôster', 'Wikipédia': 'último recurso' };
+  return (
+    <>
+      <Row label="Sempre usar capas destas fontes" hint={always ? 'Mesmo quando o servidor manda capa, usa a das fontes abaixo, na ordem.' : 'Só procura nas fontes quando o servidor não manda capa.'}>
+        <Pill on={always} onClick={() => (haptic('light'), ctx.setPrefs({ ...ctx.prefs, artAlways: !always }))}>
+          {always ? 'Ligado' : 'Desligado'}
+        </Pill>
+      </Row>
+      <div className="art-order">
+        <div className="muted small">Ordem de preferência</div>
+        {order.map((s, i) => (
+          <div key={s} className="art-order-row">
+            <span className="art-order-n">{i + 1}</span>
+            <span className="art-order-t">
+              <b>{s}</b>
+              <span>{note[s]}</span>
+            </span>
+            <button onClick={() => move(i, -1)} disabled={i === 0} aria-label={`Subir ${s}`}>
+              <Icon name="chevronUp" size={18} />
+            </button>
+            <button onClick={() => move(i, 1)} disabled={i === order.length - 1} aria-label={`Descer ${s}`}>
+              <Icon name="chevronDown" size={18} />
+            </button>
+          </div>
+        ))}
+      </div>
     </>
   );
 }

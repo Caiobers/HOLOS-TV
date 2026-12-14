@@ -345,6 +345,7 @@ const ICONS = {
   chevronLeft: <path d="M15 5l-7 7 7 7" />,
   chevronRight: <path d="M9 5l7 7-7 7" />,
   chevronDown: <path d="M5 9l7 7 7-7" />,
+  chevronUp: <path d="M5 15l7-7 7 7" />,
   sort: (
     <>
       <path d="M7 4v16M3.5 16.5L7 20l3.5-3.5" />

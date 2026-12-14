@@ -184,9 +184,23 @@ export async function applePoster(name, type, year = '') {
   }
 }
 
-/** {img, wide} para um item da Minha Lista ("movie:12" / "series:34"). Sem pôster no provedor, usa o melhor
- *  resultado de TMDB (com chave), Apple, TVmaze e Wikipédia que bata com o nome. */
-export async function findArt(api, key, name, tmdbKey = '') {
+/** Ordem padrão das fontes de capa: TMDB é o mais completo (filmes e séries, pôster em português e fundo largo);
+ *  TVmaze só tem séries; Apple tem pôster bom mas sem fundo; Wikipédia é o último recurso. */
+export const ART_SOURCES = ['TMDB', 'TVmaze', 'Apple', 'Wikipédia'];
+
+/** Melhor candidato respeitando a ordem de preferência das fontes (só os que batem com o nome: score ≥ 2). */
+export function pickByOrder(cands, order = ART_SOURCES) {
+  const ok = cands.filter((x) => x.score >= 2);
+  for (const src of order) {
+    const hit = ok.filter((x) => x.src === src).sort((a, b) => b.score - a.score)[0];
+    if (hit) return hit;
+  }
+  return ok[0] || null;
+}
+
+/** {img, wide} para um item da Minha Lista ("movie:12" / "series:34"). Sem pôster no provedor (ou com
+ *  always: sempre), usa a primeira fonte da ordem de preferência que tenha o título. */
+export async function findArt(api, key, name, tmdbKey = '', { order = ART_SOURCES, always = false } = {}) {
   const [type, id] = key.split(':');
   let img = '';
   let wide = '';
@@ -199,11 +213,17 @@ export async function findArt(api, key, name, tmdbKey = '') {
     wide = back || '';
     year = year || (info.releasedate || info.release_date || info.releaseDate || '').slice(0, 4);
   } catch {}
-  if (!img || (!wide && tmdbKey)) {
-    const best = (await artCandidates(name, type, { year, tmdbKey })).find((x) => x.score >= 2);
+  if (always || !img || (!wide && tmdbKey)) {
+    const cands = await artCandidates(name, type, { year, tmdbKey });
+    const best = pickByOrder(cands, order);
     if (best) {
-      if (!img) img = best.img;
-      if (!wide && best.wide) wide = best.wide;
+      if (always || !img) img = best.img;
+      if (best.wide && (always || !wide)) wide = best.wide;
+      // Fundo largo: se a fonte escolhida não tem, aproveita o de outra que bata com o nome.
+      if (!wide) {
+        const w = pickByOrder(cands.filter((x) => x.wide), order);
+        if (w) wide = w.wide;
+      }
     }
   }
   return { img, wide };
