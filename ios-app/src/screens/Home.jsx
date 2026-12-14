@@ -164,6 +164,7 @@ export default function Home({ ctx }) {
   sections.mySeries = {
     title: 'Minhas Séries',
     head: "Minhas Séries",
+    page: mySeries.length ? 'series' : null,
     body: () => (
       <>
         {mySeries.length ? (
@@ -177,6 +178,7 @@ export default function Home({ ctx }) {
   sections.myMovies = {
     title: 'Meus Filmes',
     head: "Meus Filmes",
+    page: myMovies.length ? 'movies' : null,
     body: () => (
       <>
         {myMovies.length ? (
@@ -302,7 +304,7 @@ export default function Home({ ctx }) {
       {order.map((id) => {
         const sec = sections[id];
         return sec ? (
-          <Collapsible key={id} id={id} title={sec.head} off={collapsed.includes(id)} onToggle={toggleCollapse}>
+          <Collapsible key={id} id={id} title={sec.head} off={collapsed.includes(id)} onToggle={toggleCollapse} onTitle={sec.page ? () => ctx.openListPage(sec.page) : undefined}>
             {sec.body()}
           </Collapsible>
         ) : null;

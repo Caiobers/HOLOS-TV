@@ -344,6 +344,13 @@ const ICONS = {
   downloaded: <path d="M12 4v11M7 10.5l5 5 5-5M5 19.5h14" strokeWidth="2.4" />,
   chevronLeft: <path d="M15 5l-7 7 7 7" />,
   chevronRight: <path d="M9 5l7 7-7 7" />,
+  chevronDown: <path d="M5 9l7 7 7-7" />,
+  sort: (
+    <>
+      <path d="M7 4v16M3.5 16.5L7 20l3.5-3.5" />
+      <path d="M14 6h7M14 11h5M14 16h3" />
+    </>
+  ),
   xmark: <path d="M6 6l12 12M18 6L6 18" />,
   star: <path d="M12 3.6l2.6 5.3 5.8.8-4.2 4.1 1 5.8L12 16.9l-5.2 2.7 1-5.8L3.6 9.7l5.8-.8z" strokeLinejoin="round" />,
   starFill: <path d="M12 3.6l2.6 5.3 5.8.8-4.2 4.1 1 5.8L12 16.9l-5.2 2.7 1-5.8L3.6 9.7l5.8-.8z" fill="currentColor" strokeLinejoin="round" />,
@@ -565,11 +572,20 @@ export const GearIcon = () => (
   </svg>
 );
 
-export function Shelf({ title, children, action }) {
+export function Shelf({ title, children, action, onTitle }) {
   return (
     <section className="shelf">
       <div className="shelf-head">
-        <h2>{title}</h2>
+        {onTitle ? (
+          <button className="shelf-title" onClick={() => (haptic('light'), onTitle())}>
+            <h2>
+              {title}
+              <Icon name="chevronRight" size={18} />
+            </h2>
+          </button>
+        ) : (
+          <h2>{title}</h2>
+        )}
         {action}
       </div>
       <div className="shelf-row">{children}</div>
@@ -578,7 +594,7 @@ export function Shelf({ title, children, action }) {
 }
 
 /** Fileira que pode ser ocultada pelo ícone de olho à direita do título (fica só o título, para exibir de novo). */
-export function Collapsible({ id, title, off, onToggle, children }) {
+export function Collapsible({ id, title, off, onToggle, children, onTitle }) {
   const eye = (
     <button className="eye-btn" onClick={() => (haptic('light'), onToggle(id))} aria-label={off ? 'Exibir fileira' : 'Ocultar fileira'}>
       <Icon name={off ? 'eyeSlash' : 'eye'} size={20} />
@@ -594,7 +610,7 @@ export function Collapsible({ id, title, off, onToggle, children }) {
       </section>
     );
   return (
-    <Shelf title={title} action={eye}>
+    <Shelf title={title} action={eye} onTitle={onTitle}>
       {children}
     </Shelf>
   );
