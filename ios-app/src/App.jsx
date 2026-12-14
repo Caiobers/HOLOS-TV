@@ -47,6 +47,7 @@ export default function App() {
   const [loading, setLoading] = useState('');
   const [loadErr, setLoadErr] = useState('');
   const [tab, setTab] = useState('Início');
+  const [listPage, setListPage] = useState(null);
   const [detail, setDetail] = useState(null); // {type:'movie'|'series', item}
   const [player, setPlayer] = useState(null);
   const [toast, setToast] = useState('');
@@ -609,6 +610,9 @@ export default function App() {
   );
 
   const ctx = {
+    listPage,
+    setListPage,
+    openListPage: (id) => (setListPage(id), setTab('Minha Lista')),
     api,
     account,
     cat,
@@ -714,7 +718,7 @@ export default function App() {
   } else {
     body = (
       <>
-        {tab !== 'Início' && <h1 className="large-title page">{tab === 'Busca' ? 'Buscar' : tab}</h1>}
+        {tab !== 'Início' && !(tab === 'Minha Lista' && listPage) && <h1 className="large-title page">{tab === 'Busca' ? 'Buscar' : tab}</h1>}
         {tab === 'Início' && <Home ctx={ctx} />}
         {tab === 'Minha Lista' && <MyList ctx={ctx} />}
         {tab === 'Filmes' && <Catalog ctx={ctx} kind="movie" key="movie" target={catTarget.movie} />}
@@ -729,7 +733,7 @@ export default function App() {
   return (
     <div className="app">
       <div className="ambient" />
-      <NavBar tab={tab} onTab={(t) => (t === 'Ajustes' && setSetKey((n) => n + 1), setTab(t))} person={person}
+      <NavBar tab={tab} onTab={(t) => (t === 'Ajustes' && setSetKey((n) => n + 1), t === 'Minha Lista' && setListPage(null), setTab(t))} person={person}
         onAvatar={() => setSwitcher(true)}
         onSwipe={(dir) => {
           const i = people.findIndex((p) => p.id === personId);

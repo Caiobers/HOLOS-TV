@@ -1,4 +1,5 @@
 import React from 'react';
+import ListPage from './ListPage.jsx';
 import { Card, Collapsible, Icon, Shelf, dialog } from '../components/ui.jsx';
 import { historyLists, playEpisode, playMovie, resume } from '../lib/actions.js';
 import { fmtBytes, queueDownload, removeDownload, useDownloads } from '../lib/downloads.js';
@@ -69,6 +70,47 @@ export default function MyList({ ctx }) {
     );
   };
   const removeDl = async (d) => (await dialog.confirm(`Apagar o download de ${d.name}?`, { sub: 'O arquivo sai deste iPad.', ok: 'Apagar', danger: true })) && removeDownload(d.key);
+  const page = ctx.listPage;
+  const setPage = ctx.setListPage;
+  const sorts = pdata.listSort || {};
+  const setSort = (id, v) =>
+    ctx.update((d) => {
+      d.listSort = { ...(d.listSort || {}), [id]: v };
+      return d;
+    });
+  const lastSeen = (it) => (pdata.history[`${it.type}:${it.id}`] || {}).at || 0;
+  const listOrder = new Map(pdata.myList.map((k, i) => [k, pdata.myList.length - i]));
+  const titleEntries = (items, badge) =>
+    items.map((it) => ({
+      key: it.type + it.id, item: it, name: it.name, recent: listOrder.get(`${it.type}:${it.id}`) || lastSeen(it), added: it.added, rating: it.rating,
+      watched: lastSeen(it), badge: badge ? badge(it) : null, onClick: ctx.open, onLongPress: ctx.listMenu,
+    }));
+  const pages = {
+    series: { title: 'Séries', entries: () => titleEntries(ser) },
+    movies: { title: 'Filmes', entries: () => titleEntries(vod) },
+    seenMovies: { title: 'Filmes já assistidos', entries: () => titleEntries(watchedMovies, rateBadge) },
+    seenSeries: { title: 'Séries já assistidas', entries: () => titleEntries(watchedSeries, rateBadge) },
+    downloads: {
+      title: 'Baixados',
+      entries: () =>
+        dls.map((d) => ({
+          key: d.key, item: { name: d.kind === 'ep' ? d.seriesName : d.name, img: d.kind === 'ep' ? d.seriesImg || d.img : d.img, hq: true },
+          name: d.kind === 'ep' ? `${d.seriesName} ${String(d.season).padStart(3, '0')} ${String(d.episode).padStart(3, '0')}` : d.name,
+          recent: d.at, added: d.at, watched: (pdata.history[(d.kind === 'ep' ? 'ep:' : 'movie:') + d.id] || {}).at || 0,
+          sub: dlSub(d), progress: d.status === 'done' ? null : d.progress || 0, onClick: () => playDl(d), onLongPress: () => removeDl(d),
+        })),
+    },
+  };
+  if (page && pages[page])
+    return (
+      <ListPage
+        title={pages[page].title}
+        entries={pages[page].entries()}
+        sort={sorts[page] || 'recent'}
+        onSort={(v) => setSort(page, v)}
+        onBack={() => setPage(null)}
+      />
+    );
   const removeList = async (it) => (await dialog.confirm(`Remover ${it.name} da Minha Lista?`, { ok: 'Remover', danger: true })) && ctx.toggleList(it);
 
   if (!cont.length && !mine.length && !watched.length && !dls.length)
@@ -103,21 +145,21 @@ export default function MyList({ ctx }) {
         </Shelf>
       )}
       {ser.length > 0 && (
-        <Shelf title="Séries">
+        <Shelf title="Séries" onTitle={() => setPage('series')}>
           {ser.map((it) => (
             <Card key={it.id} item={it} onClick={ctx.open} onLongPress={ctx.listMenu} />
           ))}
         </Shelf>
       )}
       {vod.length > 0 && (
-        <Shelf title="Filmes">
+        <Shelf title="Filmes" onTitle={() => setPage('movies')}>
           {vod.map((it) => (
             <Card key={it.id} item={it} onClick={ctx.open} onLongPress={ctx.listMenu} />
           ))}
         </Shelf>
       )}
       {dls.length > 0 && (
-        <Shelf title="Baixados">
+        <Shelf title="Baixados" onTitle={() => setPage('downloads')}>
           {dls.map((d) => (
             <Card
               key={d.key}
@@ -133,14 +175,14 @@ export default function MyList({ ctx }) {
         </Shelf>
       )}
       {watchedMovies.length > 0 && (
-        <Collapsible id="seenMovies" title="Filmes já assistidos" off={off.includes('seenMovies')} onToggle={toggle}>
+        <Collapsible id="seenMovies" title="Filmes já assistidos" off={off.includes('seenMovies')} onToggle={toggle} onTitle={() => setPage('seenMovies')}>
           {watchedMovies.map((it) => (
             <Card key={it.type + it.id} item={it} badge={rateBadge(it)} onClick={ctx.open} onLongPress={ctx.listMenu} />
           ))}
         </Collapsible>
       )}
       {watchedSeries.length > 0 && (
-        <Collapsible id="seenSeries" title="Séries já assistidas" off={off.includes('seenSeries')} onToggle={toggle}>
+        <Collapsible id="seenSeries" title="Séries já assistidas" off={off.includes('seenSeries')} onToggle={toggle} onTitle={() => setPage('seenSeries')}>
           {watchedSeries.map((it) => (
             <Card key={it.type + it.id} item={it} badge={rateBadge(it)} onClick={ctx.open} onLongPress={ctx.listMenu} />
           ))}
