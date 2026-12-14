@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Art, Card, HeroImage, heroPick, ChannelCard, Collapsible, EmptyCard, Icon, RoundButton, SeeAll, Shelf, dialog } from '../components/ui.jsx';
-import { byRecent, historyLists, playLive, recentChannels, resume } from '../lib/actions.js';
+import { byRecent, historyLists, myListKeys, playLive, recentChannels, resume } from '../lib/actions.js';
 import { fmtLeft } from '../lib/store.js';
 import { isReleaseCat } from '../lib/xtream.js';
 import CategoryPicker from './CategoryPicker.jsx';
@@ -36,7 +36,7 @@ export default function Home({ ctx }) {
   const [picker, setPicker] = useState(false);
   const recentMovies = useMemo(() => [...cat.movie].sort(byRecent).slice(0, 20), [cat]);
   const recentSeries = useMemo(() => [...cat.series].sort(byRecent).slice(0, 20), [cat]);
-  const mine = pdata.myList.map((k) => cat.byKey.get(k)).filter(Boolean).map(ctx.withArt);
+  const mine = myListKeys(pdata).map((k) => cat.byKey.get(k)).filter(Boolean).map(ctx.withArt);
   const myMovies = mine.filter((x) => x.type === 'movie');
   const mySeries = mine.filter((x) => x.type === 'series');
   const removeList = async (it) => (await dialog.confirm(`Remover ${it.name} da Minha Lista?`, { ok: 'Remover', danger: true })) && ctx.toggleList(it);

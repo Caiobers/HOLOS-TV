@@ -223,6 +223,9 @@ export default function App() {
     const had = inList(it);
     update((d) => {
       d.myList = had ? d.myList.filter((x) => x !== k) : [k, ...d.myList];
+      d.listAt = { ...(d.listAt || {}) };
+      if (had) delete d.listAt[k];
+      else d.listAt[k] = Date.now();
       return d;
     });
     haptic(had ? 'light' : 'success');

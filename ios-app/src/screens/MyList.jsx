@@ -1,7 +1,7 @@
 import React from 'react';
 import ListPage from './ListPage.jsx';
 import { Card, Collapsible, Icon, Shelf, dialog } from '../components/ui.jsx';
-import { historyLists, playEpisode, playMovie, resume } from '../lib/actions.js';
+import { historyLists, myListKeys, playEpisode, playMovie, resume } from '../lib/actions.js';
 import { fmtBytes, queueDownload, removeDownload, useDownloads } from '../lib/downloads.js';
 import { fmtLeft, isFinished } from '../lib/store.js';
 
@@ -9,7 +9,7 @@ import { fmtLeft, isFinished } from '../lib/store.js';
 export default function MyList({ ctx }) {
   const { cat, pdata } = ctx;
   const { cont, done } = historyLists(pdata);
-  const mine = pdata.myList.map((k) => cat.byKey.get(k)).filter(Boolean).map(ctx.withArt);
+  const mine = myListKeys(pdata).map((k) => cat.byKey.get(k)).filter(Boolean).map(ctx.withArt);
   const ser = mine.filter((x) => x.type === 'series');
   const vod = mine.filter((x) => x.type === 'movie');
   const seen = new Set();
@@ -79,7 +79,7 @@ export default function MyList({ ctx }) {
       return d;
     });
   const lastSeen = (it) => (pdata.history[`${it.type}:${it.id}`] || {}).at || 0;
-  const listOrder = new Map(pdata.myList.map((k, i) => [k, pdata.myList.length - i]));
+  const listOrder = new Map(mine.map((it, i) => [`${it.type}:${it.id}`, mine.length - i]));
   const titleEntries = (items, badge) =>
     items.map((it) => ({
       key: it.type + it.id, item: it, name: it.name, recent: listOrder.get(`${it.type}:${it.id}`) || lastSeen(it), added: it.added, rating: it.rating,
