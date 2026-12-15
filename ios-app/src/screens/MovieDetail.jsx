@@ -3,21 +3,23 @@ import { Art, DetailHero, heroPick, DownloadButton, Icon, RoundButton } from '..
 import { askDownload, downloadKey, removeDownload, useDownloads } from '../lib/downloads.js';
 import { isNativeIOS } from '../lib/player.js';
 import { playMovie } from '../lib/actions.js';
+import { loadInfo } from '../lib/infocache.js';
 import { fmtLeft, isFinished } from '../lib/store.js';
 
 /** Página do filme: sinopse (get_vod_info), Assistir/Continuar, Minha Lista e joinhas. */
 export default function MovieDetail({ ctx, item, onClose }) {
   const [info, setInfo] = useState(null);
-  useEffect(() => {
-    let alive = true;
-    ctx.api
-      .vodInfo(item.id)
-      .then((o) => alive && setInfo((o && o.info) || {}))
-      .catch(() => alive && setInfo({}));
-    return () => {
-      alive = false;
-    };
-  }, [item.id]);
+  useEffect(
+    () =>
+      loadInfo(
+        ctx.api,
+        'movie',
+        item.id,
+        (o) => setInfo((o && o.info) || {}),
+        () => setInfo({}),
+      ),
+    [item.id],
+  );
   const dls = useDownloads();
   const dl = dls[downloadKey('movie', item.id)] || null;
   const h = ctx.pdata.history['movie:' + item.id];
@@ -30,7 +32,7 @@ export default function MovieDetail({ ctx, item, onClose }) {
 
   return (
     <div className="detail">
-      <DetailHero {...heroPick(ctx.pdata.art['movie:' + item.id], back, item.img)} name={item.name} onClose={onClose} />
+      <DetailHero {...heroPick(ctx.pdata.art['movie:' + item.id], back, item.img, { loading: !info, detail: true })} name={item.name} onClose={onClose} />
       <div className="detail-body">
         <Art src={item.img} name={item.name} className="detail-poster" />
         <div className="detail-info">

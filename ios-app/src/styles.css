@@ -1012,3 +1012,24 @@ h2 { font-size: 22px; font-weight: 700; letter-spacing: -0.02em; }
 .art-order-t span { font-size: 12px; color: var(--text2); }
 .art-order-row button { width: 36px; height: 36px; border-radius: 50%; display: grid; place-items: center; background: rgba(255, 255, 255, 0.1); color: #fff; padding: 0; }
 .art-order-row button:disabled { opacity: 0.25; }
+
+/* Capa grande da página do título: média na hora, original por cima com fade quando chega. */
+.hero-sharp img { position: absolute; inset: 0; }
+.hero-sharp .hs-high { opacity: 0; transition: opacity 320ms var(--out); }
+.hero-sharp .hs-high.on { opacity: 1; }
+.hero-wait { background: radial-gradient(120% 90% at 50% 10%, rgba(255, 255, 255, 0.06), transparent 70%), #0b0b10; }
+.detail-hero .hero-sharp img { object-position: center 20%; }
+.hero-bg.hero-sharp img { object-position: center 22%; }
+
+/* Episódio: ícones de baixar e de assistido à direita. */
+.ep-icons { flex: none; align-self: center; display: flex; align-items: center; gap: 8px; margin-left: 8px; }
+.ep-seen {
+  display: grid; place-items: center; width: 40px; height: 40px; border-radius: 50%; flex: none;
+  color: rgba(255, 255, 255, 0.28); border: 1.5px solid rgba(255, 255, 255, 0.16); background: rgba(255, 255, 255, 0.04);
+  transition: color var(--dur) var(--out), border-color var(--dur) var(--out), background var(--dur) var(--out), transform var(--dur) var(--spring);
+}
+.ep-seen:active { transform: scale(0.9); }
+.ep-seen.on { color: var(--accent); border-color: var(--accent); background: rgba(245, 197, 66, 0.12); }
+.ep-seen.on svg { stroke-width: 2.6; }
+.ep.seen { border-color: rgba(245, 197, 66, 0.35); }
+.ep.seen .ep-title { color: var(--accent); }
