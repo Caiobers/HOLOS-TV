@@ -484,14 +484,38 @@ export function DialogHost() {
             <input
               className="alert-input"
               value={val}
-              autoFocus
+              autoFocus={!d.numeric}
+              readOnly={d.numeric}
               placeholder={d.placeholder}
               maxLength={d.maxLength}
               type={d.secure ? 'password' : 'text'}
-              inputMode={d.numeric ? 'numeric' : undefined}
-              pattern={d.numeric ? '[0-9]*' : undefined}
+              // Números: teclado próprio abaixo (o iPad não tem teclado só de números); o do sistema não abre.
+              inputMode={d.numeric ? 'none' : undefined}
+              autoComplete={d.numeric ? 'one-time-code' : undefined}
               onChange={(e) => setVal(d.numeric ? e.target.value.replace(/\D/g, '') : e.target.value)}
             />
+          )}
+          {d.kind === 'prompt' && d.numeric && (
+            <div className="keypad">
+              {['1', '2', '3', '4', '5', '6', '7', '8', '9', '', '0', '⌫'].map((k, i) =>
+                k ? (
+                  <button
+                    type="button"
+                    key={i}
+                    className={k === '⌫' ? 'kp-del' : ''}
+                    aria-label={k === '⌫' ? 'Apagar' : k}
+                    onClick={() => {
+                      haptic('light');
+                      setVal((v) => (k === '⌫' ? v.slice(0, -1) : v.length < d.maxLength ? v + k : v));
+                    }}
+                  >
+                    {k}
+                  </button>
+                ) : (
+                  <span key={i} />
+                ),
+              )}
+            </div>
           )}
         </div>
         {d.kind === 'choose' ? (
