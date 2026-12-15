@@ -63,3 +63,12 @@ export function loadInfo(api, type, id, onData, onError) {
 export function peekInfo(type, id) {
   return mem.get('info:' + type + ':' + id) || null;
 }
+
+/** Ficha guardada (memória ou aparelho), sem rede. */
+export async function storedInfo(type, id) {
+  const key = 'info:' + type + ':' + id;
+  if (mem.has(key)) return mem.get(key);
+  const c = await idbGet(key).catch(() => null);
+  if (c) mem.set(key, c);
+  return c || null;
+}

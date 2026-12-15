@@ -1,24 +1,37 @@
-import React from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import ListPage from './ListPage.jsx';
 import { Card, Collapsible, Icon, Shelf, dialog } from '../components/ui.jsx';
-import { historyLists, myListKeys, playEpisode, playMovie, resume } from '../lib/actions.js';
+import { historyLists, myListKeys, playEpisode, playMovie, resume, seasonsOf } from '../lib/actions.js';
+import { storedInfo } from '../lib/infocache.js';
 import { fmtBytes, queueDownload, removeDownload, useDownloads } from '../lib/downloads.js';
 import { fmtLeft, isFinished } from '../lib/store.js';
 
-/** Minha Lista do Android: Continuar Assistindo, Séries, Filmes e Já assistidos (vistos até o fim ou avaliados). */
+/** Minha Lista: Continuar Assistindo, Séries, Filmes e Já assistidos (filme visto até o fim ou avaliado; série com todos os episódios vistos). */
 export default function MyList({ ctx }) {
   const { cat, pdata } = ctx;
   const { cont, done } = historyLists(pdata);
   const mine = myListKeys(pdata).map((k) => cat.byKey.get(k)).filter(Boolean).map(ctx.withArt);
   const ser = mine.filter((x) => x.type === 'series');
   const vod = mine.filter((x) => x.type === 'movie');
+  // Já assistidos: filme visto até o fim ou avaliado (Gostei/Não gostei); série só com TODOS os episódios vistos.
   const seen = new Set();
   const watched = [];
   for (const h of done) {
+    if (h.type !== 'movie') continue;
     const it = cat.byKey.get(h.key);
     if (it && !seen.has(h.key)) seen.add(h.key) && watched.push(it);
   }
   for (const k of Object.keys(pdata.ratings)) {
+    if (!k.startsWith('movie:')) continue;
+    const it = cat.byKey.get(k);
+    if (it && !seen.has(k)) seen.add(k) && watched.push(it);
+  }
+  const seriesEps = useSeriesEpisodes(ctx);
+  const doneSeries = Object.entries(seriesEps)
+    .filter(([, ids]) => ids.length && ids.every((id) => isFinished(pdata.history['ep:' + id])))
+    .map(([k]) => k)
+    .sort((a, b) => ((pdata.history[b] || {}).at || 0) - ((pdata.history[a] || {}).at || 0));
+  for (const k of doneSeries) {
     const it = cat.byKey.get(k);
     if (it && !seen.has(k)) seen.add(k) && watched.push(it);
   }
@@ -191,4 +204,46 @@ export default function MyList({ ctx }) {
       <p className="muted small">Segure um título para tirá-lo da lista. Downloads são apagados sozinhos depois de assistidos até o fim.</p>
     </div>
   );
+}
+
+/**
+ * Episódios de cada série com algum episódio visto ({"series:12": [ids]}), da ficha guardada no aparelho.
+ * Sem ficha guardada, busca no servidor (uma de cada vez) e guarda para as próximas.
+ */
+function useSeriesEpisodes(ctx) {
+  const { pdata, api } = ctx;
+  // Candidatas: séries com o último episódio visto até o fim, ou com algum episódio marcado como assistido.
+  const keys = useMemo(() => {
+    const out = new Set();
+    for (const [k, h] of Object.entries(pdata.history)) {
+      if (!h) continue;
+      if (k.startsWith('series:') && isFinished(h)) out.add(k);
+      else if (k.startsWith('ep:') && h.series && isFinished(h)) out.add('series:' + h.series);
+    }
+    return [...out].sort();
+  }, [pdata.history]);
+  const [eps, setEps] = useState({});
+  useEffect(() => {
+    let alive = true;
+    (async () => {
+      for (const k of keys) {
+        if (!alive) return;
+        if (eps[k]) continue;
+        const id = k.slice(7);
+        let info = await storedInfo('series', id);
+        if (!info && api) {
+          try {
+            info = await api.seriesInfo(id);
+          } catch {}
+        }
+        if (!alive || !info) continue;
+        const ids = seasonsOf(info).flatMap((s) => s.eps.map((e) => e.id));
+        setEps((m) => ({ ...m, [k]: ids }));
+      }
+    })();
+    return () => {
+      alive = false;
+    };
+  }, [keys.join(',')]);
+  return eps;
 }
