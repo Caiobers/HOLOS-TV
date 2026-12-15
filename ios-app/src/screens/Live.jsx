@@ -76,7 +76,7 @@ function ChannelRow({ ctx, ch, fav, selected, onSelect, onMenu }) {
 }
 
 /** Prévia ao vivo (HLS nativo do WebKit; hls.js no navegador do PC). Usa 1 das telas do plano. */
-function Preview({ ctx, ch, paused, onFull, prev, onPrev }) {
+function Preview({ ctx, ch, paused, onFull }) {
   const v = useRef(null);
   const [err, setErr] = useState(false);
   const [shown, setShown] = useState(false); // já tem imagem? Até lá mostra o logo do canal
@@ -137,17 +137,17 @@ function Preview({ ctx, ch, paused, onFull, prev, onPrev }) {
         <div className="prev-head">
           {ch.num > 0 && <span className="num">{ch.num}</span>}
           <h2>{ch.name}</h2>
-          <button className={'pill' + (fav ? ' on' : '')} onClick={() => ctx.toggleFav(ch)}>
-            <Icon name={fav ? 'starFill' : 'star'} size={16} className={fav ? 'star-ico' : ''} /> {fav ? 'Favorito' : 'Favoritar'}
+          <button
+            className={'pill icon-only' + (fav ? ' on' : '')}
+            onClick={() => ctx.toggleFav(ch)}
+            aria-label={fav ? 'Remover dos favoritos' : 'Favoritar'}
+            title={fav ? 'Remover dos favoritos' : 'Favoritar'}
+          >
+            <Icon name={fav ? 'starFill' : 'star'} size={18} className={fav ? 'star-ico' : ''} />
           </button>
           {isNativeIOS() && (
-            <button className="pill" onClick={() => playLive(ctx, ch, { cast: true })}>
-              <Icon name="tv" size={16} /> Transmitir
-            </button>
-          )}
-          {prev && (
-            <button className="pill" onClick={onPrev} title={prev.name}>
-              <Icon name="chevronLeft" size={16} /> Canal anterior
+            <button className="pill icon-only" onClick={() => playLive(ctx, ch, { cast: true })} aria-label="Transmitir" title="Transmitir">
+              <Icon name="tv" size={18} />
             </button>
           )}
         </div>
@@ -221,15 +221,7 @@ export default function Live({ ctx }) {
   }, [base, q, sel, cat]);
   const cats = cat.cats.live.filter((c) => counts.get(c.id) && matchWords(c.name, cq));
   const ch = chosen || items[0] || null;
-  // Canal anterior: o último canal diferente que foi aberto/visto (tecla "voltar canal" do controle).
-  const [prev, setPrev] = useState(null);
-  const lastRef = useRef(null);
-  const choose = (c) => {
-    const cur = lastRef.current || ch;
-    if (cur && cur.id !== c.id) setPrev(cur);
-    lastRef.current = c;
-    setChosen(c);
-  };
+  const choose = (c) => setChosen(c);
 
   const select = (c) => {
     // Com um canal tocando no Picture-in-Picture (off), um toque troca o canal da janelinha.
@@ -318,8 +310,6 @@ export default function Live({ ctx }) {
         ch={off ? null : ch}
         paused={off}
         onFull={() => ch && full(ch)}
-        prev={prev && (!ch || prev.id !== ch.id) ? prev : null}
-        onPrev={() => prev && choose(prev)}
       />
     </div>
   );

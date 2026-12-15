@@ -95,16 +95,39 @@ export function HeroImage({ src, poster, name, className = '' }) {
         <img className="hp-img" src={poster} alt={name || ''} />
       </div>
     );
-  return <Art src={src} name={name} className={className} showName={false} wide hq />;
+  if (!src) return <div className={'art hero-wait ' + className} />;
+  return <SharpHero key={src} src={src} name={name} className={className} />;
 }
 
-/** Qual imagem usar no destaque: capa escolhida à mão > fundo do provedor > fundo/capa achados. */
-export function heroPick(a, back, img) {
+/**
+ * Capa larga em duas etapas: a versão média (quase sempre já no cache, aparece na hora) e por cima a
+ * original do TMDB, que pesa alguns MB e aparece com um fade quando termina de chegar.
+ */
+function SharpHero({ src, name, className }) {
+  const low = sharper(src, true, false);
+  const high = sharper(src, true, true);
+  const [ok, setOk] = useState(false);
+  const [bad, setBad] = useState(false);
+  if (bad) return <Art src={src} name={name} className={className} showName={false} wide />;
+  return (
+    <div className={'art hero-sharp ' + className}>
+      <img src={low} alt="" decoding="async" onError={() => setBad(true)} />
+      {high !== low && <img className={'hs-high' + (ok ? ' on' : '')} src={high} alt={name || ''} decoding="async" onLoad={() => setOk(true)} />}
+    </div>
+  );
+}
+
+/** Qual imagem usar no destaque: capa escolhida à mão > fundo do provedor > fundo/capa achados.
+ *  loading: a ficha do servidor ainda não chegou; sem capa guardada, espera em vez de mostrar a capinha
+ *  pequena do servidor esticada (que depois "pulava" para a certa). */
+export function heroPick(a, back, img, { loading = false, detail = false } = {}) {
   if (a && a.manual) return a.wide ? { src: a.wide } : { poster: a.img };
   if (back) return { src: back };
   if (a && a.wide) return { src: a.wide };
   if (a && a.img) return { poster: a.img };
-  return { src: img };
+  if (loading) return {};
+  // Página do título sem fundo largo: a capa nítida sobre ela desfocada, em vez de esticada e borrada.
+  return detail && img ? { poster: img } : { src: img };
 }
 
 export function DetailHero({ src, poster, name, onClose }) {
@@ -484,14 +507,38 @@ export function DialogHost() {
             <input
               className="alert-input"
               value={val}
-              autoFocus
+              autoFocus={!d.numeric}
+              readOnly={d.numeric}
               placeholder={d.placeholder}
               maxLength={d.maxLength}
               type={d.secure ? 'password' : 'text'}
-              inputMode={d.numeric ? 'numeric' : undefined}
-              pattern={d.numeric ? '[0-9]*' : undefined}
+              // Números: teclado próprio abaixo (o iPad não tem teclado só de números); o do sistema não abre.
+              inputMode={d.numeric ? 'none' : undefined}
+              autoComplete={d.numeric ? 'one-time-code' : undefined}
               onChange={(e) => setVal(d.numeric ? e.target.value.replace(/\D/g, '') : e.target.value)}
             />
+          )}
+          {d.kind === 'prompt' && d.numeric && (
+            <div className="keypad">
+              {['1', '2', '3', '4', '5', '6', '7', '8', '9', '', '0', '⌫'].map((k, i) =>
+                k ? (
+                  <button
+                    type="button"
+                    key={i}
+                    className={k === '⌫' ? 'kp-del' : ''}
+                    aria-label={k === '⌫' ? 'Apagar' : k}
+                    onClick={() => {
+                      haptic('light');
+                      setVal((v) => (k === '⌫' ? v.slice(0, -1) : v.length < d.maxLength ? v + k : v));
+                    }}
+                  >
+                    {k}
+                  </button>
+                ) : (
+                  <span key={i} />
+                ),
+              )}
+            </div>
           )}
         </div>
         {d.kind === 'choose' ? (

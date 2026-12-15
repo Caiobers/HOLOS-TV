@@ -114,6 +114,7 @@ h2 { font-size: clamp(17px, 1.7vw, 22px); font-weight: 600; }
 .pill.on { background: #fff; color: var(--bg); }
 .pill.primary { background: #fff; color: var(--bg); }
 .pill.big { padding: 13px 24px; font-size: 17px; }
+.pill.icon-only { width: 40px; height: 40px; padding: 0; justify-content: center; }
 .pill.round { padding: 11px 14px; font-size: 18px; }
 .pill:disabled { opacity: 0.5; }
 .link { font-size: 13px; color: var(--text2); }
@@ -681,6 +682,10 @@ h2 { font-size: 22px; font-weight: 700; letter-spacing: -0.02em; }
 .alert-body h3 { font-size: 17px; font-weight: 600; letter-spacing: -0.01em; }
 .alert-body p { margin: 0; font-size: 13px; color: var(--text2); }
 .alert-input { margin-top: 8px; height: 40px; border-radius: 10px; border: 1px solid var(--rim); background: rgba(0, 0, 0, 0.3); color: #fff; padding: 0 12px; font-size: 17px; outline: none; text-align: center; }
+.keypad { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-top: 12px; }
+.keypad button { height: 48px; border-radius: 24px; background: rgba(255, 255, 255, 0.1); color: #fff; font-size: 22px; font-weight: 500; }
+.keypad button:active { background: rgba(255, 255, 255, 0.28); }
+.keypad .kp-del { background: transparent; font-size: 20px; }
 .alert-btns { display: grid; grid-template-columns: 1fr 1fr; box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12); }
 .alert-btns button { padding: 13px; font-size: 17px; color: #4ea1ff; }
 .alert-btns button + button { box-shadow: inset 1px 0 0 rgba(255, 255, 255, 0.12); }
@@ -1007,3 +1012,24 @@ h2 { font-size: 22px; font-weight: 700; letter-spacing: -0.02em; }
 .art-order-t span { font-size: 12px; color: var(--text2); }
 .art-order-row button { width: 36px; height: 36px; border-radius: 50%; display: grid; place-items: center; background: rgba(255, 255, 255, 0.1); color: #fff; padding: 0; }
 .art-order-row button:disabled { opacity: 0.25; }
+
+/* Capa grande da página do título: média na hora, original por cima com fade quando chega. */
+.hero-sharp img { position: absolute; inset: 0; }
+.hero-sharp .hs-high { opacity: 0; transition: opacity 320ms var(--out); }
+.hero-sharp .hs-high.on { opacity: 1; }
+.hero-wait { background: radial-gradient(120% 90% at 50% 10%, rgba(255, 255, 255, 0.06), transparent 70%), #0b0b10; }
+.detail-hero .hero-sharp img { object-position: center 20%; }
+.hero-bg.hero-sharp img { object-position: center 22%; }
+
+/* Episódio: ícones de baixar e de assistido à direita. */
+.ep-icons { flex: none; align-self: center; display: flex; align-items: center; gap: 8px; margin-left: 8px; }
+.ep-seen {
+  display: grid; place-items: center; width: 40px; height: 40px; border-radius: 50%; flex: none;
+  color: rgba(255, 255, 255, 0.28); border: 1.5px solid rgba(255, 255, 255, 0.16); background: rgba(255, 255, 255, 0.04);
+  transition: color var(--dur) var(--out), border-color var(--dur) var(--out), background var(--dur) var(--out), transform var(--dur) var(--spring);
+}
+.ep-seen:active { transform: scale(0.9); }
+.ep-seen.on { color: var(--accent); border-color: var(--accent); background: rgba(245, 197, 66, 0.12); }
+.ep-seen.on svg { stroke-width: 2.6; }
+.ep.seen { border-color: rgba(245, 197, 66, 0.35); }
+.ep.seen .ep-title { color: var(--accent); }

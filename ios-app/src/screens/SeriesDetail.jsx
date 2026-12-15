@@ -1,8 +1,9 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Art, DetailHero, heroPick, DownloadButton, Icon, Pill, RoundButton, useLongPress } from '../components/ui.jsx';
+import { Art, DetailHero, heroPick, DownloadButton, Icon, Pill, RoundButton, dialog, haptic, useLongPress } from '../components/ui.jsx';
 import { askDownload, downloadKey, removeDownload, useDownloads } from '../lib/downloads.js';
 import { nextEpisodeOf, playEpisode, seasonsOf } from '../lib/actions.js';
 import { isFinished } from '../lib/store.js';
+import { loadInfo } from '../lib/infocache.js';
 import { NativePlayer, isNativeIOS } from '../lib/player.js';
 
 // Duração dos episódios descoberta no aparelho (só séries da Minha Lista), guardada entre aberturas.
@@ -62,16 +63,17 @@ export default function SeriesDetail({ ctx, item, onClose }) {
   const [data, setData] = useState(null);
   const [err, setErr] = useState('');
   const [season, setSeason] = useState(null);
-  useEffect(() => {
-    let alive = true;
-    ctx.api
-      .seriesInfo(item.id)
-      .then((o) => alive && setData(o || {}))
-      .catch((e) => alive && setErr(e.message));
-    return () => {
-      alive = false;
-    };
-  }, [item.id]);
+  useEffect(
+    () =>
+      loadInfo(
+        ctx.api,
+        'series',
+        item.id,
+        (o) => setData(o || {}),
+        (e) => setErr(e.message),
+      ),
+    [item.id],
+  );
 
   const seasons = useMemo(() => seasonsOf(data), [data]);
 
@@ -98,9 +100,32 @@ export default function SeriesDetail({ ctx, item, onClose }) {
   const nextEp = lastEp && isFinished(h) ? nextEpisodeOf(seasons, h.epId) : null;
   const resumeEp = nextEp || lastEp;
 
+  // Marcar como assistido: com episódios anteriores ainda não vistos, pergunta se marca só este ou todos.
+  const markEp = async (e, done) => {
+    if (done) {
+      const all = seasons.flatMap((s) => s.eps);
+      const idx = all.findIndex((x) => x.id === e.id);
+      const before = all.slice(0, Math.max(0, idx)).filter((x) => !isFinished(ctx.pdata.history['ep:' + x.id]));
+      if (before.length) {
+        const n = before.length;
+        const pick = await dialog.choose('Marcar como assistido', {
+          sub: n === 1 ? 'Há 1 episódio anterior que você ainda não viu.' : `Há ${n} episódios anteriores que você ainda não viu.`,
+          options: [
+            { label: 'Só este episódio', value: 'one' },
+            { label: n === 1 ? 'Este e o anterior' : `Este e os ${n} anteriores`, value: 'all' },
+          ],
+        });
+        if (!pick) return;
+        if (pick === 'all') for (const x of before) ctx.markWatched(x.id, true, item.id);
+      }
+    }
+    ctx.markWatched(e.id, done, item.id);
+    haptic(done ? 'success' : 'light');
+  };
+
   return (
     <div className="detail">
-      <DetailHero {...heroPick(ctx.pdata.art['series:' + item.id], back, item.img)} name={item.name} onClose={onClose} />
+      <DetailHero {...heroPick(ctx.pdata.art['series:' + item.id], back, item.img, { loading: !data && !err, detail: true })} name={item.name} onClose={onClose} />
       <div className="detail-body col">
         <div className="detail-top">
           <Art src={item.img} name={item.name} className="detail-poster" />
@@ -173,6 +198,7 @@ export default function SeriesDetail({ ctx, item, onClose }) {
                  onPlay={(eh) => playEpisode(ctx, sItem, e, eh && !isFinished(eh) ? eh.pos : 0)}
                  dl={isNativeIOS() ? dls[downloadKey('ep', e.id)] || null : undefined}
                  onDownload={() => queueEp(e)}
+                 onMark={(done) => markEp(e, done)}
                />
             ))}
         </div>
@@ -181,14 +207,17 @@ export default function SeriesDetail({ ctx, item, onClose }) {
   );
 }
 
-/** Episódio: toque toca; segurar marca ou desmarca como assistido (igual ao Android). */
-function EpRow({ ctx, item, e, onPlay, durSec, dl, onDownload }) {
+/** Episódio: toque toca; segurar marca ou desmarca como assistido (igual ao Android). À direita, os ícones
+ *  de baixar e de assistido: apagado até assistir; assistido fica com contorno e ✓ em amarelo (tocar alterna). */
+function EpRow({ ctx, item, e, onPlay, durSec, dl, onDownload, onMark }) {
   const eh = ctx.pdata.history['ep:' + e.id];
   const seen = isFinished(eh);
   const p = eh && eh.dur && !seen ? eh.pos / eh.dur : 0;
-  const lp = useLongPress(() => ctx.markWatched(e.id, !seen, item.id));
+  const toggle = () => onMark(!seen);
+  const lp = useLongPress(toggle);
+  const stop = (ev) => ev.stopPropagation();
   return (
-    <button className="ep" onClick={lp.wrap(() => onPlay(eh))} {...lp.handlers}>
+    <button className={'ep' + (seen ? ' seen' : '')} onClick={lp.wrap(() => onPlay(eh))} {...lp.handlers}>
       <div className="ep-thumb">
         <Art src={e.img || item.img} name={`E${e.episode}`} wide />
         {p > 0 && (
@@ -196,22 +225,29 @@ function EpRow({ ctx, item, e, onPlay, durSec, dl, onDownload }) {
             <div className="bar" style={{ width: `${p * 100}%` }} />
           </div>
         )}
-        {seen && <span className="badge seen">✓</span>}
       </div>
       <div className="ep-text">
         <div className="ep-title">
           {e.episode}. {e.title.replace(item.name, '').replace(/^[\s\-–:]+/, '') || `Episódio ${e.episode}`}
         </div>
-        <div className="muted small">
-          {[fmtDur(durSec || (eh && eh.dur) || 0), seen ? '✓ assistido' : ''].filter(Boolean).join(' · ')}
-        </div>
+        <div className="muted small">{fmtDur(durSec || (eh && eh.dur) || 0)}</div>
         {e.plot && <div className="ep-plot muted small">{e.plot}</div>}
       </div>
-      {dl !== undefined && (
-        <span className="ep-dl" onClick={(ev) => ev.stopPropagation()} onTouchStart={(ev) => ev.stopPropagation()}>
+      <span className="ep-icons" onClick={stop} onTouchStart={stop} onMouseDown={stop}>
+        {dl !== undefined && (
           <DownloadButton small d={dl} label="Baixar episódio" onStart={onDownload} onRemove={() => removeDownload(downloadKey('ep', e.id))} />
+        )}
+        <span
+          role="button"
+          tabIndex={0}
+          className={'ep-seen' + (seen ? ' on' : '')}
+          onClick={toggle}
+          aria-label={seen ? 'Assistido (tocar desmarca)' : 'Marcar como assistido'}
+          title={seen ? 'Assistido' : 'Marcar como assistido'}
+        >
+          <Icon name="check" size={18} />
         </span>
-      )}
+      </span>
     </button>
   );
 }

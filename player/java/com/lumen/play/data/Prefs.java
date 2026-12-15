@@ -87,8 +87,13 @@ public final class Prefs {
     /** Nome de categoria que parece conteúdo adulto. */
     public static boolean adultName(String name) {
         if (name == null) return false;
-        String n = Db.norm(name);
-        return n.contains("adult") || n.contains("xxx") || n.contains("+18") || n.contains("18+") || n.contains("porn")
-                || n.contains("erot") || n.contains("sexy") || n.contains("playboy") || n.contains("hentai");
+        String n = " " + Db.norm(name).replaceAll("[^a-z0-9+]+", " ") + " ";
+        // Mesma lista do iPad (xtream.js isAdultCat): palavras adultas e plataformas (OnlyFans, Privacy…).
+        String[] parts = {"adult", "xxx", "+18", "18+", "+ 18", "18 +", "porn", "erot", "sexy", "sexo", " sex ", "playboy", "hentai",
+                "onlyfans", "only fans", "privacy", "fansly", "brazzers", "bangbros", "reality kings", "naughty", "nsfw",
+                "hotwife", "hot wife", "camgirl", "webcam", "milf", "xvideos", "pornhub", "redtube", "playmate", "sensual",
+                "swing", "fetish", "fetiche", " hot "};
+        for (String p : parts) if (n.contains(p)) return true;
+        return false;
     }
 }

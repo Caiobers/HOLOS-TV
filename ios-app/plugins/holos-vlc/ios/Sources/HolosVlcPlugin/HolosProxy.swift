@@ -415,9 +415,36 @@ final class ProxyConnection {
         }
     }
 
+    /// Quando o pedido ao servidor foi feito e ainda não voltou nada (nil = não está esperando o servidor;
+    /// esperando o player ler não conta, que aí é pausa ou buffer cheio).
+    private var waitingSince: Date?
+    private var idleWatch = false
+
+    /// Servidor que para de mandar no meio do vídeo sem fechar a conexão: o player ficava esperando para
+    /// sempre (só fechando o app voltava). Depois de 20 s sem nenhum byte, fecha a conexão do player, que
+    /// reconecta sozinho (pedindo do ponto em que parou) e cai em outro servidor.
+    private func watchIdle() {
+        guard !idleWatch else { return }
+        idleWatch = true
+        func check() {
+            queue.asyncAfter(deadline: .now() + 5) { [weak self] in
+                guard let self = self, !self.closed else { return }
+                if let w = self.waitingSince, Date().timeIntervalSince(w) > 20 {
+                    NSLog("HolosProxy: servidor parado há 20 s, fechando para o player reconectar")
+                    return self.shutdown()
+                }
+                check()
+            }
+        }
+        check()
+    }
+
     private func pump(_ conn: NWConnection) {
+        watchIdle()
+        waitingSince = Date()
         conn.receive(minimumIncompleteLength: 1, maximumLength: 262144) { [weak self] data, _, isComplete, error in
             guard let self = self, !self.closed else { return }
+            self.waitingSince = nil
             if let d = data, !d.isEmpty {
                 self.client.send(content: d, completion: .contentProcessed { [weak self] err in
                     guard let self = self else { return }

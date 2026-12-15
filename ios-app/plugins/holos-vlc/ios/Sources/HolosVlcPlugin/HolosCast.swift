@@ -47,8 +47,33 @@ final class HolosCast {
     }
 
     func stopBrowsing() {
+        // A sincronização (iPad ↔ TV) pode estar procurando TVs ao mesmo tempo: só para quando ninguém mais precisa.
+        if syncBrowsing > 0 { return }
         browsers.forEach { $0.cancel() }
         browsers = []
+    }
+
+    private var syncBrowsing = 0
+
+    /// Sincronizar com a TV: procura por `wait` segundos e devolve os Holos TV achados (sem atrapalhar o card de Transmitir).
+    func findForSync(wait: Double, done: @escaping ([[String: Any]]) -> Void) {
+        let wasBrowsing = !browsers.isEmpty
+        syncBrowsing += 1
+        startBrowsing()
+        let delay = wasBrowsing && devices.values.contains { $0.kind == "holos" } ? 0.2 : wait
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
+            self.syncBrowsing -= 1
+            let list = self.deviceList().filter { ($0["kind"] as? String) == "holos" }
+            if !wasBrowsing && self.syncBrowsing == 0 { self.stopBrowsing() }
+            done(list)
+        }
+    }
+
+    /// Pedido HTTP para um Holos TV achado (rotas /info e /sync*).
+    func request(deviceId: String, method: String, path: String, body: [String: Any]?, timeout: Double,
+                 done: @escaping ([String: Any]?, String?) -> Void) {
+        guard let d = devices[deviceId], d.kind == "holos" else { return done(nil, "A TV não está na rede") }
+        HolosHTTP.request(d.endpoint, method: method, path: path, body: body, timeout: timeout, done: done)
     }
 
     private func update(type: String, results: Set<NWBrowser.Result>) {
