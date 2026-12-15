@@ -10,6 +10,7 @@ import { NativePlayer, VlcPlayer, isNativeIOS, unsupportedOnIOS } from './lib/pl
 import * as S from './lib/store.js';
 import { isAdultCat, makeApi } from './lib/xtream.js';
 import { findArt } from './lib/art.js';
+import { markDel, syncNow, lanState } from './lib/lansync.js';
 import { castable, downloadKey, extLabel, getDownload, initDownloads, localUrl, queueDownload, removeDownload } from './lib/downloads.js';
 import Catalog from './screens/Catalog.jsx';
 import Home from './screens/Home.jsx';
@@ -173,9 +174,52 @@ export default function App() {
         S.setPersonData(personId, next);
         return next;
       });
+      lanSoon.current && lanSoon.current();
     },
     [personId],
   );
+
+  // ---------- sincronizar com a TV pela rede de casa (lib/lansync.js) ----------
+  // Sozinho: ao abrir e ao voltar para o app, a cada 5 min aberto e ~20 s depois de mudar a lista ou o histórico.
+  const lanSoon = useRef(null);
+  const lanHost = useRef(null);
+  lanHost.current = account
+    ? {
+        account,
+        people,
+        read: (id) => (id === personId && pdataRef.current ? pdataRef.current : S.getPersonData(id)),
+        write: (id, fn) => {
+          if (id === personId) {
+            setPdata((cur) => {
+              const next = fn(cur || S.getPersonData(id));
+              S.setPersonData(id, next);
+              return next;
+            });
+          } else S.setPersonData(id, fn(S.getPersonData(id)));
+        },
+      }
+    : null;
+  const lanSync = useCallback((manual = false) => syncNow(lanHost.current, { manual }), []);
+  useEffect(() => {
+    if (!account || !isNativeIOS()) return;
+    let soon = 0;
+    const auto = () => lanState().auto && !document.hidden && syncNow(lanHost.current);
+    lanSoon.current = () => {
+      clearTimeout(soon);
+      soon = setTimeout(auto, 20000);
+    };
+    const first = setTimeout(auto, 4000);
+    const every = setInterval(auto, 5 * 60000);
+    const vis = () => !document.hidden && setTimeout(auto, 1500);
+    document.addEventListener('visibilitychange', vis);
+    return () => {
+      clearTimeout(first);
+      clearTimeout(soon);
+      clearInterval(every);
+      document.removeEventListener('visibilitychange', vis);
+      lanSoon.current = null;
+    };
+  }, [account]);
 
   // Capas da Minha Lista: busca sozinha as que faltam (sem pôster do provedor, ou nunca buscadas);
   // tenta de novo a cada 3 dias as que não acharam nada. Uma de cada vez, em segundo plano.
@@ -224,7 +268,7 @@ export default function App() {
     update((d) => {
       d.myList = had ? d.myList.filter((x) => x !== k) : [k, ...d.myList];
       d.listAt = { ...(d.listAt || {}) };
-      if (had) delete d.listAt[k];
+      if (had) delete d.listAt[k], markDel(d, 'list', k);
       else d.listAt[k] = Date.now();
       return d;
     });
@@ -234,14 +278,18 @@ export default function App() {
   const rate = (it, v) =>
     update((d) => {
       const k = S.itemKey(it);
-      if (d.ratings[k] === v) delete d.ratings[k];
-      else d.ratings[k] = v;
+      d.rateAt = { ...(d.rateAt || {}) };
+      if (d.ratings[k] === v) delete d.ratings[k], delete d.rateAt[k], markDel(d, 'rate', k);
+      else (d.ratings[k] = v), (d.rateAt[k] = Date.now());
       return d;
     });
   const toggleFav = (ch) => {
     const had = pdata.favs.includes(ch.id);
     update((d) => {
       d.favs = had ? d.favs.filter((x) => x !== ch.id) : [ch.id, ...d.favs];
+      d.favAt = { ...(d.favAt || {}) };
+      if (had) delete d.favAt[ch.id], markDel(d, 'favs', 'live:' + ch.id);
+      else d.favAt[ch.id] = Date.now();
       return d;
     });
     haptic(had ? 'light' : 'success');
@@ -281,18 +329,28 @@ export default function App() {
   const markWatched = (epId, done, seriesId) => {
     update((d) => {
       const k = 'ep:' + epId;
-      d.history[k] = { ...(d.history[k] || { pos: 0, dur: 0 }), done, at: Date.now() };
+      const now = Date.now();
+      d.history[k] = { ...(d.history[k] || { pos: 0, dur: 0 }), done, doneAt: now, at: now };
+      if (seriesId) d.history[k].series = String(seriesId);
+      if (!done) markDel(d, 'seen', k, now);
       const sh = seriesId && d.history['series:' + seriesId];
-      if (sh && sh.epId === epId) sh.done = done;
+      if (sh && sh.epId === epId) (sh.done = done), (sh.doneAt = now);
       return d;
     });
     say(done ? 'Marcado como assistido' : 'Desmarcado');
   };
-  const forget = (key) =>
-    update((d) => {
-      delete d.history[key];
-      return d;
-    });
+  /** Tira do histórico (e avisa a TV na próxima sincronização). */
+  const forgetIn = (d, key) => {
+    const h = d.history[key];
+    delete d.history[key];
+    markDel(d, 'hist', key);
+    if (h && key.startsWith('series:') && h.epId) {
+      delete d.history['ep:' + h.epId];
+      markDel(d, 'hist', 'ep:' + h.epId);
+    }
+    return d;
+  };
+  const forget = (key) => update((d) => forgetIn(d, key));
 
   const saveProgress = useCallback(
     (meta, r) => {
@@ -303,7 +361,24 @@ export default function App() {
       update((d) => {
         const rec = { ...meta, pos, dur, at: Date.now() };
         d.history[meta.key] = rec;
-        if (meta.epId) d.history['ep:' + meta.epId] = { pos, dur, at: rec.at };
+        if (meta.epId) {
+          const ek = 'ep:' + meta.epId;
+          const oe = d.history[ek] || {};
+          // Dados do episódio vão junto para a TV (sincronização pela rede de casa).
+          d.history[ek] = {
+            ...oe,
+            pos,
+            dur,
+            at: rec.at,
+            series: String(meta.id),
+            name: meta.name || '',
+            img: meta.img || '',
+            s: meta.season || 0,
+            e: meta.episode || 0,
+            epTitle: meta.epTitle || '',
+            ext: meta.ext || '',
+          };
+        }
         return d;
       });
     },
@@ -633,6 +708,8 @@ export default function App() {
     rate,
     toggleFav,
     forget,
+    forgetIn,
+    lanSync,
     markLive,
     markWatched,
     hide,

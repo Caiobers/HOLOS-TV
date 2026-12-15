@@ -27,7 +27,9 @@ public class HolosVlcPlugin: CAPPlugin, CAPBridgedPlugin {
         CAPPluginMethod(name: "castPlay", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "castControl", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "castState", returnType: CAPPluginReturnPromise),
-        CAPPluginMethod(name: "castEnd", returnType: CAPPluginReturnPromise)
+        CAPPluginMethod(name: "castEnd", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "syncFind", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "syncRequest", returnType: CAPPluginReturnPromise)
     ]
 
     private weak var screen: VlcPlayerViewController?
@@ -90,6 +92,30 @@ public class HolosVlcPlugin: CAPPlugin, CAPBridgedPlugin {
         DispatchQueue.main.async {
             HolosCast.shared.end()
             call.resolve()
+        }
+    }
+
+    // MARK: Sincronizar com a TV (listas e histórico pela rede de casa)
+
+    /// { wait } → { devices: [{id, name, kind:"holos"}] }
+    @objc func syncFind(_ call: CAPPluginCall) {
+        let wait = call.getDouble("wait") ?? 2.5
+        DispatchQueue.main.async {
+            HolosCast.shared.findForSync(wait: wait) { list in call.resolve(["devices": list]) }
+        }
+    }
+
+    /// { device, method, path, body, timeout } → resposta JSON da TV. Erro de rede rejeita.
+    @objc func syncRequest(_ call: CAPPluginCall) {
+        guard let device = call.getString("device"), let path = call.getString("path") else { return call.reject("faltou a TV") }
+        let method = call.getString("method") ?? "POST"
+        let body = call.getObject("body") as [String: Any]?
+        let timeout = call.getDouble("timeout") ?? 15
+        DispatchQueue.main.async {
+            HolosCast.shared.request(deviceId: device, method: method, path: path, body: method == "GET" ? nil : (body ?? [:]),
+                                     timeout: timeout) { json, err in
+                if let json = json, !json.isEmpty { call.resolve(json) } else { call.reject(err ?? "A TV não respondeu") }
+            }
         }
     }
 

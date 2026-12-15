@@ -70,6 +70,8 @@ public final class SettingsScreen implements Screen {
         buildAccount();
         buildProfiles();
         buildForm();
+        section("sync", "Sincronizar com iPad", "Minha Lista e histórico iguais nos dois");
+        buildLanSync();
         section("capas", "Capas", "Buscar capas e fundos em outras fontes");
         buildArt();
         section("reproducao", "Reprodução", "Formato dos canais ao vivo");
@@ -165,6 +167,8 @@ public final class SettingsScreen implements Screen {
                     + "Configurações › API e cole a \"Chave da API\" (v3). Fica só nesta TV.");
             tmdbBtn.setText(key ? "Trocar chave" : "Adicionar chave");
         }
+        int paired = com.lumen.play.util.LanSync.devices(c).length();
+        if (paired > 0) setSub("sync", paired == 1 ? "1 aparelho pareado" : paired + " aparelhos pareados");
         Bg.run(() -> {
             int n = Db.get(c).hiddenList().size();
             Bg.ui(() -> setSub("ocultos", n > 0 ? n + (n == 1 ? " oculto" : " ocultos") : "Canais e categorias escondidos"));
@@ -180,6 +184,7 @@ public final class SettingsScreen implements Screen {
         open = key;
         if (key.equals("historico")) loadHistory();
         if (key.equals("ocultos")) loadHidden();
+        if (key.equals("sync")) loadLanSync();
         if (key.equals("inicio")) loadHomeRows(null, 0);
         gallery.setVisibility(View.GONE);
         for (java.util.Map.Entry<String, LinearLayout> e : pages.entrySet())
@@ -981,6 +986,50 @@ public final class SettingsScreen implements Screen {
                 }
             });
         });
+    }
+
+    // ---------- sincronizar com o iPad ----------
+
+    private LinearLayout lanList;
+    private TextView lanEmpty;
+
+    private void buildLanSync() {
+        LinearLayout p = panel("Sincronizar com iPad", "Listas e histórico iguais nos dois");
+        note(p, "Minha Lista, Já assistidos, onde parou em cada título, joinhas e canais favoritos de cada pessoa ficam "
+                + "iguais no iPad e nesta TV. Acontece sozinho quando os dois estão abertos na mesma rede Wi-Fi, só com "
+                + "aparelhos pareados e com a mesma conta. As pessoas são ligadas pelo nome.");
+        note(p, "Para parear: no iPad, Ajustes › Sincronizar › Parear com uma TV. O código aparece aqui na tela.");
+        TextView l = Theme.text(c, "Aparelhos pareados", Theme.T_CAPTION + 1, Theme.TEXT2, Theme.SEMI);
+        p.addView(l, lp(-2, 18));
+        lanList = new LinearLayout(c);
+        lanList.setOrientation(LinearLayout.VERTICAL);
+        lanList.setClipChildren(false);
+        lanList.setClipToPadding(false);
+        p.addView(lanList, lp(-1, 10));
+        lanEmpty = note(p, "Nenhum ainda.");
+    }
+
+    private void loadLanSync() {
+        org.json.JSONObject d = com.lumen.play.util.LanSync.devices(c);
+        lanList.removeAllViews();
+        lanEmpty.setVisibility(d.length() == 0 ? View.VISIBLE : View.GONE);
+        setSub("sync", d.length() == 0 ? "Minha Lista e histórico iguais nos dois"
+                : d.length() == 1 ? "1 aparelho pareado" : d.length() + " aparelhos pareados");
+        for (java.util.Iterator<String> it = d.keys(); it.hasNext(); ) {
+            String id = it.next();
+            org.json.JSONObject o = d.optJSONObject(id);
+            if (o == null) continue;
+            long last = o.optLong("last");
+            String name = o.optString("name", "iPad");
+            GlassButton b = chip(name + "  ·  " + (last > 0 ? "sincronizado " + ago(last) : "ainda não sincronizou") + "  ·  OK esquece");
+            b.setOnClickListener(v -> host.openPopup(new ConfirmScreen(c, host, "Esquecer " + name + "? Para sincronizar de novo, "
+                    + "pareie outra vez com um código.", "Esquecer", () -> {
+                com.lumen.play.util.LanSync.forget(c, id);
+                loadLanSync();
+                host.hint(name + " esquecido.");
+            })));
+            lanList.addView(b, lp(-2, lanList.getChildCount() == 0 ? 0 : 10));
+        }
     }
 
     private LinearLayout homeRows;

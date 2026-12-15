@@ -66,6 +66,9 @@ public final class CastServer {
 
     public static void onVisible(boolean on) { visible = Math.max(0, visible + (on ? 1 : -1)); }
 
+    /** O app está na frente agora (dá para mostrar o código de parear). */
+    public static boolean isVisible() { return visible > 0; }
+
     public static String deviceName(Context c) {
         String n = null;
         try {
@@ -129,7 +132,7 @@ public final class CastServer {
 
     private void handle(Socket s) {
         try (Socket sock = s) {
-            sock.setSoTimeout(5000);
+            sock.setSoTimeout(15000);
             InputStream in = new BufferedInputStream(sock.getInputStream());
             String line = readLine(in);
             if (line == null) return;
@@ -146,7 +149,8 @@ public final class CastServer {
                     try { len = Integer.parseInt(h.substring(k + 1).trim()); } catch (NumberFormatException ignored) { }
                 }
             }
-            len = Math.max(0, Math.min(len, 64 * 1024));
+            // A sincronização com o iPad manda a Minha Lista e o histórico de todas as pessoas de uma vez.
+            len = Math.max(0, Math.min(len, path.startsWith("/sync") ? 8 * 1024 * 1024 : 64 * 1024));
             byte[] body = new byte[len];
             int off = 0;
             while (off < len) {
@@ -164,6 +168,7 @@ public final class CastServer {
             else if ("GET".equals(method) && "/info".equals(path)) res = info();
             else if ("POST".equals(method) && "/play".equals(path)) res = play(req);
             else if ("GET".equals(method) && "/state".equals(path)) res = onMain(this::state);
+            else if ("POST".equals(method) && path.startsWith("/sync")) res = LanSync.handle(app, path, req);
             else if ("POST".equals(method) && "/control".equals(path)) {
                 final JSONObject r = req;
                 res = onMain(() -> control(r));
@@ -232,7 +237,7 @@ public final class CastServer {
     // ---------- rotas ----------
 
     private JSONObject info() throws Exception {
-        return new JSONObject().put("app", "holos").put("v", 1).put("name", deviceName(app))
+        return new JSONObject().put("app", "holos").put("v", 1).put("name", deviceName(app)).put("id", LanSync.tvId(app)).put("sync", 1)
                 .put("ready", Store.XTREAM.equals(Store.type(app)) && !Store.server(app).isEmpty());
     }
 

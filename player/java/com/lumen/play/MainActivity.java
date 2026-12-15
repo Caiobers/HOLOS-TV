@@ -459,6 +459,44 @@ public final class MainActivity extends Activity implements Screen.Host, NavBar.
         showOverlay(new SeriesScreen(this, this, m));
     }
 
+    // ---------- sincronizar com o iPad (util/LanSync) ----------
+
+    private com.lumen.play.screens.PairScreen pairPopup;
+    /** O iPad mudou algo enquanto o app estava atrás do player: recarrega as abas ao voltar. */
+    private static boolean lanChanged;
+    private final Runnable pairTimeout = () -> closePair();
+
+    private void closePair() {
+        stage.removeCallbacks(pairTimeout);
+        if (pairPopup != null && overlay == pairPopup) closeOverlay();
+        pairPopup = null;
+    }
+
+    private final com.lumen.play.util.LanSync.Ui lanUi = new com.lumen.play.util.LanSync.Ui() {
+        @Override public void onPin(String pin, String deviceName) {
+            closePair();
+            if (pin == null) return;
+            pairPopup = new com.lumen.play.screens.PairScreen(MainActivity.this, MainActivity.this, pin, deviceName);
+            showOverlay(pairPopup, true);
+            stage.postDelayed(pairTimeout, 3 * 60_000);
+        }
+
+        @Override public void onPaired(String deviceName) {
+            closePair();
+            hint(deviceName + " pareado. Listas e histórico vão ficar iguais nos dois.");
+            refreshAll();
+        }
+
+        @Override public void onSynced(String deviceName, int changes) {
+            if (changes <= 0) return;
+            refreshAll();
+            hint("Sincronizado com " + deviceName);
+        }
+    };
+
+    /** Chamado de fora da tela (o player estava na frente). */
+    public static void markLanChanged() { lanChanged = true; }
+
     /** Janelas abertas por baixo da atual (ex.: o menu de um episódio por cima da página da série). */
     private final java.util.ArrayDeque<Object[]> under = new java.util.ArrayDeque<>();
 
@@ -792,6 +830,11 @@ public final class MainActivity extends Activity implements Screen.Host, NavBar.
         super.onResume();
         com.lumen.play.util.Device.immersive(this);
         com.lumen.play.util.CastServer.onVisible(true);
+        com.lumen.play.util.LanSync.setUi(lanUi);
+        if (lanChanged) {
+            lanChanged = false;
+            refreshAll();
+        }
         if (current != null) current.onShow();
         if (overlay != null) overlay.onShow();
         stage.postDelayed(this::checkExpiry, 2500);
@@ -839,6 +882,7 @@ public final class MainActivity extends Activity implements Screen.Host, NavBar.
     protected void onPause() {
         super.onPause();
         com.lumen.play.util.CastServer.onVisible(false);
+        com.lumen.play.util.LanSync.setUi(null);
         releaseRecognizer();
         if (current != null) current.onHide();
     }

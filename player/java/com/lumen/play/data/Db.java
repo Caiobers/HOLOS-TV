@@ -58,7 +58,7 @@ public final class Db extends SQLiteOpenHelper {
         instProfile = null;
     }
 
-    private Db(Context c, String name) { super(c, name, null, 9); }
+    private Db(Context c, String name) { super(c, name, null, 10); }
 
     @Override
     public void onConfigure(SQLiteDatabase db) {
@@ -83,6 +83,27 @@ public final class Db extends SQLiteOpenHelper {
         createArt(db);
         createV8(db);
         createV9(db);
+        createV10(db);
+    }
+
+    /**
+     * v10: remoções recentes (Minha Lista, histórico, assistidos, joinhas, favoritos) de cada pessoa, para a
+     * sincronização com o iPad saber que algo saiu de propósito (util/LanSync). what: list, favs, hist, seen, rate.
+     */
+    private static void createV10(SQLiteDatabase db) {
+        db.execSQL("CREATE TABLE IF NOT EXISTS tomb (usr TEXT NOT NULL, what TEXT NOT NULL, skey TEXT NOT NULL, ts INTEGER, "
+                + "PRIMARY KEY (usr, what, skey))");
+    }
+
+    /** Anota que skey saiu de "what" agora (só itens do Xtream, os únicos que sincronizam). */
+    private void tomb(SQLiteDatabase db, String usr, String what, String skey) {
+        if (skey == null || !skey.startsWith("x:")) return;
+        ContentValues v = new ContentValues();
+        v.put("usr", usr);
+        v.put("what", what);
+        v.put("skey", skey);
+        v.put("ts", System.currentTimeMillis());
+        db.insertWithOnConflict("tomb", null, v, SQLiteDatabase.CONFLICT_REPLACE);
     }
 
     /** v8: ocultos, episódios já assistidos (por pessoa) e a série de cada episódio (próximo episódio). */
@@ -150,6 +171,7 @@ public final class Db extends SQLiteOpenHelper {
         if (oldV < 7) createArt(db);
         if (oldV < 8) createV8(db);
         if (oldV < 9) createV9(db);
+        if (oldV < 10) createV10(db);
     }
 
     /** Guia de programação (XMLTV): só dos canais da lista e de poucas horas atrás até ~1 dia e meio à frente. */
@@ -584,6 +606,7 @@ public final class Db extends SQLiteOpenHelper {
         SQLiteDatabase db = getWritableDatabase();
         if (isFav(skey)) {
             db.delete("fav", "usr=? AND skey=?", new String[] {u(), skey});
+            tomb(db, u(), skey.startsWith("x:live:") ? "favs" : "list", skey);
             return false;
         }
         ContentValues v = new ContentValues();
@@ -645,6 +668,7 @@ public final class Db extends SQLiteOpenHelper {
 
     public void removeHistory(String skey) {
         getWritableDatabase().delete("hist", "usr=? AND skey=?", new String[] {u(), skey});
+        tomb(getWritableDatabase(), u(), "hist", skey);
         if (app != null) {
             com.lumen.play.util.WatchNext.remove(app, skey);
             com.lumen.play.util.ContinueProvider.changed(app);
@@ -787,8 +811,9 @@ public final class Db extends SQLiteOpenHelper {
                     db.insertWithOnConflict("seen", null, v, SQLiteDatabase.CONFLICT_REPLACE);
                 } else {
                     db.delete("seen", "usr=? AND skey=?", new String[] {u(), k});
+                    tomb(db, u(), "seen", k);
                     // Desmarcar também zera o "terminou" do histórico, senão continuaria contando como visto.
-                    db.delete("hist", "usr=? AND skey=? AND " + done(""), new String[] {u(), k});
+                    if (db.delete("hist", "usr=? AND skey=? AND " + done(""), new String[] {u(), k}) > 0) tomb(db, u(), "hist", k);
                 }
             }
             db.setTransactionSuccessful();
@@ -860,6 +885,9 @@ public final class Db extends SQLiteOpenHelper {
     public void clearHistory(String... kinds) {
         for (String k : kinds) {
             unpublish("usr=? AND kind=?", new String[] {u(), k});
+            try (Cursor c = getReadableDatabase().rawQuery("SELECT skey FROM hist WHERE usr=? AND kind=?", new String[] {u(), k})) {
+                while (c.moveToNext()) tomb(getWritableDatabase(), u(), "hist", c.getString(0));
+            }
             getWritableDatabase().delete("hist", "usr=? AND kind=?", new String[] {u(), k});
         }
         if (app != null) com.lumen.play.util.ContinueProvider.changed(app);
@@ -876,7 +904,10 @@ public final class Db extends SQLiteOpenHelper {
     public void setRating(String skey, int val) {
         SQLiteDatabase db = getWritableDatabase();
         db.delete("rate", "usr=? AND skey=?", new String[] {u(), skey});
-        if (val == 0) return;
+        if (val == 0) {
+            tomb(db, u(), "rate", skey);
+            return;
+        }
         ContentValues v = new ContentValues();
         v.put("usr", u());
         v.put("skey", skey);
@@ -890,6 +921,7 @@ public final class Db extends SQLiteOpenHelper {
         getWritableDatabase().delete("hist", "usr=?", new String[] {usr});
         getWritableDatabase().delete("rate", "usr=?", new String[] {usr});
         getWritableDatabase().delete("fav", "usr=?", new String[] {usr});
+        getWritableDatabase().delete("tomb", "usr=?", new String[] {usr});
     }
 
     /** Canais vistos por último (mais recente primeiro), para a categoria "Recentes" da TV ao Vivo. */

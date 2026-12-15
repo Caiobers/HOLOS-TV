@@ -4,6 +4,7 @@ import { Avatar, Icon, Pill, dialog, haptic, pickPhoto } from '../components/ui.
 import { NativePlayer, capabilities, isNativeIOS } from '../lib/player.js';
 import { COLORS, fmtAgo, isFinished, newPerson } from '../lib/store.js';
 import { playLive, resume } from '../lib/actions.js';
+import { findTvs, forgetTv, pairFinish, pairStart, setAuto, setPersonMap, tvUserFor, useLanSync } from '../lib/lansync.js';
 
 function Row({ label, hint, children }) {
   return (
@@ -502,7 +503,7 @@ function History({ ctx }) {
     ctx.update((d) => {
       for (const k of Object.keys(d.history)) {
         const t = k.startsWith('ep:') ? 'series' : k.split(':')[0];
-        if (type === 'all' || t === type) delete d.history[k];
+        if ((type === 'all' || t === type) && d.history[k]) ctx.forgetIn(d, k);
       }
       return d;
     });
@@ -572,6 +573,117 @@ function HistRow({ h, onOpen, onRemove }) {
   );
 }
 
+/** Sincronizar com a TV (Holos TV Android) pela rede de casa: parear com código, sozinho e "Sincronizar agora". */
+function LanSyncPanel({ ctx }) {
+  const st = useLanSync();
+  const [found, setFound] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const tvs = Object.entries(st.tvs);
+  const search = async () => {
+    setBusy(true);
+    setFound(null);
+    try {
+      setFound(await findTvs(3));
+    } catch (e) {
+      ctx.say('Não deu para procurar: ' + (e.message || e));
+    } finally {
+      setBusy(false);
+    }
+  };
+  const pair = async (tv) => {
+    try {
+      await pairStart(tv);
+    } catch (e) {
+      return ctx.say(e.message || String(e));
+    }
+    for (let i = 0; i < 5; i++) {
+      const pin = await dialog.prompt(`Digite o código que apareceu na ${tv.name}`, { numeric: true, maxLength: 6, placeholder: '000000' });
+      if (pin == null) return;
+      try {
+        await pairFinish(tv, pin, ctx.account);
+        haptic('success');
+        ctx.say(`Pareado com ${tv.name}. Sincronizando…`);
+        setFound(null);
+        const r = await ctx.lanSync(true);
+        if (r && r.synced && r.synced.length) ctx.say('Sincronizado com ' + r.synced.join(' e '));
+        return;
+      } catch (e) {
+        const m = e.message || String(e);
+        ctx.say(m);
+        if (!/errado/i.test(m)) return;
+      }
+    }
+  };
+  const mapMenu = (tvId, tv, p) => {
+    const cur = tvUserFor(tv, p);
+    ctx.ask(`${p.name} na ${tv.name}`, [
+      ...(tv.people || []).map((u) => ({
+        label: (cur === u.id ? '✓ ' : '') + u.name,
+        onClick: () => setPersonMap(tvId, p.id, u.id),
+      })),
+      { label: (cur == null ? '✓ ' : '') + 'Não sincronizar', onClick: () => setPersonMap(tvId, p.id, '') },
+      { label: 'Automático (pelo nome)', onClick: () => setPersonMap(tvId, p.id, undefined) },
+    ]);
+  };
+  return (
+    <>
+      <Panel eyebrow="Sincronizar" title="iPad e TV juntos">
+        <p className="muted small">
+          Minha Lista, Já assistidos, onde parou em cada título, joinhas e canais favoritos de cada pessoa ficam iguais aqui e no Holos TV da TV.
+          Acontece sozinho quando os dois estão abertos na mesma rede Wi-Fi, só com TVs pareadas e com a mesma conta.
+        </p>
+        <Row label="Sincronizar agora" hint={st.msg || (tvs.length ? '' : 'Pareie uma TV primeiro.')}>
+          <Pill onClick={() => tvs.length && ctx.lanSync(true)}>{st.busy ? 'Sincronizando…' : 'Sincronizar agora'}</Pill>
+        </Row>
+        <Row label="Sincronizar sozinho" hint="Ao abrir o app, a cada 5 minutos e logo depois de mudar a lista ou assistir algo.">
+          <Pill on={st.auto} onClick={() => setAuto(!st.auto)}>
+            {st.auto ? '✓ Ligado' : 'Desligado'}
+          </Pill>
+        </Row>
+      </Panel>
+      {tvs.map(([id, tv]) => (
+        <Panel key={id} eyebrow="TV pareada" title={tv.name}>
+          <p className="muted small">
+            {tv.err ? tv.err : tv.last ? `Última sincronização ${fmtAgo(tv.last)}.` : 'Ainda não sincronizou.'} As pessoas são ligadas pelo nome; toque para trocar.
+          </p>
+          {ctx.people.map((p) => {
+            const u = tvUserFor(tv, p);
+            const name = u ? ((tv.people || []).find((x) => x.id === u) || {}).name || u : null;
+            return (
+              <Row key={p.id} label={p.name} hint={name ? `Na TV: ${name}` : 'Não sincroniza (sem par na TV)'}>
+                <Pill onClick={() => mapMenu(id, tv, p)}>Trocar</Pill>
+              </Row>
+            );
+          })}
+          <div className="row-gap wrap">
+            <Pill
+              onClick={async () =>
+                (await dialog.confirm(`Esquecer ${tv.name}?`, { sub: 'Para sincronizar de novo será preciso parear com um código.', ok: 'Esquecer', danger: true })) &&
+                forgetTv(id)
+              }
+            >
+              Esquecer esta TV
+            </Pill>
+          </div>
+        </Panel>
+      ))}
+      <Panel eyebrow="Parear" title="Parear com uma TV">
+        <p className="muted small">Abra o Holos TV na TV (fora do vídeo). Toque em Procurar, escolha a TV e digite o código de 6 dígitos que aparece na tela dela.</p>
+        <div className="row-gap wrap">
+          <Pill onClick={search}>{busy ? 'Procurando…' : 'Procurar TVs'}</Pill>
+          {(found || []).map((tv) => (
+            <Pill key={tv.tvId} onClick={() => pair(tv)}>
+              {tv.name}
+              {tv.paired ? ' · parear de novo' : ''}
+            </Pill>
+          ))}
+        </div>
+        {found && !found.length && <p className="muted small">Nenhuma TV com o Holos TV aberto nesta rede. Confira se a TV está ligada, com o app aberto e no mesmo Wi-Fi.</p>}
+      </Panel>
+    </>
+  );
+}
+
 const CARDS = [
   ['people', 'Pessoas', (ctx) => (ctx.people.length < 2 ? ctx.person.name : `${ctx.person.name} e mais ${ctx.people.length - 1 === 1 ? '1 pessoa' : `${ctx.people.length - 1} pessoas`}`)],
   ['account', 'Sua lista', () => 'Conta, atualizar e trocar de lista'],
@@ -580,7 +692,18 @@ const CARDS = [
   ['parental', 'Controle parental', () => 'PIN para conteúdo adulto'],
   ['hidden', 'Ocultos', (ctx) => (ctx.pdata.hidden.length ? `${ctx.pdata.hidden.length} oculto(s)` : 'Canais e categorias escondidos')],
   ['history', 'Histórico', () => 'O que foi assistido'],
+  ['sync', 'Sincronizar com a TV', () => syncSub()],
 ];
+
+function syncSub() {
+  try {
+    const v = JSON.parse(localStorage.getItem('holos.sync') || '{}');
+    const n = Object.keys(v.tvs || {}).length;
+    return n ? (n === 1 ? '1 TV pareada' : `${n} TVs pareadas`) + (v.auto === false ? ' · só no botão' : ' · automático') : 'Minha Lista e histórico iguais na TV';
+  } catch {
+    return 'Minha Lista e histórico iguais na TV';
+  }
+}
 
 /** Ajustes em galeria de cards, como no Android; cada card abre o assunto. */
 export default function Settings({ ctx }) {
@@ -599,6 +722,7 @@ export default function Settings({ ctx }) {
         {open === 'timer' && <Timer ctx={ctx} />}
         {open === 'hidden' && <Hidden ctx={ctx} />}
         {open === 'history' && <History ctx={ctx} />}
+        {open === 'sync' && <LanSyncPanel ctx={ctx} />}
       </div>
     );
   }
