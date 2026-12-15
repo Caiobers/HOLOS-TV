@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Art, DetailHero, heroPick, DownloadButton, Icon, Pill, RoundButton, haptic, useLongPress } from '../components/ui.jsx';
+import { Art, DetailHero, heroPick, DownloadButton, Icon, Pill, RoundButton, dialog, haptic, useLongPress } from '../components/ui.jsx';
 import { askDownload, downloadKey, removeDownload, useDownloads } from '../lib/downloads.js';
 import { nextEpisodeOf, playEpisode, seasonsOf } from '../lib/actions.js';
 import { isFinished } from '../lib/store.js';
@@ -100,6 +100,29 @@ export default function SeriesDetail({ ctx, item, onClose }) {
   const nextEp = lastEp && isFinished(h) ? nextEpisodeOf(seasons, h.epId) : null;
   const resumeEp = nextEp || lastEp;
 
+  // Marcar como assistido: com episódios anteriores ainda não vistos, pergunta se marca só este ou todos.
+  const markEp = async (e, done) => {
+    if (done) {
+      const all = seasons.flatMap((s) => s.eps);
+      const idx = all.findIndex((x) => x.id === e.id);
+      const before = all.slice(0, Math.max(0, idx)).filter((x) => !isFinished(ctx.pdata.history['ep:' + x.id]));
+      if (before.length) {
+        const n = before.length;
+        const pick = await dialog.choose('Marcar como assistido', {
+          sub: n === 1 ? 'Há 1 episódio anterior que você ainda não viu.' : `Há ${n} episódios anteriores que você ainda não viu.`,
+          options: [
+            { label: 'Só este episódio', value: 'one' },
+            { label: n === 1 ? 'Este e o anterior' : `Este e os ${n} anteriores`, value: 'all' },
+          ],
+        });
+        if (!pick) return;
+        if (pick === 'all') for (const x of before) ctx.markWatched(x.id, true, item.id);
+      }
+    }
+    ctx.markWatched(e.id, done, item.id);
+    haptic(done ? 'success' : 'light');
+  };
+
   return (
     <div className="detail">
       <DetailHero {...heroPick(ctx.pdata.art['series:' + item.id], back, item.img, { loading: !data && !err, detail: true })} name={item.name} onClose={onClose} />
@@ -175,6 +198,7 @@ export default function SeriesDetail({ ctx, item, onClose }) {
                  onPlay={(eh) => playEpisode(ctx, sItem, e, eh && !isFinished(eh) ? eh.pos : 0)}
                  dl={isNativeIOS() ? dls[downloadKey('ep', e.id)] || null : undefined}
                  onDownload={() => queueEp(e)}
+                 onMark={(done) => markEp(e, done)}
                />
             ))}
         </div>
@@ -185,11 +209,11 @@ export default function SeriesDetail({ ctx, item, onClose }) {
 
 /** Episódio: toque toca; segurar marca ou desmarca como assistido (igual ao Android). À direita, os ícones
  *  de baixar e de assistido: apagado até assistir; assistido fica com contorno e ✓ em amarelo (tocar alterna). */
-function EpRow({ ctx, item, e, onPlay, durSec, dl, onDownload }) {
+function EpRow({ ctx, item, e, onPlay, durSec, dl, onDownload, onMark }) {
   const eh = ctx.pdata.history['ep:' + e.id];
   const seen = isFinished(eh);
   const p = eh && eh.dur && !seen ? eh.pos / eh.dur : 0;
-  const toggle = () => ctx.markWatched(e.id, !seen, item.id);
+  const toggle = () => onMark(!seen);
   const lp = useLongPress(toggle);
   const stop = (ev) => ev.stopPropagation();
   return (
@@ -217,10 +241,7 @@ function EpRow({ ctx, item, e, onPlay, durSec, dl, onDownload }) {
           role="button"
           tabIndex={0}
           className={'ep-seen' + (seen ? ' on' : '')}
-          onClick={() => {
-            toggle();
-            haptic(seen ? 'light' : 'success');
-          }}
+          onClick={toggle}
           aria-label={seen ? 'Assistido (tocar desmarca)' : 'Marcar como assistido'}
           title={seen ? 'Assistido' : 'Marcar como assistido'}
         >
