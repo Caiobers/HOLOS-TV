@@ -8,7 +8,7 @@ import { nextEpisodeOf, playEpisode, seasonsOf } from './lib/actions.js';
 import { indexCatalog, loadCatalog } from './lib/catalog.js';
 import { NativePlayer, VlcPlayer, isNativeIOS, unsupportedOnIOS } from './lib/player.js';
 import * as S from './lib/store.js';
-import { isAdultCat, makeApi } from './lib/xtream.js';
+import { isAdultCat, isAdultTitle, makeApi } from './lib/xtream.js';
 import { findArt } from './lib/art.js';
 import { markDel, syncNow, lanState } from './lib/lansync.js';
 import { castable, downloadKey, extLabel, getDownload, initDownloads, localUrl, queueDownload, removeDownload } from './lib/downloads.js';
@@ -60,7 +60,7 @@ export default function App() {
   const [unlocked, setUnlocked] = useState(false);
   const locked = !!prefs.pin && !unlocked;
   const hidden = pdata ? pdata.hidden : null;
-  const cat = useMemo(() => (rawCat ? indexCatalog(rawCat, locked, isAdultCat, hidden || []) : null), [rawCat, locked, hidden]);
+  const cat = useMemo(() => (rawCat ? indexCatalog(rawCat, locked, isAdultCat, hidden || [], isAdultTitle) : null), [rawCat, locked, hidden]);
   const [options, setOptions] = useState(null);
   const [switcher, setSwitcher] = useState(false);
   const [setKey, setSetKey] = useState(0); // engrenagem: sempre volta ao mosaico de Ajustes

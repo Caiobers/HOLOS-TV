@@ -114,6 +114,7 @@ h2 { font-size: clamp(17px, 1.7vw, 22px); font-weight: 600; }
 .pill.on { background: #fff; color: var(--bg); }
 .pill.primary { background: #fff; color: var(--bg); }
 .pill.big { padding: 13px 24px; font-size: 17px; }
+.pill.icon-only { width: 40px; height: 40px; padding: 0; justify-content: center; }
 .pill.round { padding: 11px 14px; font-size: 18px; }
 .pill:disabled { opacity: 0.5; }
 .link { font-size: 13px; color: var(--text2); }

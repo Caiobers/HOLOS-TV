@@ -58,7 +58,7 @@ public final class Db extends SQLiteOpenHelper {
         instProfile = null;
     }
 
-    private Db(Context c, String name) { super(c, name, null, 10); }
+    private Db(Context c, String name) { super(c, name, null, 11); }
 
     @Override
     public void onConfigure(SQLiteDatabase db) {
@@ -172,6 +172,14 @@ public final class Db extends SQLiteOpenHelper {
         if (oldV < 8) createV8(db);
         if (oldV < 9) createV9(db);
         if (oldV < 10) createV10(db);
+        if (oldV < 11) {
+            // v11: lista de nomes adultos maior (OnlyFans, Privacy…): remarca as categorias já baixadas.
+            try (Cursor c = db.rawQuery("SELECT rowid, name FROM cat", null)) {
+                while (c.moveToNext()) {
+                    db.execSQL("UPDATE cat SET adult=" + (Prefs.adultName(c.getString(1)) ? 1 : 0) + " WHERE rowid=" + c.getLong(0));
+                }
+            }
+        }
     }
 
     /** Guia de programação (XMLTV): só dos canais da lista e de poucas horas atrás até ~1 dia e meio à frente. */

@@ -87,6 +87,14 @@ function b64(s) {
 }
 
 /** Normaliza as listas cruas da API num formato só, igual para as três abas. */
+/** Todas as categorias do item: o provedor põe o mesmo filme em várias (category_ids), e a busca achava
+ *  filmes adultos pela categoria "comum" deles. */
+function catIds(x) {
+  const ids = Array.isArray(x.category_ids) ? x.category_ids.map(String) : [];
+  const main = String(x.category_id ?? '');
+  return main && !ids.includes(main) ? [main, ...ids] : ids.length ? ids : [main];
+}
+
 export function shapeLive(x) {
   return {
     type: 'live',
@@ -94,6 +102,7 @@ export function shapeLive(x) {
     name: x.name || 'Canal',
     img: x.stream_icon || '',
     cat: String(x.category_id ?? ''),
+    cats: catIds(x),
     num: Number(x.num) || 0,
     epgId: x.epg_channel_id || '',
     archive: Number(x.tv_archive) || 0,
@@ -107,6 +116,7 @@ export function shapeVod(x) {
     name: x.name || 'Filme',
     img: x.stream_icon || '',
     cat: String(x.category_id ?? ''),
+    cats: catIds(x),
     added: Number(x.added) || 0,
     rating: Number(x.rating) || 0,
     ext: x.container_extension || 'mp4',
@@ -120,6 +130,7 @@ export function shapeSeries(x) {
     name: x.name || 'Série',
     img: x.cover || '',
     cat: String(x.category_id ?? ''),
+    cats: catIds(x),
     added: Number(x.last_modified) || 0,
     rating: Number(x.rating) || 0,
     plot: x.plot || '',
@@ -131,8 +142,13 @@ export function shapeCat(x) {
   return { id: String(x.category_id), name: x.category_name || 'Sem nome' };
 }
 
-// Mesma regra do Android (Prefs.adultName).
-const ADULT = /(adult|xxx|\+18|18\+|porn|erot|sexy|playboy|hentai)/i;
-export const isAdultCat = (name) => ADULT.test((name || '').normalize('NFD').replace(/[\u0300-\u036f]/g, ''));
+// Mesma regra do Android (Prefs.adultName). Categoria: palavras de conteúdo adulto e as plataformas
+// (OnlyFans, Privacy, Brazzers…). Título: só termos inequívocos (um filme chamado "Privacidade" não some).
+const fold = (s) => (s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+const ADULT =
+  /(adult|xxx|\+ ?18|18 ?\+|porn|erot|sexy|sexo|\bsex\b|playboy|hentai|onlyfans|only ?fans|privacy|fansly|brazzers|bangbros|reality ?kings|naughty|nsfw|hot ?wife|camgirl|webcam|milf|xvideos|pornhub|redtube|playmate|sensual|swing|fetish|fetiche|\bhot\b)/i;
+const ADULT_TITLE = /(\bxxx\b|\bporn(o|hub)?\b|onlyfans|only ?fans|brazzers|bangbros|hentai|nsfw|\[\+?18\]|\(\+?18\)|\+18\b)/i;
+export const isAdultCat = (name) => ADULT.test(fold(name));
+export const isAdultTitle = (name) => ADULT_TITLE.test(fold(name));
 const RELEASE = /(lan.amento|estreia|estr.ia|new release)/i;
 export const isReleaseCat = (name) => RELEASE.test(name || '');
