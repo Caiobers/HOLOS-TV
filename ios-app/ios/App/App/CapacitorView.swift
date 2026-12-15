@@ -146,6 +146,19 @@ public class NativePlayerPlugin: CAPPlugin, CAPBridgedPlugin, AVPlayerViewContro
     private var idleTimer: Timer?
     private var idleCloseTimer: Timer?
     private weak var idleAlert: UIAlertController?
+    // Vigia de travamento: o vídeo parado "carregando" (servidor IPTV que engasga, lista ao vivo que para de
+    // andar) era só resolvido fechando e abrindo o app. Agora o player reabre sozinho no mesmo ponto.
+    private var curURL: URL?
+    private var curUA: String?
+    private var curLive = false
+    private var curTitle = ""
+    private var stallTimer: Timer?
+    private var stallSince: Date?
+    private var lastSeen: Double = -1
+    private var recoveries = 0
+    private var lastRecovery = Date.distantPast
+    private var playedOnce = false
+    private var failObserver: NSObjectProtocol?
 
     @objc func play(_ call: CAPPluginCall) {
         guard let raw = call.getString("url"), let url = URL(string: raw) else {
@@ -185,6 +198,13 @@ public class NativePlayerPlugin: CAPPlugin, CAPBridgedPlugin, AVPlayerViewContro
             self.didSeek = startAt < 2 || live
             self.ended = false
             self.idleMinutes = idleMin
+            self.curURL = url
+            self.curUA = ua
+            self.curLive = live
+            self.curTitle = title
+            self.recoveries = 0
+            self.playedOnce = false
+            self.startWatchdog(item: item)
 
             // Fim do vídeo: fecha sozinho e avisa o JS (ended) para oferecer o próximo episódio.
             if !live {
@@ -205,6 +225,8 @@ public class NativePlayerPlugin: CAPPlugin, CAPBridgedPlugin, AVPlayerViewContro
                 DispatchQueue.main.async {
                     guard let self = self else { return }
                     if it.status == .failed {
+                        // Já estava tocando e caiu no meio: reabre em vez de fechar.
+                        if self.playedOnce && self.recover(reason: "falhou") { return }
                         self.finish(error: NativePlayerPlugin.describe(it, url: url))
                     } else if it.status == .readyToPlay && !self.didSeek {
                         self.didSeek = true
@@ -262,6 +284,13 @@ public class NativePlayerPlugin: CAPPlugin, CAPBridgedPlugin, AVPlayerViewContro
         pendingCall = call
         didSeek = startAt < 2 || live
         ended = false
+        curURL = url
+        curUA = ua
+        curLive = live
+        curTitle = title
+        recoveries = 0
+        playedOnce = false
+        startWatchdog(item: item)
         if !live {
             endObserver = NotificationCenter.default.addObserver(
                 forName: .AVPlayerItemDidPlayToEndTime, object: item, queue: .main
@@ -275,6 +304,7 @@ public class NativePlayerPlugin: CAPPlugin, CAPBridgedPlugin, AVPlayerViewContro
             DispatchQueue.main.async {
                 guard let self = self, self.pendingCall === call else { return }
                 if it.status == .failed {
+                    if self.playedOnce && self.recover(reason: "falhou") { return }
                     self.finish(error: NativePlayerPlugin.describe(it, url: url))
                 } else if it.status == .readyToPlay && !self.didSeek {
                     self.didSeek = true
@@ -357,6 +387,116 @@ public class NativePlayerPlugin: CAPPlugin, CAPBridgedPlugin, AVPlayerViewContro
         }
     }
 
+    // MARK: Vigia de travamento
+
+    private func stopWatchdog() {
+        stallTimer?.invalidate()
+        stallTimer = nil
+        stallSince = nil
+        if let o = failObserver { NotificationCenter.default.removeObserver(o) }
+        failObserver = nil
+    }
+
+    private func startWatchdog(item: AVPlayerItem) {
+        stopWatchdog()
+        lastSeen = -1
+        // O fluxo caiu no meio (o AVPlayer para e fica assim, sem erro na tela).
+        failObserver = NotificationCenter.default.addObserver(
+            forName: .AVPlayerItemFailedToPlayToEndTime, object: item, queue: .main
+        ) { [weak self] _ in
+            guard let self = self, self.pendingCall != nil else { return }
+            _ = self.recover(reason: "fluxo interrompido")
+        }
+        stallTimer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
+            self?.checkStall()
+        }
+    }
+
+    /// Querendo tocar (não pausado pelo usuário) e o tempo não anda há 12 s: reabre.
+    private func checkStall() {
+        guard let p = player, pendingCall != nil, p.currentItem?.status == .readyToPlay else {
+            stallSince = nil
+            return
+        }
+        let t = CMTimeGetSeconds(p.currentTime())
+        let moving = t.isFinite && abs(t - lastSeen) > 0.05
+        lastSeen = t.isFinite ? t : lastSeen
+        if p.timeControlStatus == .playing && moving {
+            if t > 1 { playedOnce = true }
+            stallSince = nil
+            // Tocou bem por 2 min depois da última reabertura: zera a conta.
+            if recoveries > 0 && Date().timeIntervalSince(lastRecovery) > 120 { recoveries = 0 }
+            return
+        }
+        let wantsPlay = p.timeControlStatus == .waitingToPlayAtSpecifiedRate || (p.rate > 0 && !moving)
+        guard wantsPlay, playedOnce else {
+            stallSince = nil
+            return
+        }
+        if stallSince == nil { stallSince = Date() }
+        if let s = stallSince, Date().timeIntervalSince(s) >= 12 {
+            stallSince = nil
+            _ = recover(reason: "parado carregando")
+        }
+    }
+
+    /// Monta o vídeo de novo (o provedor manda para outro servidor) e continua de onde parou.
+    /// Ao vivo volta para o "agora". Até 5 vezes seguidas; depois deixa como está.
+    @discardableResult
+    private func recover(reason: String) -> Bool {
+        guard let p = player, let call = pendingCall, let url = curURL, recoveries < 5 else { return false }
+        recoveries += 1
+        lastRecovery = Date()
+        NSLog("HolosPlayer: reabrindo (\(reason)), tentativa \(recoveries)")
+        let pos = CMTimeGetSeconds(p.currentTime())
+        let live = curLive
+        if let o = endObserver { NotificationCenter.default.removeObserver(o) }
+        endObserver = nil
+        statusObserver?.invalidate()
+        statusObserver = nil
+
+        let item = AVPlayerItem(asset: NativePlayerPlugin.asset(url, ua: curUA))
+        item.preferredForwardBufferDuration = live ? 4 : 0
+        let titleItem = AVMutableMetadataItem()
+        titleItem.identifier = .commonIdentifierTitle
+        titleItem.value = curTitle as NSString
+        titleItem.extendedLanguageTag = "und"
+        item.externalMetadata = [titleItem]
+
+        let resumeAt = (!live && pos.isFinite && pos > 2) ? pos : 0
+        var seeked = resumeAt == 0
+        if !live {
+            endObserver = NotificationCenter.default.addObserver(
+                forName: .AVPlayerItemDidPlayToEndTime, object: item, queue: .main
+            ) { [weak self] _ in
+                guard let self = self else { return }
+                self.ended = true
+                self.finish(error: nil)
+            }
+        }
+        statusObserver = item.observe(\.status, options: [.new]) { [weak self] it, _ in
+            DispatchQueue.main.async {
+                guard let self = self, self.pendingCall === call else { return }
+                if it.status == .failed {
+                    // Ainda fora do ar: espera um pouco e tenta de novo.
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 3) { [weak self] in
+                        guard let self = self, self.pendingCall === call else { return }
+                        if !self.recover(reason: "reabertura falhou") {
+                            self.finish(error: NativePlayerPlugin.describe(it, url: url))
+                        }
+                    }
+                } else if it.status == .readyToPlay && !seeked {
+                    seeked = true
+                    p.seek(to: CMTime(seconds: resumeAt, preferredTimescale: 600))
+                }
+            }
+        }
+        p.replaceCurrentItem(with: item)
+        startWatchdog(item: item)
+        p.play()
+        return true
+    }
+
     /// Fecha tudo e responde a chamada pendente (com o progresso ou com o erro).
     private func finish(error: String?) {
         guard let call = pendingCall else { return }
@@ -375,6 +515,7 @@ public class NativePlayerPlugin: CAPPlugin, CAPBridgedPlugin, AVPlayerViewContro
         idleCloseTimer?.invalidate()
         idleCloseTimer = nil
         idleAlert = nil
+        stopWatchdog()
         player?.pause()
         player = nil
         inPip = false

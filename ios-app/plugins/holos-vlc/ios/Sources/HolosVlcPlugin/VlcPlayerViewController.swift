@@ -55,6 +55,14 @@ final class VlcPlayerViewController: UIViewController, UIGestureRecognizerDelega
     private var finished = false
     private var lastTimeMs: Int32 = -1
     private var stalledTicks = 0
+    // Vigia de travamento: parado "carregando" ou caiu no meio, reabre sozinho no mesmo ponto
+    // (antes só fechando e abrindo o app). O provedor manda para outro servidor na reabertura.
+    private var frozenTicks = 0
+    private var reopening = false
+    private var reopenStarted = Date()
+    private var reopens = 0
+    private var lastReopen = Date.distantPast
+    private var resumePos: Double = 0
     private var lastProgress = Date()
     private let openedAt = Date()
     private var rate: Float = 1
@@ -114,13 +122,7 @@ final class VlcPlayerViewController: UIViewController, UIGestureRecognizerDelega
         try? session.setCategory(.playback, mode: .moviePlayback)
         try? session.setActive(true)
 
-        let media = VLCMedia(url: opts.url)
-        media.addOption(":http-user-agent=\(opts.userAgent)")
-        media.addOption(":network-caching=\(opts.live ? 2000 : 3000)")
-        media.addOption(":http-reconnect")
-        if !opts.live && opts.startAt >= 2 {
-            media.addOption(":start-time=\(Int(opts.startAt))")
-        }
+        let media = makeMedia(startAt: opts.startAt)
         self.media = media
         player.media = media
         player.drawable = videoView
@@ -617,7 +619,47 @@ final class VlcPlayerViewController: UIViewController, UIGestureRecognizerDelega
         return h > 0 ? String(format: "%d:%02d:%02d", h, m, sec) : String(format: "%d:%02d", m, sec)
     }
 
+    private func makeMedia(startAt: Double) -> VLCMedia {
+        let media = VLCMedia(url: opts.url)
+        media.addOption(":http-user-agent=\(opts.userAgent)")
+        media.addOption(":network-caching=\(opts.live ? 2000 : 3000)")
+        media.addOption(":http-reconnect")
+        if !opts.live && startAt >= 2 {
+            media.addOption(":start-time=\(Int(startAt))")
+        }
+        return media
+    }
+
+    /// Reabre o mesmo vídeo no ponto em que estava (ao vivo: volta para o "agora"). Até 5 vezes seguidas.
+    @discardableResult
+    private func reopen(_ reason: String) -> Bool {
+        guard !finished, reopens < 5 else { return false }
+        if !reopening {
+            let t = Double(player.time.intValue) / 1000
+            if t > 2 { resumePos = t }
+        }
+        reopens += 1
+        lastReopen = Date()
+        reopening = true
+        reopenStarted = Date()
+        frozenTicks = 0
+        stalledTicks = 0
+        lastTimeMs = -1
+        NSLog("HolosPlayer VLC: reabrindo (\(reason)), tentativa \(reopens)")
+        if !spinner.isAnimating { spinner.startAnimating() }
+        let m = makeMedia(startAt: opts.live ? 0 : resumePos)
+        media = m
+        player.stop()
+        player.media = m
+        player.play()
+        return true
+    }
+
     private func state() -> [String: Any] {
+        if reopening && everPlayed {
+            let dur = Double(media?.length.intValue ?? 0) / 1000
+            return ["position": opts.live ? 0 : resumePos, "duration": max(0, dur), "ended": false, "engine": "vlc", "airplay": airplay, "cast": castRequested, "castDevice": castDevice ?? NSNull()]
+        }
         let pos = Double(player.time.intValue) / 1000
         let dur = Double(media?.length.intValue ?? 0) / 1000
         let start = everPlayed ? max(0, pos) : opts.startAt
@@ -632,6 +674,30 @@ final class VlcPlayerViewController: UIViewController, UIGestureRecognizerDelega
         let playing = player.isPlaying
 
         if playing && timeMs > 0 { everPlayed = true }
+
+        // Reabrindo: espera o tempo voltar a andar (ou tenta de novo se não vier em 25 s).
+        if reopening {
+            if playing && timeMs > 0 && lastTimeMs >= 0 && timeMs != lastTimeMs {
+                reopening = false
+                spinner.stopAnimating()
+            } else {
+                lastTimeMs = timeMs
+                if st == .error || Date().timeIntervalSince(reopenStarted) > 25 {
+                    if !reopen(st == .error ? "erro ao reabrir" : "reabertura sem resposta") { close(error: nil) }
+                }
+                return
+            }
+        }
+        // Tocou bem por 2 min depois da última reabertura: zera a conta.
+        if reopens > 0 && playing && Date().timeIntervalSince(lastReopen) > 120 { reopens = 0 }
+
+        // Travado: o usuário não pausou, mas o tempo não anda há 15 s (servidor parou de mandar).
+        if everPlayed && st != .paused && !scrubbing && timeMs == lastTimeMs {
+            frozenTicks += 1
+            if frozenTicks >= 30 && reopen("parado carregando") { return }
+        } else {
+            frozenTicks = 0
+        }
 
         // Carregando: girando até o tempo andar.
         if playing && timeMs != lastTimeMs {
@@ -648,17 +714,23 @@ final class VlcPlayerViewController: UIViewController, UIGestureRecognizerDelega
         switch st {
         case .error:
             if everPlayed {
+                if reopen("erro no meio") { return }
                 close(error: nil)
             } else {
                 close(error: "O motor VLC não conseguiu abrir este vídeo (servidor recusou ou formato inválido).")
             }
             return
         case .ended:
+            // Acabou antes da hora (a conexão caiu no meio do filme) ou o ao vivo parou: reabre.
+            let early = opts.live || (lenMs > 0 && timeMs < lenMs - 60000)
+            if everPlayed && early && reopen("terminou antes da hora") { return }
             ended = !opts.live
             close(error: nil)
             return
         case .stopped:
             if everPlayed {
+                let early = opts.live || (lenMs > 0 && timeMs < lenMs - 60000)
+                if early && reopen("parou sozinho") { return }
                 ended = !opts.live && lenMs > 0 && timeMs >= lenMs - 5000
                 close(error: nil)
                 return
