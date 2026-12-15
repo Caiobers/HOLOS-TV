@@ -99,13 +99,21 @@ public final class LanSync {
 
     /** Responde as rotas /sync*. Roda numa thread de fundo do CastServer. */
     public static JSONObject handle(Context c, String path, JSONObject r) throws Exception {
-        if (!Store.XTREAM.equals(Store.type(c)) || Store.user(c).isEmpty()) return err("A TV não tem uma conta Xtream configurada.");
-        switch (path) {
-            case "/sync/pair/start": return pairStart(c, r);
-            case "/sync/pair": return pair(c, r);
-            case "/sync": return sync(c, r);
-            default: return err("rota desconhecida");
+        long t0 = System.currentTimeMillis();
+        JSONObject out;
+        try {
+            if (!Store.XTREAM.equals(Store.type(c)) || Store.user(c).isEmpty()) out = err("A TV não tem uma conta Xtream configurada.");
+            else if ("/sync/pair/start".equals(path)) out = pairStart(c, r);
+            else if ("/sync/pair".equals(path)) out = pair(c, r);
+            else if ("/sync".equals(path)) out = sync(c, r);
+            else out = err("rota desconhecida");
+        } catch (Exception e) {
+            android.util.Log.w("HolosSync", path + " falhou", e);
+            throw e;
         }
+        android.util.Log.i("HolosSync", path + " de " + r.optString("device") + " → " + (out.optBoolean("ok") ? "ok" : out.optString("error"))
+                + " (" + (System.currentTimeMillis() - t0) + " ms)");
+        return out;
     }
 
     private static JSONObject pairStart(Context c, JSONObject r) throws Exception {

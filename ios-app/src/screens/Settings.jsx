@@ -578,6 +578,7 @@ function LanSyncPanel({ ctx }) {
   const st = useLanSync();
   const [found, setFound] = useState(null);
   const [busy, setBusy] = useState(false);
+  const [pairMsg, setPairMsg] = useState('');
   const tvs = Object.entries(st.tvs);
   const search = async () => {
     setBusy(true);
@@ -591,25 +592,29 @@ function LanSyncPanel({ ctx }) {
     }
   };
   const pair = async (tv) => {
+    setPairMsg(`Pedindo o código à ${tv.name}…`);
     try {
       await pairStart(tv);
     } catch (e) {
-      return ctx.say(e.message || String(e));
+      setPairMsg('Não deu para pedir o código: ' + (e.message || e));
+      return;
     }
+    setPairMsg('');
     for (let i = 0; i < 5; i++) {
       const pin = await dialog.prompt(`Digite o código que apareceu na ${tv.name}`, { numeric: true, maxLength: 6, placeholder: '000000' });
       if (pin == null) return;
+      setPairMsg('Conferindo o código com a TV…');
       try {
         await pairFinish(tv, pin, ctx.account);
         haptic('success');
-        ctx.say(`Pareado com ${tv.name}. Sincronizando…`);
+        setPairMsg(`Pareado com ${tv.name}. Sincronizando…`);
         setFound(null);
         const r = await ctx.lanSync(true);
-        if (r && r.synced && r.synced.length) ctx.say('Sincronizado com ' + r.synced.join(' e '));
+        setPairMsg(r && r.synced && r.synced.length ? 'Pareado e sincronizado com ' + r.synced.join(' e ') + '.' : lanState().msg || `Pareado com ${tv.name}.`);
         return;
       } catch (e) {
         const m = e.message || String(e);
-        ctx.say(m);
+        setPairMsg('Não pareou: ' + m);
         if (!/errado/i.test(m)) return;
       }
     }
@@ -685,6 +690,7 @@ function LanSyncPanel({ ctx }) {
             </Pill>
           ))}
         </div>
+        {pairMsg && <p className="small">{pairMsg}</p>}
         {found && !found.length && <p className="muted small">Nenhuma TV com o Holos TV aberto nesta rede. Confira se a TV está ligada, com o app aberto e no mesmo Wi-Fi.</p>}
       </Panel>
     </>
