@@ -4,7 +4,7 @@ import { Avatar, Icon, Pill, dialog, haptic, pickPhoto } from '../components/ui.
 import { NativePlayer, capabilities, isNativeIOS } from '../lib/player.js';
 import { COLORS, fmtAgo, isFinished, newPerson } from '../lib/store.js';
 import { playLive, resume } from '../lib/actions.js';
-import { findTvs, forgetTv, pairFinish, pairStart, setAuto, setPersonMap, tvUserFor, useLanSync } from '../lib/lansync.js';
+import { findTvs, forgetTv, lanState, pairFinish, pairStart, setAuto, setPersonMap, tvUserFor, useLanSync } from '../lib/lansync.js';
 
 function Row({ label, hint, children }) {
   return (
@@ -633,7 +633,14 @@ function LanSyncPanel({ ctx }) {
           Acontece sozinho quando os dois estão abertos na mesma rede Wi-Fi, só com TVs pareadas e com a mesma conta.
         </p>
         <Row label="Sincronizar agora" hint={st.msg || (tvs.length ? '' : 'Pareie uma TV primeiro.')}>
-          <Pill onClick={() => tvs.length && ctx.lanSync(true)}>{st.busy ? 'Sincronizando…' : 'Sincronizar agora'}</Pill>
+          <Pill
+            onClick={async () => {
+              const r = await ctx.lanSync(true);
+              const m = lanState().msg;
+              if (m) ctx.say(m);
+              else if (r && r.synced && r.synced.length) ctx.say('Sincronizado com ' + r.synced.join(' e '));
+            }}
+          >{st.busy ? 'Sincronizando…' : 'Sincronizar agora'}</Pill>
         </Row>
         <Row label="Sincronizar sozinho" hint="Ao abrir o app, a cada 5 minutos e logo depois de mudar a lista ou assistir algo.">
           <Pill on={st.auto} onClick={() => setAuto(!st.auto)}>

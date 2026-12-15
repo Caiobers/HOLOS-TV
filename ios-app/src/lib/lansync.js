@@ -415,7 +415,11 @@ export function syncNow(host, { manual = false } = {}) {
   if (running) return running;
   running = (async () => {
     const res = { synced: [], errors: [], none: false };
-    if (!isNativeIOS() || !host || !host.account || !Object.keys(state.tvs).length) return { ...res, none: true };
+    if (!isNativeIOS() || !host || !host.account || !Object.keys(state.tvs).length) {
+      if (manual)
+        set({ msg: !Object.keys(state.tvs).length ? 'Nenhuma TV pareada ainda. Use "Procurar TVs" logo abaixo.' : 'A sincronização só funciona no app do iPad.' }, false);
+      return { ...res, none: true };
+    }
     set({ busy: true, msg: manual ? 'Procurando a TV…' : '' }, false);
     try {
       const found = (await findTvs(manual ? 3 : 2.5)).filter((t) => state.tvs[t.tvId]);
