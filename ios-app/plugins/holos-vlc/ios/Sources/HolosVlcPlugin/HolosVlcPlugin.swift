@@ -204,7 +204,7 @@ public class HolosVlcPlugin: CAPPlugin, CAPBridgedPlugin {
             call.reject("URL inválida")
             return
         }
-        let options = VlcPlayerViewController.Options(
+        var options = VlcPlayerViewController.Options(
             url: url,
             title: call.getString("title") ?? "",
             startAt: call.getDouble("startAt") ?? 0,
@@ -213,6 +213,9 @@ public class HolosVlcPlugin: CAPPlugin, CAPBridgedPlugin {
             userAgent: call.getString("userAgent") ?? "VLC/3.0.20 LibVLC/3.0.20",
             airplayHandoff: call.getBool("airplayHandoff") ?? false
         )
+        options.upNext = call.getString("upNext")
+        options.upNextSeries = call.getString("upNextSeries") ?? ""
+        options.upNextSec = call.getInt("upNextSec") ?? 0
         DispatchQueue.main.async {
             self.screen?.close(error: nil)
             let vc = VlcPlayerViewController(options: options)

@@ -5,6 +5,7 @@ import ArtPicker from './components/ArtPicker.jsx';
 import { CastControl, CastPicker } from './components/Cast.jsx';
 import { castNow, castTo, initCast, openCastHub, openCastPicker, setCompatOffer, useCast } from './lib/cast.js';
 import { nextEpisodeOf, playEpisode, seasonsOf } from './lib/actions.js';
+import { peekInfo } from './lib/infocache.js';
 import { indexCatalog, loadCatalog } from './lib/catalog.js';
 import { NativePlayer, VlcPlayer, isNativeIOS, unsupportedOnIOS } from './lib/player.js';
 import * as S from './lib/store.js';
@@ -407,11 +408,13 @@ export default function App() {
         say('Download apagado: já foi assistido');
       }
     }
-    if (!meta || meta.type !== 'series' || !r || !r.ended || !prefsRef.current.autoNext) return;
+    if (!meta || meta.type !== 'series' || !r || !r.ended || !prefsRef.current.autoNext || r.noNext) return;
     const c = ctxRef.current;
     try {
-      const ep = nextEpisodeOf(seasonsOf(await c.api.seriesInfo(meta.id)), meta.epId);
-      if (ep) setUpNext({ series: { id: meta.id, name: meta.name, img: meta.img }, ep, left: 10 });
+      const info = peekInfo('series', meta.id) || (await c.api.seriesInfo(meta.id));
+      const ep = nextEpisodeOf(seasonsOf(info), meta.epId);
+      // r.next: o card já apareceu dentro do player (contagem ou "Assistir agora"): abre direto.
+      if (ep) setUpNext({ series: { id: meta.id, name: meta.name, img: meta.img }, ep, left: r.next ? 0 : 10 });
     } catch {}
   }, []);
   useEffect(() => {
@@ -505,11 +508,25 @@ export default function App() {
       }
       // Motor VLC: filmes e episódios abrem nele (qualquer formato, áudio e legendas). Ao vivo usa o player
       // da Apple (Picture-in-Picture) e só cai no VLC se ele falhar.
+      // Card "Próximo episódio" dentro do player (Ajustes › Timer e automático: 10, 30 ou 45 s antes do fim).
+      let upNextOpt = {};
+      if (!live && meta && meta.type === 'series' && meta.epId && prefs.autoNext) {
+        try {
+          const info =
+            peekInfo('series', meta.id) ||
+            (await Promise.race([api.seriesInfo(meta.id), new Promise((ok) => setTimeout(() => ok(null), 1500))]));
+          const nx = info && nextEpisodeOf(seasonsOf(info), meta.epId);
+          if (nx) {
+            const t = (nx.title || '').replace(meta.name, '').replace(/^[\s\-–:]+/, '');
+            upNextOpt = { upNext: `T${nx.season}E${nx.episode}${t ? ' · ' + t : ''}`, upNextSeries: meta.name || '', upNextSec: prefs.upNextSec || 10 };
+          }
+        } catch {}
+      }
       const vlc = async (url, isLive, handoff = !isLive, at = startAt) => {
         let sub;
         try {
           sub = await VlcPlayer.addListener('progress', (d) => !isLive && saveProgress(meta, d));
-          const res = await VlcPlayer.play({ url, title, startAt: at, live: isLive, idleMin: prefs.idleMin, airplayHandoff: handoff });
+          const res = await VlcPlayer.play({ url, title, startAt: at, live: isLive, idleMin: prefs.idleMin, airplayHandoff: handoff, ...(isLive ? {} : upNextOpt) });
           if (res && res.cast) {
             // Botão Transmitir no player: guarda o ponto e abre o card com as TVs, a partir dele.
             if (!isLive) saveProgress(meta, res);

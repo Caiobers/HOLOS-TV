@@ -267,10 +267,21 @@ function Timer({ ctx }) {
         </div>
       </Panel>
       <Panel eyebrow="Séries" title="Próximo episódio automático">
-        <p className="muted small">No fim do episódio, o próximo começa sozinho depois de 10 segundos (dá para começar na hora ou cancelar).</p>
+        <p className="muted small">
+          Perto do fim do episódio aparece, dentro do player, o card do próximo com a contagem. Ao acabar, o próximo começa sozinho (dá para
+          começar na hora ou fechar o card).
+        </p>
         <div className="row-gap wrap">
           <Choice value={!!prefs.autoNext} options={[[true, 'Ligado'], [false, 'Desligado']]} onPick={(v) => set('autoNext', v)} />
         </div>
+        {prefs.autoNext && (
+          <>
+            <p className="muted small">Mostrar o card antes do fim:</p>
+            <div className="row-gap wrap">
+              <Choice value={prefs.upNextSec || 10} options={[[10, '10 s'], [30, '30 s'], [45, '45 s']]} onPick={(v) => set('upNextSec', v)} />
+            </div>
+          </>
+        )}
       </Panel>
       <Panel eyebrow="Filmes e séries" title="Marcar como assistido">
         <p className="muted small">
@@ -701,7 +712,7 @@ const CARDS = [
   ['people', 'Pessoas', (ctx) => (ctx.people.length < 2 ? ctx.person.name : `${ctx.person.name} e mais ${ctx.people.length - 1 === 1 ? '1 pessoa' : `${ctx.people.length - 1} pessoas`}`)],
   ['account', 'Sua lista', () => 'Conta, atualizar e trocar de lista'],
   ['playback', 'Reprodução', () => 'Formato dos canais ao vivo e player'],
-  ['timer', 'Timer e automático', (ctx) => `Próximo episódio ${ctx.prefs.autoNext ? 'ligado' : 'desligado'} · assistido em ${ctx.prefs.seenPct ? ctx.prefs.seenPct + '%' : 'só no fim'}`],
+  ['timer', 'Timer e automático', (ctx) => `Próximo episódio ${ctx.prefs.autoNext ? `${ctx.prefs.upNextSec || 10} s antes do fim` : 'desligado'} · assistido em ${ctx.prefs.seenPct ? ctx.prefs.seenPct + '%' : 'só no fim'}`],
   ['parental', 'Controle parental', () => 'PIN para conteúdo adulto'],
   ['hidden', 'Ocultos', (ctx) => (ctx.pdata.hidden.length ? `${ctx.pdata.hidden.length} oculto(s)` : 'Canais e categorias escondidos')],
   ['history', 'Histórico', () => 'O que foi assistido'],

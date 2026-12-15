@@ -58,3 +58,8 @@ export function loadInfo(api, type, id, onData, onError) {
     alive = false;
   };
 }
+
+/** Ficha já carregada nesta abertura do app (sem rede), ou null. */
+export function peekInfo(type, id) {
+  return mem.get('info:' + type + ':' + id) || null;
+}

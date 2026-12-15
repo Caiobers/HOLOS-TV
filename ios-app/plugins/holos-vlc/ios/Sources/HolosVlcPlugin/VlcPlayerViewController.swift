@@ -16,6 +16,10 @@ final class VlcPlayerViewController: UIViewController, UIGestureRecognizerDelega
         let idleMin: Int
         let userAgent: String
         let airplayHandoff: Bool
+        /// Próximo episódio ("T1E3 · Título"): card por cima do vídeo nos últimos upNextSec segundos.
+        var upNext: String? = nil
+        var upNextSeries: String = ""
+        var upNextSec: Int = 0
     }
 
     var onProgress: (([String: Any]) -> Void)?
@@ -63,6 +67,13 @@ final class VlcPlayerViewController: UIViewController, UIGestureRecognizerDelega
     private var reopens = 0
     private var lastReopen = Date.distantPast
     private var resumePos: Double = 0
+    // Card "Próximo episódio"
+    private let upCard = GlassKit.surface(radius: 22)
+    private let upEyebrow = UILabel()
+    private let upTitle = UILabel()
+    private var upShown = false
+    private var upDismissed = false
+    private var upGo = false
     private var lastProgress = Date()
     private let openedAt = Date()
     private var rate: Float = 1
@@ -117,6 +128,7 @@ final class VlcPlayerViewController: UIViewController, UIGestureRecognizerDelega
 
         buildControls()
         buildGestures()
+        buildUpNext()
 
         let session = AVAudioSession.sharedInstance()
         try? session.setCategory(.playback, mode: .moviePlayback)
@@ -619,6 +631,101 @@ final class VlcPlayerViewController: UIViewController, UIGestureRecognizerDelega
         return h > 0 ? String(format: "%d:%02d:%02d", h, m, sec) : String(format: "%d:%02d", m, sec)
     }
 
+    // MARK: Próximo episódio
+
+    private func buildUpNext() {
+        guard opts.upNext != nil, !opts.live else { return }
+        upCard.alpha = 0
+        upCard.isHidden = true
+        view.addSubview(upCard)
+
+        upEyebrow.font = .systemFont(ofSize: 12, weight: .semibold)
+        upEyebrow.textColor = UIColor(white: 1, alpha: 0.65)
+        upTitle.font = .systemFont(ofSize: 17, weight: .bold)
+        upTitle.textColor = .white
+        upTitle.numberOfLines = 2
+        upTitle.text = [opts.upNextSeries, opts.upNext ?? ""].filter { !$0.isEmpty }.joined(separator: " · ")
+
+        let go = UIButton(type: .system)
+        var cfg = UIButton.Configuration.filled()
+        cfg.baseBackgroundColor = .white
+        cfg.baseForegroundColor = .black
+        cfg.cornerStyle = .capsule
+        cfg.image = UIImage(systemName: "play.fill", withConfiguration: UIImage.SymbolConfiguration(pointSize: 13, weight: .bold))
+        cfg.imagePadding = 6
+        var at = AttributeContainer()
+        at.font = UIFont.systemFont(ofSize: 15, weight: .semibold)
+        cfg.attributedTitle = AttributedString("Assistir agora", attributes: at)
+        cfg.contentInsets = NSDirectionalEdgeInsets(top: 9, leading: 16, bottom: 9, trailing: 18)
+        go.configuration = cfg
+        go.addTarget(self, action: #selector(upNextNow), for: .touchUpInside)
+
+        let closeBtn = UIButton(type: .system)
+        closeBtn.tintColor = UIColor(white: 1, alpha: 0.8)
+        closeBtn.setImage(UIImage(systemName: "xmark", withConfiguration: UIImage.SymbolConfiguration(pointSize: 14, weight: .bold)), for: .normal)
+        closeBtn.addTarget(self, action: #selector(upNextDismiss), for: .touchUpInside)
+        closeBtn.accessibilityLabel = "Fechar"
+
+        let text = UIStackView(arrangedSubviews: [upEyebrow, upTitle])
+        text.axis = .vertical
+        text.spacing = 3
+        let buttons = UIStackView(arrangedSubviews: [go, UIView(), closeBtn])
+        buttons.axis = .horizontal
+        buttons.alignment = .center
+        let stack = UIStackView(arrangedSubviews: [text, buttons])
+        stack.axis = .vertical
+        stack.spacing = 12
+        stack.translatesAutoresizingMaskIntoConstraints = false
+        upCard.contentView.addSubview(stack)
+        GlassKit.pin(stack, to: upCard.contentView, inset: 16)
+        NSLayoutConstraint.activate([
+            upCard.trailingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.trailingAnchor, constant: -24),
+            upCard.bottomAnchor.constraint(equalTo: view.safeAreaLayoutGuide.bottomAnchor, constant: -96),
+            upCard.widthAnchor.constraint(equalToConstant: 320),
+            closeBtn.widthAnchor.constraint(equalToConstant: 36),
+            closeBtn.heightAnchor.constraint(equalToConstant: 36)
+        ])
+    }
+
+    /// Mostra o card nos últimos upNextSec segundos; some se o usuário voltar o vídeo para antes disso.
+    private func updateUpNext(timeMs: Int32, lenMs: Int32) {
+        guard opts.upNext != nil, opts.upNextSec > 0, !opts.live, !upDismissed, !reopening, everPlayed, lenMs > 0 else { return }
+        let remain = Double(lenMs - timeMs) / 1000
+        let inWindow = remain > 0.5 && remain <= Double(opts.upNextSec)
+        if inWindow {
+            let s = Int(remain.rounded(.up))
+            upEyebrow.text = "PRÓXIMO EPISÓDIO EM \(s) S"
+            if !upShown { setUpNext(visible: true) }
+        } else if upShown && remain > Double(opts.upNextSec) {
+            setUpNext(visible: false)
+        }
+    }
+
+    private func setUpNext(visible: Bool) {
+        upShown = visible
+        upGo = visible
+        if visible { upCard.isHidden = false }
+        UIView.animate(withDuration: 0.25, delay: 0, options: [.curveEaseOut, .allowUserInteraction]) {
+            self.upCard.alpha = visible ? 1 : 0
+            self.upCard.transform = visible ? .identity : CGAffineTransform(translationX: 0, y: 12)
+        } completion: { _ in
+            if !self.upShown { self.upCard.isHidden = true }
+        }
+    }
+
+    @objc private func upNextNow() {
+        upGo = true
+        ended = true
+        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+        close(error: nil)
+    }
+
+    @objc private func upNextDismiss() {
+        upDismissed = true
+        upGo = false
+        setUpNext(visible: false)
+    }
+
     private func makeMedia(startAt: Double) -> VLCMedia {
         let media = VLCMedia(url: opts.url)
         media.addOption(":http-user-agent=\(opts.userAgent)")
@@ -663,7 +770,8 @@ final class VlcPlayerViewController: UIViewController, UIGestureRecognizerDelega
         let pos = Double(player.time.intValue) / 1000
         let dur = Double(media?.length.intValue ?? 0) / 1000
         let start = everPlayed ? max(0, pos) : opts.startAt
-        return ["position": start, "duration": max(0, dur), "ended": ended, "engine": "vlc", "airplay": airplay, "cast": castRequested, "castDevice": castDevice ?? NSNull()]
+        return ["position": start, "duration": max(0, dur), "ended": ended, "engine": "vlc", "airplay": airplay, "cast": castRequested, "castDevice": castDevice ?? NSNull(),
+                "next": upGo && ended, "noNext": upDismissed]
     }
 
     private func update() {
@@ -753,6 +861,8 @@ final class VlcPlayerViewController: UIViewController, UIGestureRecognizerDelega
             elapsedLabel.text = fmt(t)
             remainLabel.text = "−" + fmt(len - t)
         }
+
+        updateUpNext(timeMs: timeMs, lenMs: lenMs)
 
         if Date().timeIntervalSince(lastProgress) >= 10 && everPlayed {
             lastProgress = Date()
