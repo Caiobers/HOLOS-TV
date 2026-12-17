@@ -52,6 +52,7 @@ import com.lumen.play.data.Sync;
 import com.lumen.play.design.Cards;
 import com.lumen.play.design.Theme;
 import com.lumen.play.util.Bg;
+import com.lumen.play.util.OnlineSubs;
 import com.lumen.play.util.Playback;
 import com.lumen.play.util.Images;
 
@@ -92,6 +93,7 @@ public final class PlayerActivity extends Activity {
     private SurfaceView surface;
     private FrameLayout videoBox;
     private TextView subs;
+    private android.widget.ImageView subsImg;
     // sobreposições
     private LinearLayout infoBar, panel;
     private ImageView infoLogo;
@@ -230,6 +232,11 @@ public final class PlayerActivity extends Activity {
         FrameLayout.LayoutParams sl = new FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
         sl.bottomMargin = Theme.dp(44);
         root.addView(subs, sl);
+        // Legendas em imagem (PGS de Blu-ray, DVB da TV): desenhadas por cima do vídeo.
+        subsImg = new android.widget.ImageView(this);
+        subsImg.setScaleType(android.widget.ImageView.ScaleType.FIT_CENTER);
+        subsImg.setVisibility(View.GONE);
+        videoBox.addView(subsImg, new FrameLayout.LayoutParams(-2, -2, Gravity.TOP | Gravity.LEFT));
 
         spinner = Theme.text(this, "Carregando…", Theme.T_BODY, Theme.TEXT, Theme.MED);
         spinner.setPadding(Theme.dp(20), Theme.dp(12), Theme.dp(20), Theme.dp(12));
@@ -371,9 +378,15 @@ public final class PlayerActivity extends Activity {
         panel.setPadding(Theme.dp(20), Theme.dp(20), Theme.dp(20), Theme.dp(20));
         panel.setBackground(Theme.glass(0xE6141418, 0x24FFFFFF, Theme.R_PANEL));
         panel.setVisibility(View.GONE);
-        FrameLayout.LayoutParams pnl = new FrameLayout.LayoutParams(Theme.dp(340), -2, Gravity.END | Gravity.CENTER_VERTICAL);
+        // Dentro de uma rolagem: com legendas online e sincronia, o painel pode passar da altura da tela.
+        android.widget.ScrollView panelScroll = new android.widget.ScrollView(this);
+        panelScroll.setVerticalScrollBarEnabled(false);
+        panelScroll.setClipToPadding(false);
+        panelScroll.setPadding(0, Theme.dp(24), 0, Theme.dp(24));
+        panelScroll.addView(panel, new FrameLayout.LayoutParams(-1, -2));
+        FrameLayout.LayoutParams pnl = new FrameLayout.LayoutParams(Theme.dp(360), -2, Gravity.END | Gravity.CENTER_VERTICAL);
         pnl.rightMargin = Theme.dp(32);
-        root.addView(panel, pnl);
+        root.addView(panelScroll, pnl);
 
         setContentView(root);
         infoBar.setAlpha(0f);
@@ -485,7 +498,9 @@ public final class PlayerActivity extends Activity {
         player.setPlayWhenReady(true);
         spinner.setVisibility(View.VISIBLE);
         subs.setText("");
+        showBitmapCue(null);
         updateSession();
+        restoreOnline();
     }
 
     private void playIndex(int i) {
@@ -621,14 +636,22 @@ public final class PlayerActivity extends Activity {
 
         @Override
         public void onCues(CueGroup group) {
+            if (online != null) return; // legenda online na tela: ela mesma desenha
             StringBuilder sb = new StringBuilder();
+            Cue bitmap = null;
             for (Cue cue : group.cues) {
+                if (cue.bitmap != null && bitmap == null) bitmap = cue;
                 if (cue.text == null) continue;
                 if (sb.length() > 0) sb.append('\n');
                 sb.append(cue.text);
             }
-            subs.setText(sb);
-            subs.setBackground(sb.length() > 0 && Prefs.subBg(PlayerActivity.this) == 1 ? Theme.round(0xB3000000, 8) : null);
+            showSubText(sb);
+            showBitmapCue(bitmap);
+        }
+
+        @Override
+        public void onTracksChanged(Tracks tracks) {
+            maybeAutoOnline(tracks);
         }
 
         @Override
@@ -956,7 +979,7 @@ public final class PlayerActivity extends Activity {
         LinearLayout.LayoutParams sl = new LinearLayout.LayoutParams(-2, -2);
         sl.topMargin = Theme.dp(18);
         panel.addView(st, sl);
-        boolean textDisabled = player.getTrackSelectionParameters().disabledTrackTypes.contains(C.TRACK_TYPE_TEXT);
+        boolean textDisabled = online != null || player.getTrackSelectionParameters().disabledTrackTypes.contains(C.TRACK_TYPE_TEXT);
         for (Tracks.Group g : tracks.getGroups()) {
             if (g.getType() != C.TRACK_TYPE_TEXT) continue;
             for (int i = 0; i < g.length; i++) {
@@ -966,11 +989,41 @@ public final class PlayerActivity extends Activity {
                 option(label(g.getTrackFormat(i), false), g.isTrackSelected(i) && !textDisabled, selectTrack(g, i, C.TRACK_TYPE_TEXT));
             }
         }
-        if (anyText) {
-            option("Desligadas", !textOn, () -> player.setTrackSelectionParameters(player.getTrackSelectionParameters()
-                    .buildUpon().setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true).build()));
+        boolean vod = !liveMode && current != null;
+        if (online != null) {
+            option("Online · " + onlineLabel, true, () -> {});
+        }
+        if (anyText || online != null) {
+            option("Desligadas", !textOn && online == null, () -> {
+                clearOnline(true);
+                player.setTrackSelectionParameters(player.getTrackSelectionParameters()
+                        .buildUpon().setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true).build());
+            });
         } else {
-            panel.addView(note("Sem legendas neste conteúdo"));
+            panel.addView(note(vod ? "Nenhuma legenda dentro do vídeo" : "Sem legendas neste conteúdo"));
+        }
+        if (vod) {
+            if (OnlineSubs.ready(this)) {
+                optionKeep(online != null ? "Trocar legenda online…" : "Buscar legenda online…", this::showOnlinePanel);
+            } else {
+                panel.addView(note("Legenda online: coloque a chave do OpenSubtitles em Ajustes › Legendas"));
+            }
+        }
+        if (online != null) {
+            TextView sy = Theme.eyebrow(this, "Sincronia da legenda");
+            LinearLayout.LayoutParams syl = new LinearLayout.LayoutParams(-2, -2);
+            syl.topMargin = Theme.dp(18);
+            panel.addView(sy, syl);
+            syncLabel = note(syncText());
+            panel.addView(syncLabel);
+            LinearLayout row = new LinearLayout(this);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            LinearLayout.LayoutParams rl = new LinearLayout.LayoutParams(-1, -2);
+            rl.topMargin = Theme.dp(4);
+            panel.addView(row, rl);
+            syncButton(row, "−0,5 s", -500);
+            syncButton(row, "0", 0);
+            syncButton(row, "+0,5 s", 500);
         }
         if (pipSupported()) {
             TextView pt = Theme.eyebrow(this, "Tela");
@@ -990,10 +1043,266 @@ public final class PlayerActivity extends Activity {
     }
 
     private Runnable selectTrack(Tracks.Group g, int i, int type) {
-        return () -> player.setTrackSelectionParameters(player.getTrackSelectionParameters().buildUpon()
-                .setTrackTypeDisabled(type, false)
-                .setOverrideForType(new TrackSelectionOverride(g.getMediaTrackGroup(), i))
-                .build());
+        return () -> {
+            if (type == C.TRACK_TYPE_TEXT) clearOnline(true);
+            player.setTrackSelectionParameters(player.getTrackSelectionParameters().buildUpon()
+                    .setTrackTypeDisabled(type, false)
+                    .setOverrideForType(new TrackSelectionOverride(g.getMediaTrackGroup(), i))
+                    .build());
+        };
+    }
+
+    // ---------- legenda online (OpenSubtitles) ----------
+
+    /** Falas da legenda online em uso (null = nenhuma) e o ajuste de sincronia (ms; positivo = atrasar). */
+    private List<OnlineSubs.Line> online;
+    private OnlineSubs.Pick onlinePick;
+    private String onlineLabel, onlineKey;
+    private TextView syncLabel;
+    private boolean autoTried;
+    private int onlineGen;
+
+    private final Runnable onlineTick = new Runnable() {
+        @Override
+        public void run() {
+            if (online == null || player == null) return;
+            String t = OnlineSubs.at(online, player.getCurrentPosition() - onlinePick.offsetMs);
+            CharSequence now = subs.getText();
+            if (t == null ? now.length() > 0 : !t.contentEquals(now)) showSubText(t == null ? "" : t);
+            subs.postDelayed(this, 100);
+        }
+    };
+
+    private void showSubText(CharSequence t) {
+        subs.setText(t);
+        subs.setBackground(t.length() > 0 && Prefs.subBg(this) == 1 ? Theme.round(0xB3000000, 8) : null);
+    }
+
+    /** Legenda em imagem: posição e largura vêm do próprio quadro (frações da área do vídeo). */
+    private void showBitmapCue(Cue cue) {
+        if (subsImg == null) return;
+        if (cue == null || cue.bitmap == null) {
+            subsImg.setImageDrawable(null);
+            subsImg.setVisibility(View.GONE);
+            return;
+        }
+        int W = videoBox.getWidth(), H = videoBox.getHeight();
+        if (W <= 0 || H <= 0) return;
+        float size = cue.size == Cue.DIMEN_UNSET ? 0.8f : cue.size;
+        int w = Math.round(W * size);
+        int h = cue.bitmapHeight == Cue.DIMEN_UNSET ? Math.round(w * cue.bitmap.getHeight() / (float) Math.max(1, cue.bitmap.getWidth()))
+                : Math.round(H * cue.bitmapHeight);
+        float px = cue.position == Cue.DIMEN_UNSET ? 0.5f : cue.position;
+        float ln = cue.line == Cue.DIMEN_UNSET ? 0.9f : cue.line;
+        int x = Math.round(W * px - (cue.positionAnchor == Cue.ANCHOR_TYPE_MIDDLE ? w / 2f : cue.positionAnchor == Cue.ANCHOR_TYPE_END ? w : 0));
+        int y = Math.round(H * ln - (cue.lineAnchor == Cue.ANCHOR_TYPE_MIDDLE ? h / 2f : cue.lineAnchor == Cue.ANCHOR_TYPE_END ? h : 0));
+        FrameLayout.LayoutParams l = (FrameLayout.LayoutParams) subsImg.getLayoutParams();
+        l.width = w;
+        l.height = h;
+        l.leftMargin = Math.max(0, x);
+        l.topMargin = Math.max(0, y);
+        subsImg.setLayoutParams(l);
+        subsImg.setImageBitmap(cue.bitmap);
+        subsImg.setVisibility(View.VISIBLE);
+    }
+
+    /** Ao abrir um título: volta a legenda online escolhida antes para ele (do arquivo guardado, sem gastar download). */
+    private void restoreOnline() {
+        if (liveMode || current == null) return;
+        if (current.skey != null && current.skey.equals(onlineKey) && online != null) return;
+        clearOnline(false);
+        autoTried = false;
+        OnlineSubs.Pick k = OnlineSubs.pick(this, current.skey);
+        if (k != null) loadOnline(k, current.skey, false);
+    }
+
+    /** Sem legenda dentro do vídeo e com "Buscar sozinha" ligado: baixa a melhor (português primeiro). */
+    private void maybeAutoOnline(Tracks tracks) {
+        if (autoTried || liveMode || current == null || online != null || tracks.getGroups().isEmpty()) return;
+        if (!OnlineSubs.ready(this) || !OnlineSubs.auto(this)) return;
+        if (OnlineSubs.pick(this, current.skey) != null) return;
+        boolean hasVideo = false;
+        for (Tracks.Group g : tracks.getGroups()) {
+            if (g.getType() == C.TRACK_TYPE_VIDEO) hasVideo = true;
+            if (g.getType() == C.TRACK_TYPE_TEXT && g.length > 0) return; // já tem legenda no vídeo
+        }
+        if (!hasVideo) return;
+        autoTried = true;
+        final String key = current.skey;
+        final OnlineSubs.Query q = OnlineSubs.query(current.title, current.subtitle, Db.EPISODE.equals(vodKind) || seriesSid != null);
+        final int gen = ++onlineGen;
+        Bg.net(() -> {
+            try {
+                List<OnlineSubs.Result> r = OnlineSubs.search(this, q);
+                if (r.isEmpty() || r.get(0).machine) return;
+                OnlineSubs.Result best = r.get(0);
+                OnlineSubs.download(this, best.fileId);
+                OnlineSubs.Pick k = new OnlineSubs.Pick();
+                k.fileId = best.fileId;
+                k.label = OnlineSubs.langName(best.lang);
+                Bg.ui(() -> {
+                    if (gen != onlineGen || current == null || key == null || !key.equals(current.skey)) return;
+                    loadOnline(k, key, true);
+                    android.widget.Toast.makeText(this, "Legenda online: " + k.label + "  (↓ para sincronia)", android.widget.Toast.LENGTH_SHORT).show();
+                });
+            } catch (Exception e) {
+                android.util.Log.w("HolosSubs", "auto " + e.getMessage());
+            }
+        });
+    }
+
+    /** Lê o arquivo e liga a legenda online (desliga a de dentro do vídeo para não aparecerem duas). */
+    private void loadOnline(OnlineSubs.Pick k, String key, boolean save) {
+        final int gen = ++onlineGen;
+        Bg.run(() -> {
+            List<OnlineSubs.Line> lines;
+            try {
+                lines = OnlineSubs.parse(OnlineSubs.file(this, k.fileId));
+            } catch (Exception e) {
+                lines = null;
+            }
+            final List<OnlineSubs.Line> got = lines;
+            Bg.ui(() -> {
+                if (gen != onlineGen || isFinishing() || current == null || key == null || !key.equals(current.skey)) return;
+                if (got == null || got.isEmpty()) {
+                    android.widget.Toast.makeText(this, "Essa legenda veio vazia ou com defeito. Escolha outra.", android.widget.Toast.LENGTH_LONG).show();
+                    OnlineSubs.savePick(this, key, null);
+                    return;
+                }
+                online = got;
+                onlinePick = k;
+                onlineKey = key;
+                onlineLabel = k.label == null || k.label.isEmpty() ? "Legenda" : k.label;
+                if (save) OnlineSubs.savePick(this, key, k);
+                if (player != null) player.setTrackSelectionParameters(player.getTrackSelectionParameters()
+                        .buildUpon().setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true).build());
+                showBitmapCue(null);
+                subs.removeCallbacks(onlineTick);
+                subs.post(onlineTick);
+            });
+        });
+    }
+
+    /** forget = a pessoa desligou ou trocou pela de dentro do vídeo: esquece a escolha deste título. */
+    private void clearOnline(boolean forget) {
+        onlineGen++;
+        if (forget && onlineKey != null) OnlineSubs.savePick(this, onlineKey, null);
+        online = null;
+        onlinePick = null;
+        onlineKey = null;
+        subs.removeCallbacks(onlineTick);
+        showSubText("");
+    }
+
+    private String syncText() {
+        long o = onlinePick == null ? 0 : onlinePick.offsetMs;
+        if (o == 0) return "No tempo original. Se a fala vier antes da cena, aperte +0,5 s; se vier depois, −0,5 s.";
+        return String.format(new Locale("pt", "BR"), "Legenda %s %.1f s", o > 0 ? "atrasada" : "adiantada", Math.abs(o) / 1000f);
+    }
+
+    private void syncButton(LinearLayout row, String label, long step) {
+        TextView t = Theme.text(this, label, Theme.T_BODY, Theme.TEXT, Theme.SEMI);
+        t.setGravity(Gravity.CENTER);
+        t.setPadding(Theme.dp(6), Theme.dp(11), Theme.dp(6), Theme.dp(11));
+        t.setFocusable(true);
+        t.setClickable(true);
+        t.setDefaultFocusHighlightEnabled(false);
+        android.graphics.drawable.GradientDrawable bg = Theme.round(0x1FFFFFFF, 12);
+        t.setBackground(bg);
+        t.setOnFocusChangeListener((v, f) -> {
+            bg.setColor(f ? 0xFFFFFFFF : 0x1FFFFFFF);
+            t.setTextColor(f ? Theme.ON_LIGHT : Theme.TEXT);
+        });
+        t.setOnClickListener(v -> {
+            if (onlinePick == null) return;
+            onlinePick.offsetMs = step == 0 ? 0 : Math.max(-120_000, Math.min(120_000, onlinePick.offsetMs + step));
+            OnlineSubs.savePick(this, onlineKey, onlinePick);
+            if (syncLabel != null) syncLabel.setText(syncText());
+            subs.removeCallbacks(onlineTick);
+            subs.post(onlineTick);
+            armPanelTimer();
+        });
+        LinearLayout.LayoutParams l = new LinearLayout.LayoutParams(0, -2, 1f);
+        if (row.getChildCount() > 0) l.leftMargin = Theme.dp(8);
+        row.addView(t, l);
+    }
+
+    /** Lista de legendas do OpenSubtitles para o título, no mesmo painel. */
+    private void showOnlinePanel() {
+        if (current == null) return;
+        panel.removeCallbacks(panelTimeout);
+        panel.removeAllViews();
+        panel.addView(Theme.eyebrow(this, "Legenda online"));
+        final OnlineSubs.Query q = OnlineSubs.query(current.title, current.subtitle, Db.EPISODE.equals(vodKind) || seriesSid != null);
+        TextView status = note("Buscando " + (q.series ? q.name + " T" + q.season + "E" + q.episode : q.name) + "…");
+        panel.addView(status);
+        View back = optionKeep("Voltar", this::showPanel);
+        back.requestFocus();
+        final String key = current.skey;
+        final int gen = ++onlineGen;
+        Bg.net(() -> {
+            List<OnlineSubs.Result> res = null;
+            String err = null;
+            try {
+                res = OnlineSubs.search(this, q);
+            } catch (Exception e) {
+                err = e.getMessage();
+            }
+            final List<OnlineSubs.Result> r = res;
+            final String error = err;
+            Bg.ui(() -> {
+                if (gen != onlineGen || panel.getVisibility() != View.VISIBLE || current == null || key == null || !key.equals(current.skey)) return;
+                panel.removeAllViews();
+                panel.addView(Theme.eyebrow(this, "Legenda online"));
+                if (error != null || r == null) {
+                    panel.addView(note("Não deu para buscar agora (" + error + ")."));
+                } else if (r.isEmpty()) {
+                    panel.addView(note("O OpenSubtitles não tem legenda em português nem em inglês para \"" + q.name + "\"."));
+                }
+                View first = null;
+                for (int i = 0; r != null && i < r.size() && i < 8; i++) {
+                    OnlineSubs.Result x = r.get(i);
+                    View b = optionKeep(x.label() + "\n" + x.detail(), () -> chooseOnline(x, key));
+                    if (first == null) first = b;
+                }
+                View bk = optionKeep("Voltar", this::showPanel);
+                (first != null ? first : bk).requestFocus();
+                armPanelTimer();
+            });
+        });
+    }
+
+    private void chooseOnline(OnlineSubs.Result x, String key) {
+        panel.removeCallbacks(panelTimeout);
+        panel.removeAllViews();
+        panel.addView(Theme.eyebrow(this, "Legenda online"));
+        panel.addView(note("Baixando " + OnlineSubs.langName(x.lang) + "…"));
+        View bk = optionKeep("Voltar", this::showPanel);
+        bk.requestFocus();
+        final int gen = ++onlineGen;
+        Bg.net(() -> {
+            String err = null;
+            try {
+                OnlineSubs.download(this, x.fileId);
+            } catch (Exception e) {
+                err = e.getMessage();
+            }
+            final String error = err;
+            Bg.ui(() -> {
+                if (gen != onlineGen || current == null || key == null || !key.equals(current.skey)) return;
+                if (error != null) {
+                    android.widget.Toast.makeText(this, error, android.widget.Toast.LENGTH_LONG).show();
+                    if (panel.getVisibility() == View.VISIBLE) showOnlinePanel();
+                    return;
+                }
+                OnlineSubs.Pick k = new OnlineSubs.Pick();
+                k.fileId = x.fileId;
+                k.label = OnlineSubs.langName(x.lang);
+                clearOnline(false);
+                loadOnline(k, key, true);
+                hidePanel();
+            });
+        });
     }
 
     private TextView note(String s) {
@@ -1022,6 +1331,18 @@ public final class PlayerActivity extends Activity {
         l.topMargin = Theme.dp(4);
         panel.addView(t, l);
         return t;
+    }
+
+    /** Como option(), mas não fecha o painel (submenus e listas). Texto com \n vira título + detalhe. */
+    private View optionKeep(String label, Runnable action) {
+        View v = option(label, false, action);
+        v.setOnClickListener(x -> {
+            armPanelTimer();
+            action.run();
+        });
+        ((TextView) v).setMaxLines(3);
+        ((TextView) v).setSingleLine(false);
+        return v;
     }
 
     private static String label(Format f, boolean audio) {
@@ -1429,6 +1750,7 @@ public final class PlayerActivity extends Activity {
     @Override
     protected void onDestroy() {
         if (live == this) live = null;
+        subs.removeCallbacks(onlineTick);
         super.onDestroy();
     }
 
