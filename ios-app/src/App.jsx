@@ -761,9 +761,9 @@ export default function App() {
         preview: it,
         options: [
           inList(it)
-            ? { label: 'Remover da Minha Lista', icon: 'xmark', danger: true, onClick: () => toggleList(it) }
+            ? { label: 'Remover da lista', icon: 'trash', danger: true, onClick: () => toggleList(it) }
             : { label: 'Adicionar à Minha Lista', icon: 'plus', onClick: () => toggleList(it) },
-          { label: 'Ver detalhes', icon: 'info', onClick: () => setDetail(it) },
+          { label: it.type === 'series' ? 'Ir para Episódios' : 'Ver detalhes', icon: 'info', onClick: () => setDetail(it) },
           ...(it.type === 'movie' || it.type === 'series' ? [{ label: 'Trocar capa', icon: 'photo', onClick: () => setArtFor(it) }] : []),
           { label: it.type === 'movie' ? 'Ocultar filme' : 'Ocultar série', icon: 'eyeSlash', onClick: () => hide({ kind: it.type, type: 'item', id: it.id, name: it.name }) },
         ],

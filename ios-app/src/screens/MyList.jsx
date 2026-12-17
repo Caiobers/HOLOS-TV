@@ -152,7 +152,13 @@ export default function MyList({ ctx }) {
               badge={fmtLeft(x)}
               sub={x.epLabel}
               onClick={() => resume(ctx, x)}
-              onLongPress={async () => (await dialog.confirm(`Remover ${x.name} do Continuar Assistindo?`, { ok: 'Remover', danger: true })) && ctx.forget(x.key)}
+              onLongPress={() => {
+                const target = x.type === 'series' ? cat.byKey.get('series:' + x.id) || x : null;
+                const opts = [];
+                if (target) opts.push({ label: 'Ir para Episódios', icon: 'info', onClick: () => ctx.open(ctx.withArt(target)) });
+                opts.push({ label: 'Remover da lista', icon: 'trash', danger: true, onClick: () => ctx.forget(x.key) });
+                ctx.ask(x.name, opts);
+              }}
             />
           ))}
         </Shelf>
