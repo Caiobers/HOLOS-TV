@@ -663,13 +663,16 @@ function HistRow({ h, onOpen, onDelete, selecting, selected, onToggle, onLong, s
   return (
     <div className={'hist-swipe' + (selecting ? ' selecting' : '')}>
       {!selecting && (
-        <button className="hist-del" style={{ opacity: x < -8 ? 1 : 0 }} onClick={onDelete} aria-label={`Apagar ${h.name} do histórico`}>
+        <button
+          className="hist-del"
+          style={{ width: Math.max(0, -x - 8), opacity: x < -14 ? 1 : 0, transition: dx != null ? 'none' : undefined }}
+          onClick={onDelete} aria-label={`Apagar ${h.name} do histórico`}>
           <Icon name="trash" size={22} />
         </button>
       )}
       <button
         className={'hist-row' + (selected ? ' sel' : '')}
-        style={{ transform: x ? `translateX(${x}px)` : undefined, transition: dx != null ? 'none' : undefined }}
+        style={{ width: x ? `calc(100% + ${x}px)` : undefined, transition: dx != null ? 'none' : undefined }}
         onClick={click}
         onPointerDown={down}
         onPointerMove={move}
