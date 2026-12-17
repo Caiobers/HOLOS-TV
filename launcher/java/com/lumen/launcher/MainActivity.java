@@ -426,12 +426,77 @@ public class MainActivity extends Activity implements SharedPreferences.OnShared
     }
 
     private void heroForToken(String token) {
+        aurora.setAccent(accentFor(token));
         if (Prefs.PS_TOKEN.equals(token)) {
             setHero("PlayStation");
             return;
         }
         AppRepo.App a = AppRepo.get(token);
         setHero(a == null ? null : a.label);
+    }
+
+    // ------------------------------------------------------------------ cor do foco na aurora
+
+    private static final int SPOTIFY_GREEN = 0xFF1ED760;
+    private final java.util.HashMap<String, Integer> accents = new java.util.HashMap<>();
+
+    /** Cor marcante do item do Dock: tabela para os conhecidos, senão a cor dominante do logo (com cache). */
+    private int accentFor(String token) {
+        if (token == null) return 0;
+        Integer hit = accents.get(token);
+        if (hit != null) return hit;
+        int c;
+        if (Prefs.PS_TOKEN.equals(token)) c = 0xFF0070F0;
+        else if (token.startsWith("com.spotify")) c = SPOTIFY_GREEN;
+        else if (token.startsWith("com.google.android.youtube")) c = 0xFFFF2A2A;
+        else if (token.startsWith("com.netflix")) c = 0xFFE50914;
+        else if (token.startsWith("com.disney")) c = 0xFF1A4BDB;
+        else if (token.startsWith("com.wbd") || token.startsWith("com.hbo")) c = 0xFF2E5BFF;
+        else {
+            AppRepo.App a = AppRepo.get(token);
+            if (a == null) return 0;
+            Drawable d = customLogo(a);
+            if (d == null) d = a.banner != null ? a.banner : a.icon;
+            if (d == null) return 0; // logo ainda carregando: tenta de novo no próximo foco
+            c = dominantColor(d);
+        }
+        accents.put(token, c);
+        return c;
+    }
+
+    /** Cor dominante vívida de um logo (24x24, matiz mais pesado por saturação x brilho), realçada para a aurora. */
+    private static int dominantColor(Drawable d) {
+        int n = 24;
+        android.graphics.Bitmap b = android.graphics.Bitmap.createBitmap(n, n, android.graphics.Bitmap.Config.ARGB_8888);
+        android.graphics.Canvas c = new android.graphics.Canvas(b);
+        Drawable dd = d.getConstantState() != null ? d.getConstantState().newDrawable().mutate() : d;
+        dd.setBounds(0, 0, n, n);
+        dd.draw(c);
+        int[] px = new int[n * n];
+        b.getPixels(px, 0, n, 0, 0, n, n);
+        b.recycle();
+        float[] w = new float[12], r = new float[12], g = new float[12], bl = new float[12];
+        float[] hsv = new float[3];
+        for (int p : px) {
+            if ((p >>> 24) < 128) continue;
+            android.graphics.Color.colorToHSV(p, hsv);
+            if (hsv[1] < 0.3f || hsv[2] < 0.25f) continue;
+            float wt = hsv[1] * hsv[2];
+            int bin = Math.min(11, (int) (hsv[0] / 30f));
+            w[bin] += wt;
+            r[bin] += wt * ((p >> 16) & 0xFF);
+            g[bin] += wt * ((p >> 8) & 0xFF);
+            bl[bin] += wt * (p & 0xFF);
+        }
+        int best = -1;
+        for (int i = 0; i < 12; i++) if (w[i] > 0 && (best < 0 || w[i] > w[best])) best = i;
+        if (best < 0 || w[best] < 4f) return 0; // logo branco/cinza: fica a aurora normal
+        int col = android.graphics.Color.rgb(Math.round(r[best] / w[best]), Math.round(g[best] / w[best]),
+                Math.round(bl[best] / w[best]));
+        android.graphics.Color.colorToHSV(col, hsv);
+        hsv[1] = Math.max(hsv[1], 0.7f);
+        hsv[2] = 0.92f;
+        return android.graphics.Color.HSVToColor(hsv);
     }
 
     private void initialFocus() {
@@ -777,7 +842,10 @@ public class MainActivity extends Activity implements SharedPreferences.OnShared
         for (View v : new View[]{spInfo, prev, spPlay, spNext}) {
             v.setOnKeyListener(spKeys);
             v.setOnFocusChangeListener((x, f) -> {
-                if (f) setHero(null);
+                if (f) {
+                    setHero(null);
+                    aurora.setAccent(SPOTIFY_GREEN);
+                }
             });
         }
     }
