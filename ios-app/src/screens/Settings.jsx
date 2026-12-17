@@ -37,6 +37,19 @@ async function askPin(msg) {
 
 function People({ ctx }) {
   const { people, setPeople } = ctx;
+  const setPhoto = (p, photo) => setPeople(people.map((x) => (x.id === p.id ? { ...x, photo } : x)));
+  // Trocar foto: sem foto, abre a galeria direto; com foto, pergunta "Escolher outra foto" ou "Remover foto".
+  const photoMenu = async (p) => {
+    const pick = async () => {
+      const photo = await pickPhoto();
+      if (photo) setPhoto(p, photo);
+    };
+    if (!p.photo) return pick();
+    ctx.ask('Foto de ' + p.name, [
+      { label: 'Escolher outra foto', icon: 'photo', onClick: pick },
+      { label: 'Remover foto', icon: 'trash', danger: true, onClick: () => setPhoto(p, '') },
+    ]);
+  };
   const menu = (p) =>
     ctx.ask(p.name, [
       {
@@ -48,14 +61,8 @@ function People({ ctx }) {
       },
       {
         label: p.photo ? 'Trocar foto' : 'Escolher foto',
-        onClick: async () => {
-          const photo = await pickPhoto();
-          if (photo) setPeople(people.map((x) => (x.id === p.id ? { ...x, photo } : x)));
-        },
+        onClick: () => photoMenu(p),
       },
-      ...(p.photo
-        ? [{ label: 'Remover foto', onClick: () => setPeople(people.map((x) => (x.id === p.id ? { ...x, photo: '' } : x))) }]
-        : []),
       {
         label: 'Mudar cor',
         onClick: () => {
@@ -85,7 +92,7 @@ function People({ ctx }) {
   return (
     <Panel eyebrow="Quem está assistindo" title="Pessoas">
       <div className="me-card">
-        <button className="me-photo" onClick={async () => { const photo = await pickPhoto(); if (photo) edit(me, { photo }); }} aria-label="Trocar foto">
+        <button className="me-photo" onClick={() => photoMenu(me)} aria-label="Trocar foto">
           <Avatar p={me} className="avatar" />
           <span className="me-cam"><Icon name="photo" size={15} /></span>
         </button>
@@ -94,8 +101,7 @@ function People({ ctx }) {
           <div className="muted small">Assistindo agora</div>
           <div className="row-gap wrap me-actions">
             <Pill onClick={async () => { const n = await dialog.prompt('Nome', { value: me.name, maxLength: 24 }); if (n && n.trim()) edit(me, { name: n.trim() }); }}>Editar nome</Pill>
-            <Pill onClick={async () => { const photo = await pickPhoto(); if (photo) edit(me, { photo }); }}>{me.photo ? 'Trocar foto' : 'Escolher foto'}</Pill>
-            {me.photo && <Pill onClick={() => edit(me, { photo: '' })}>Remover foto</Pill>}
+            <Pill onClick={() => photoMenu(me)}>{me.photo ? 'Trocar foto' : 'Escolher foto'}</Pill>
           </div>
           <div className="swatches">
             {COLORS.map((c) => (
