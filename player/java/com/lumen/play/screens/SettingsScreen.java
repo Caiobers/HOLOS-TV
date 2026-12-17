@@ -78,7 +78,7 @@ public final class SettingsScreen implements Screen {
         buildPlayback();
         section("idioma", "Idioma", "Áudio e legendas preferidos");
         buildLanguage();
-        section("legendas", "Legendas", "Cor, tamanho, fonte e fundo");
+        section("legendas", "Legendas", "Aparência e legendas online");
         buildSubtitles();
         section("parental", "Controle parental", "PIN para conteúdo adulto");
         buildParental();
@@ -453,6 +453,80 @@ public final class SettingsScreen implements Screen {
         choice(p, "Fonte", Prefs.SUB_FONTS, Prefs.subFont(c), i -> { Prefs.set(c, "sub_font", i); styleSample(); });
         choice(p, "Fundo", Prefs.SUB_BGS, Prefs.subBg(c), i -> { Prefs.set(c, "sub_bg", i); styleSample(); });
         styleSample();
+        buildOnlineSubs();
+    }
+
+    // ---------- legendas online (OpenSubtitles) ----------
+
+    private TextView osNote;
+    private GlassButton osKeyBtn, osUserBtn;
+
+    private static final int KEY_INPUT = android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
+            | android.text.InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD;
+
+    private void buildOnlineSubs() {
+        LinearLayout k = panel("OpenSubtitles", "Legendas online");
+        osNote = note(k, "");
+        LinearLayout r = row();
+        osKeyBtn = new GlassButton(c, "");
+        osUserBtn = new GlassButton(c, "");
+        GlassButton test = new GlassButton(c, "Testar");
+        addButton(r, osKeyBtn);
+        addButton(r, osUserBtn);
+        addButton(r, test);
+        k.addView(r, lp(-2, 16));
+        osKeyBtn.setOnClickListener(v -> host.openPopup(new InputScreen(c, host, "Chave do OpenSubtitles (API key)",
+                com.lumen.play.util.OnlineSubs.key(c), "Chave", KEY_INPUT, val -> {
+            com.lumen.play.util.OnlineSubs.setKey(c, val);
+            host.hint("Chave do OpenSubtitles salva. Toque em Testar para conferir.");
+            refreshOnlineSubs();
+        })));
+        osUserBtn.setOnClickListener(v -> {
+            if (com.lumen.play.util.OnlineSubs.hasLogin(c)) {
+                com.lumen.play.util.OnlineSubs.clearLogin(c);
+                host.hint("Conta do OpenSubtitles removida desta TV");
+                refreshOnlineSubs();
+                return;
+            }
+            host.openPopup(new InputScreen(c, host, "Usuário do OpenSubtitles", com.lumen.play.util.OnlineSubs.user(c), "Usuário", KEY_INPUT,
+                    user -> host.openPopup(new InputScreen(c, host, "Senha do OpenSubtitles", "", "Senha",
+                            android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD, pass -> {
+                        com.lumen.play.util.OnlineSubs.setLogin(c, user, pass);
+                        host.hint("Conta salva. Toque em Testar para conferir.");
+                        refreshOnlineSubs();
+                    }))));
+        });
+        test.setOnClickListener(v -> {
+            if (!com.lumen.play.util.OnlineSubs.ready(c)) {
+                host.hint("Adicione a chave primeiro.");
+                return;
+            }
+            test.setText("Testando…");
+            Bg.net(() -> {
+                String err = com.lumen.play.util.OnlineSubs.test(c);
+                Bg.ui(() -> {
+                    test.setText("Testar");
+                    host.hint(err == null ? (com.lumen.play.util.OnlineSubs.hasLogin(c) ? "Tudo certo: chave e conta funcionando."
+                            : "Tudo certo: a chave funciona.") : err);
+                });
+            });
+        });
+        choice(k, "Buscar sozinha quando o vídeo não tem legenda", new String[] {"Não", "Sim"},
+                com.lumen.play.util.OnlineSubs.auto(c) ? 1 : 0, i -> com.lumen.play.util.OnlineSubs.setAuto(c, i == 1));
+        refreshOnlineSubs();
+    }
+
+    private void refreshOnlineSubs() {
+        if (osNote == null) return;
+        boolean key = com.lumen.play.util.OnlineSubs.ready(c), login = com.lumen.play.util.OnlineSubs.hasLogin(c);
+        osNote.setText(!key ? "Para filmes e episódios sem legenda: o player busca no OpenSubtitles em português do Brasil e, se não "
+                + "tiver, em inglês. É grátis: crie a conta em opensubtitles.com, abra opensubtitles.com/consumers, crie um "
+                + "\"New consumer\" e cole aqui a API key. Fica só nesta TV."
+                : "Ligado. No player, aperte ↓ e escolha Buscar legenda online. "
+                + (login ? "Com a sua conta: até 20 legendas novas por dia." : "Só com a chave: até 5 legendas novas por dia; com a conta, 20.")
+                + " Legenda já baixada não conta de novo.");
+        osKeyBtn.setText(key ? "Trocar chave" : "Adicionar chave");
+        osUserBtn.setText(login ? "Tirar conta (" + com.lumen.play.util.OnlineSubs.user(c) + ")" : "Entrar com a conta");
     }
 
     private void styleSample() {
