@@ -765,7 +765,10 @@ public final class Db extends SQLiteOpenHelper {
      * Histórico da pessoa ativa, mais recente primeiro. kind null = tudo.
      * Cada linha: {skey, kind, name, sub, pos, dur, ts, itemId (Long ou null)}.
      */
-    public List<Object[]> history(String kind, int limit) {
+    public List<Object[]> history(String kind, int limit) { return history(kind, limit, 0); }
+
+    /** Uma página do histórico: limit itens a partir de offset. */
+    public List<Object[]> history(String kind, int limit, int offset) {
         List<Object[]> out = new ArrayList<>();
         String[] args = kind == null ? new String[] {u()} : new String[] {u(), kind};
         try (Cursor c = getReadableDatabase().rawQuery("SELECT h.skey, h.kind, h.name, h.sub, h.pos, h.dur, h.ts, "
@@ -773,7 +776,7 @@ public final class Db extends SQLiteOpenHelper {
                 + (kind == null ? "" : "AND h.kind=? ")
                 + (app != null && Prefs.locked(app) ? "AND h.skey NOT IN (SELECT i.skey FROM item i JOIN cat k ON k.kind=i.kind "
                         + "AND k.cid=i.cid AND k.adult=1) " : "")
-                + "ORDER BY h.ts DESC LIMIT " + limit, args)) {
+                + "ORDER BY h.ts DESC LIMIT " + limit + " OFFSET " + offset, args)) {
             while (c.moveToNext()) {
                 out.add(new Object[] {c.getString(0), c.getString(1), c.getString(2), c.getString(3), c.getLong(4),
                         c.getLong(5), c.getLong(6), c.isNull(7) ? null : c.getLong(7)});

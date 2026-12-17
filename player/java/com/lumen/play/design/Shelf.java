@@ -36,6 +36,14 @@ public final class Shelf extends LinearLayout {
         row = new LinearLayout(c) {
             @Override
             public void addFocusables(ArrayList<View> views, int direction, int mode) {
+                // ↑/↓ vindo de outra fileira: só o card visível logo acima/abaixo do que está em foco.
+                if (!hasFocus() && isShown() && (direction == View.FOCUS_DOWN || direction == View.FOCUS_UP)) {
+                    View below = nearest();
+                    if (below != null) {
+                        views.add(below);
+                        return;
+                    }
+                }
                 // Entrando na fileira de fora: só o último card visitado concorre ao foco.
                 if (!hasFocus() && last != null && last.getParent() != null && isShown()) {
                     views.add(last);
@@ -56,6 +64,37 @@ public final class Shelf extends LinearLayout {
         scroller.addView(row, new ViewGroup.LayoutParams(-2, -2));
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
         addView(scroller, lp);
+    }
+
+    /** Card visível da fileira com o centro mais perto (na horizontal) do centro da view em foco agora. */
+    private View nearest() {
+        View f = getRootView().findFocus();
+        if (f == null || row.getChildCount() == 0) return null;
+        int[] p = new int[2];
+        f.getLocationOnScreen(p);
+        int cx = p[0] + f.getWidth() / 2;
+        int[] s = new int[2];
+        scroller.getLocationOnScreen(s);
+        int left = s[0], right = s[0] + scroller.getWidth();
+        View best = null, bestAny = null;
+        int bd = Integer.MAX_VALUE, bdAny = Integer.MAX_VALUE;
+        for (int i = 0; i < row.getChildCount(); i++) {
+            View ch = row.getChildAt(i);
+            if (ch.getVisibility() != VISIBLE || !ch.isFocusable() && !(ch instanceof ViewGroup)) continue;
+            ch.getLocationOnScreen(p);
+            int x0 = p[0], x1 = p[0] + ch.getWidth();
+            int d = Math.abs((x0 + x1) / 2 - cx);
+            if (d < bdAny) { bdAny = d; bestAny = ch; }
+            boolean onScreen = x1 > left + Theme.dp(8) && x0 < right - Theme.dp(8);
+            if (onScreen && d < bd) { bd = d; best = ch; }
+        }
+        View slot = best != null ? best : bestAny;
+        if (slot == null) return null;
+        // O slot pode envolver o card focável.
+        if (slot.isFocusable()) return slot;
+        ArrayList<View> in = new ArrayList<>();
+        slot.addFocusables(in, View.FOCUS_DOWN);
+        return in.isEmpty() ? null : in.get(0);
     }
 
     /** Margem lateral (padrão: {@link Theme#EDGE}), para fileiras dentro de painéis. */
@@ -80,7 +119,7 @@ public final class Shelf extends LinearLayout {
         h.setPadding(0, 0, 0, 0);
         head.addView(h, new LinearLayout.LayoutParams(-2, -2));
         final GlassButton b = new GlassButton(c, "");
-        b.setContentDescription("Mostrar ou esconder a fileira");
+        b.setContentDescription("Mostrar ou ocultar a fileira");
         LinearLayout.LayoutParams bl = new LinearLayout.LayoutParams(-2, -2);
         bl.leftMargin = Theme.dp(14);
         head.addView(b, bl);
@@ -126,6 +165,25 @@ public final class Shelf extends LinearLayout {
 
         @Override
         protected int computeScrollDeltaToGetChildRectOnScreen(Rect rect) { return 0; }
+
+        /** ← no primeiro e → no último card ficam na fileira (não pulam para a fileira de baixo). */
+        @Override
+        public boolean dispatchKeyEvent(android.view.KeyEvent e) {
+            int k = e.getKeyCode();
+            if (e.getAction() == android.view.KeyEvent.ACTION_DOWN
+                    && (k == android.view.KeyEvent.KEYCODE_DPAD_RIGHT || k == android.view.KeyEvent.KEYCODE_DPAD_LEFT)) {
+                View f = findFocus();
+                if (f != null) {
+                    int dir = k == android.view.KeyEvent.KEYCODE_DPAD_RIGHT ? View.FOCUS_RIGHT : View.FOCUS_LEFT;
+                    View next = android.view.FocusFinder.getInstance().findNextFocus(this, f, dir);
+                    if (next == null) {
+                        if (super.dispatchKeyEvent(e)) return true; // o próprio card pode tratar a seta
+                        return true;
+                    }
+                }
+            }
+            return super.dispatchKeyEvent(e);
+        }
 
         @Override
         public void requestChildFocus(View child, View focused) {

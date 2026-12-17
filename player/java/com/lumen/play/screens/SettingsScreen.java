@@ -198,6 +198,12 @@ public final class SettingsScreen implements Screen {
         });
     }
 
+    /** Engrenagem de novo: volta ao mosaico (se um assunto estiver aberto). */
+    public void showGallery() {
+        if (formPanel != null && Store.configured(c)) formPanel.setVisibility(View.GONE);
+        if (open != null) closeSection();
+    }
+
     private void closeSection() {
         String k = open;
         open = null;
@@ -591,7 +597,7 @@ public final class SettingsScreen implements Screen {
         boolean on = Prefs.parentalOn(c), locked = Prefs.locked(c);
         note(parentalPanel, !on ? "Desligado. Ao criar um PIN, categorias adultas (+18, XXX, Adultos…) somem de todas as abas, "
                 + "da busca e do Início."
-                : locked ? "Ligado: o conteúdo adulto está escondido."
+                : locked ? "Ligado: o conteúdo adulto está oculto."
                 : "Desbloqueado até você fechar o app.");
         LinearLayout r = row();
         if (!on) {
@@ -603,7 +609,7 @@ public final class SettingsScreen implements Screen {
             toggle.setOnClickListener(v -> {
                 if (!Prefs.locked(c)) {
                     Prefs.lock();
-                    afterParental("Conteúdo adulto escondido.");
+                    afterParental("Conteúdo adulto oculto.");
                     return;
                 }
                 host.askPin("Digite o PIN", null, pin -> {
@@ -685,6 +691,7 @@ public final class SettingsScreen implements Screen {
             GlassButton b = chip(o[0]);
             b.setOnClickListener(v -> {
                 histKind = o[1];
+                histPage = 0;
                 loadHistory();
             });
             histFilters.add(b);
@@ -698,6 +705,20 @@ public final class SettingsScreen implements Screen {
         p.addView(histList, lp(-1, 14));
         histEmpty = note(p, "Nada assistido por aqui ainda.");
         histEmpty.setVisibility(View.GONE);
+        // Páginas de 20: Voltar / Próxima.
+        histPager = row();
+        histPrev = new GlassButton(c, "‹  Voltar");
+        histNext = new GlassButton(c, "Próxima  ›");
+        histPageText = Theme.text(c, "", Theme.T_CAPTION + 1, Theme.TEXT2, Theme.SEMI);
+        addButton(histPager, histPrev);
+        LinearLayout.LayoutParams pl = new LinearLayout.LayoutParams(-2, -2);
+        pl.leftMargin = Theme.dp(16);
+        histPager.addView(histPageText, pl);
+        addButton(histPager, histNext);
+        ((LinearLayout.LayoutParams) histNext.getLayoutParams()).leftMargin = Theme.dp(16);
+        histPrev.setOnClickListener(v -> { if (histPage > 0) { histPage--; loadHistory(); } });
+        histNext.setOnClickListener(v -> { histPage++; loadHistory(); });
+        p.addView(histPager, lp(-2, 16));
 
         LinearLayout q = panel("Histórico", "Limpar histórico");
         note(q, "Apaga só o histórico de quem está assistindo agora. Favoritos e Minha Lista não mudam.");
@@ -720,6 +741,12 @@ public final class SettingsScreen implements Screen {
         q.addView(r2, lp(-2, 16));
     }
 
+    private static final int HIST_PAGE = 20;
+    private int histPage;
+    private LinearLayout histPager;
+    private GlassButton histPrev, histNext;
+    private TextView histPageText;
+
     /** Recarrega a lista do histórico com o filtro escolhido. */
     private void loadHistory() {
         for (int i = 0; i < histFilters.size(); i++) {
@@ -727,11 +754,19 @@ public final class SettingsScreen implements Screen {
             mark(histFilters.get(i), HIST_KINDS[i][0], k == null ? histKind == null : k.equals(histKind));
         }
         String kind = histKind;
+        int page = histPage;
         Bg.run(() -> {
-            java.util.List<Object[]> rows = Db.get(c).history(kind, 60);
+            java.util.List<Object[]> got = Db.get(c).history(kind, HIST_PAGE + 1, page * HIST_PAGE);
+            boolean more = got.size() > HIST_PAGE;
+            java.util.List<Object[]> rows = more ? got.subList(0, HIST_PAGE) : got;
             Bg.ui(() -> {
-                boolean had = histList.hasFocus();
+                if (rows.isEmpty() && histPage > 0) { histPage--; loadHistory(); return; }
+                boolean had = histList.hasFocus() || histPager.hasFocus();
                 histList.removeAllViews();
+                histPrev.setVisibility(histPage > 0 ? View.VISIBLE : View.INVISIBLE);
+                histNext.setVisibility(more ? View.VISIBLE : View.INVISIBLE);
+                histPageText.setText("Página " + (histPage + 1));
+                histPager.setVisibility(histPage > 0 || more ? View.VISIBLE : View.GONE);
                 for (Object[] h : rows) histList.addView(histRow(h), lp(-1, histList.getChildCount() == 0 ? 0 : 8));
                 histEmpty.setVisibility(rows.isEmpty() ? View.VISIBLE : View.GONE);
                 if (had) {
@@ -1062,8 +1097,8 @@ public final class SettingsScreen implements Screen {
     private TextView hiddenEmpty;
 
     private void buildHidden() {
-        LinearLayout p = panel("Ocultos", "Canais e categorias escondidos");
-        note(p, "Para esconder, segure OK num canal ou numa categoria. Aqui, OK mostra o item de novo.");
+        LinearLayout p = panel("Ocultos", "Canais e categorias ocultos");
+        note(p, "Para ocultar, segure OK num canal ou numa categoria. Aqui, OK mostra o item de novo.");
         hiddenList = new LinearLayout(c);
         hiddenList.setOrientation(LinearLayout.VERTICAL);
         hiddenList.setClipChildren(false);
@@ -1149,7 +1184,7 @@ public final class SettingsScreen implements Screen {
 
     private void buildHomeLayout() {
         LinearLayout p = panel("Início", "Organizar as fileiras");
-        note(p, "Vale para a pessoa que está usando agora. ▲ ▼ mudam a ordem; OK no nome mostra ou esconde a fileira.");
+        note(p, "Vale para a pessoa que está usando agora. ▲ ▼ mudam a ordem; OK no nome mostra ou oculta a fileira.");
         homeRows = new LinearLayout(c);
         homeRows.setOrientation(LinearLayout.VERTICAL);
         homeRows.setClipChildren(false);
@@ -1180,7 +1215,7 @@ public final class SettingsScreen implements Screen {
             GlassButton up = chip("▲");
             GlassButton down = chip("▼");
             GlassButton name = chip((hidden ? "◌  " : "●  ") + com.lumen.play.data.HomeLayout.label(key)
-                    + (hidden ? "  ·  escondida" : ""));
+                    + (hidden ? "  ·  oculta" : ""));
             name.setAlpha(hidden ? 0.6f : 1f);
             up.setEnabled(i > 0);
             up.setFocusable(i > 0);
@@ -1200,7 +1235,7 @@ public final class SettingsScreen implements Screen {
             });
             name.setOnClickListener(v -> {
                 boolean h = com.lumen.play.data.HomeLayout.toggleHidden(c, key);
-                host.hint(com.lumen.play.data.HomeLayout.label(key) + (h ? " escondida do Início" : " voltou ao Início"));
+                host.hint(com.lumen.play.data.HomeLayout.label(key) + (h ? " oculta no Início" : " voltou ao Início"));
                 loadHomeRows(key, 2);
                 host.refreshAll();
             });
