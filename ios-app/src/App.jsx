@@ -320,7 +320,7 @@ export default function App() {
       if (h.type === 'cat') d.pins = d.pins.filter((p) => !(p.kind === h.kind && p.id === h.id));
       return d;
     });
-    say(`${h.name} ocultado. Para mostrar de novo: Ajustes › Ocultos`);
+    say(`${h.name} ocultado. Para mostrar de novo: Ajustes › Filtrar conteúdo`);
   };
   const unhide = (h) =>
     update((d) => {
@@ -631,7 +631,7 @@ export default function App() {
           vlcError = r.error;
           if (unsupportedOnIOS(sources[0])) {
             const go = await dialog.confirm('O vídeo não abriu', {
-              sub: `${vlcError}\n\nDá para rodar o Diagnóstico em Ajustes › Reprodução.`,
+              sub: `${vlcError}\n\nDá para rodar o Diagnóstico em Ajustes › Exibição.`,
               ok: 'Tentar no player web',
             });
             if (!go) return;
@@ -691,7 +691,7 @@ export default function App() {
               } catch {}
             }
             const go = await dialog.confirm('O player nativo não abriu', {
-              sub: `${(e && e.message) || 'Erro desconhecido'}${redir}${vlcError ? `\nVLC: ${vlcError}` : ''}\n\nDá para tentar no player web ou rodar o Diagnóstico em Ajustes › Reprodução.`,
+              sub: `${(e && e.message) || 'Erro desconhecido'}${redir}${vlcError ? `\nVLC: ${vlcError}` : ''}\n\nDá para tentar no player web ou rodar o Diagnóstico em Ajustes › Exibição.`,
               ok: 'Player web',
             });
             if (!go) return;

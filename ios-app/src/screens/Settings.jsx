@@ -134,7 +134,7 @@ function Account({ ctx }) {
   const { account, cat } = ctx;
   const exp = account.exp ? new Date(account.exp * 1000).toLocaleDateString('pt-BR') : '—';
   return (
-    <Panel eyebrow="Sua lista" title="Conta conectada">
+    <Panel eyebrow="Servidor" title="Conta conectada">
       <Row label="Servidor" hint={account.server}>
         <span className="muted">Usuário {account.user}</span>
       </Row>
@@ -871,14 +871,11 @@ function Subtitles({ ctx }) {
 
 const CARDS = [
   ['people', 'Pessoas', (ctx) => (ctx.people.length < 2 ? ctx.person.name : `${ctx.person.name} e mais ${ctx.people.length - 1 === 1 ? '1 pessoa' : `${ctx.people.length - 1} pessoas`}`)],
-  ['account', 'Sua lista', () => 'Conta, atualizar e trocar de lista'],
-  ['playback', 'Reprodução', () => 'Formato dos canais ao vivo e player'],
-  ['timer', 'Timer e automático', (ctx) => `Próximo episódio ${ctx.prefs.autoNext ? `${ctx.prefs.upNextSec || 10} s antes do fim` : 'desligado'} · assistido em ${ctx.prefs.seenPct ? ctx.prefs.seenPct + '%' : 'só no fim'}`],
-  ['parental', 'Controle parental', () => 'PIN para conteúdo adulto'],
-  ['hidden', 'Ocultos', (ctx) => (ctx.pdata.hidden.length ? `${ctx.pdata.hidden.length} oculto(s)` : 'Canais e categorias escondidos')],
-  ['subs', 'Legendas', (ctx) => (ctx.prefs.osKey ? `OpenSubtitles ligado${ctx.prefs.osAuto ? ' · busca sozinha' : ''}` : 'Legendas online (OpenSubtitles)')],
+  ['account', 'Servidor', () => 'Conta, atualizar, capas e trocar de servidor'],
+  ['display', 'Exibição', (ctx) => [`Próximo episódio ${ctx.prefs.autoNext ? `${ctx.prefs.upNextSec || 10} s antes` : 'desligado'}`, ctx.prefs.osKey ? 'legendas online' : 'canais ao vivo e legendas'].join(' · ')],
   ['history', 'Histórico', () => 'O que foi assistido'],
-  ['sync', 'Sincronizar com a TV', () => syncSub()],
+  ['filter', 'Filtrar conteúdo', (ctx) => [ctx.prefs.pin ? 'PIN para adultos' : 'Conteúdo adulto', ctx.pdata.hidden.length ? `${ctx.pdata.hidden.length} oculto(s)` : 'itens ocultos'].join(' · ')],
+  ['sync', 'Sincronização com TV', () => syncSub()],
 ];
 
 function syncSub() {
@@ -903,12 +900,20 @@ export default function Settings({ ctx }) {
         </button>
         {open === 'people' && <People ctx={ctx} />}
         {open === 'account' && <Account ctx={ctx} />}
-        {open === 'playback' && <Playback ctx={ctx} />}
-        {open === 'parental' && <Parental ctx={ctx} />}
-        {open === 'timer' && <Timer ctx={ctx} />}
-        {open === 'hidden' && <Hidden ctx={ctx} />}
+        {open === 'display' && (
+          <>
+            <Playback ctx={ctx} />
+            <Timer ctx={ctx} />
+            <Subtitles ctx={ctx} />
+          </>
+        )}
         {open === 'history' && <History ctx={ctx} />}
-        {open === 'subs' && <Subtitles ctx={ctx} />}
+        {open === 'filter' && (
+          <>
+            <Parental ctx={ctx} />
+            <Hidden ctx={ctx} />
+          </>
+        )}
         {open === 'sync' && <LanSyncPanel ctx={ctx} />}
       </div>
     );
