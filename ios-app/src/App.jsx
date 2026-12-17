@@ -9,9 +9,10 @@ import { peekInfo } from './lib/infocache.js';
 import { indexCatalog, loadCatalog } from './lib/catalog.js';
 import { NativePlayer, VlcPlayer, isNativeIOS, unsupportedOnIOS } from './lib/player.js';
 import * as S from './lib/store.js';
+import { idbClear } from './lib/idb.js';
 import { isAdultCat, isAdultTitle, makeApi } from './lib/xtream.js';
 import { findArt } from './lib/art.js';
-import { saveSubChoice, subsOpts } from './lib/subs.js';
+import { saveSubChoice, subsOpts, lookOpts } from './lib/subs.js';
 import { markDel, syncNow, lanState } from './lib/lansync.js';
 import { castable, downloadKey, extLabel, getDownload, initDownloads, localUrl, queueDownload, removeDownload } from './lib/downloads.js';
 import Catalog from './screens/Catalog.jsx';
@@ -529,7 +530,7 @@ export default function App() {
           sub = await VlcPlayer.addListener('progress', (d) => !isLive && saveProgress(meta, d));
           const res = await VlcPlayer.play({
             url, title, startAt: at, live: isLive, idleMin: prefs.idleMin, airplayHandoff: handoff,
-            ...(isLive ? {} : upNextOpt), ...(isLive ? {} : { subs: subsOpts(prefs, meta, title) }),
+            ...(isLive ? {} : upNextOpt), ...(isLive ? {} : { subs: subsOpts(prefs, meta, title) }), ...lookOpts(prefs),
           });
           if (!isLive && res && res.subs) saveSubChoice(meta, res.subs);
           if (res && res.cast) {
@@ -781,6 +782,25 @@ export default function App() {
       setPersonId('');
     },
     switchPerson: () => setPersonId(''),
+    /** Limpar cache: catálogo, fichas, durações e capas automáticas. Minha Lista, histórico e capas escolhidas à mão ficam. */
+    clearCache: async () => {
+      try {
+        await idbClear();
+      } catch {}
+      ['holos.infoIdx', 'holos.epdur'].forEach((k) => localStorage.removeItem(k));
+      for (let i = localStorage.length - 1; i >= 0; i--) {
+        const k = localStorage.key(i);
+        if (!k || !k.startsWith('holos.p.')) continue;
+        try {
+          const d = JSON.parse(localStorage.getItem(k));
+          if (d && d.art) {
+            d.art = Object.fromEntries(Object.entries(d.art).filter(([, a]) => a && a.manual));
+            localStorage.setItem(k, JSON.stringify(d));
+          }
+        } catch {}
+      }
+      location.reload();
+    },
   };
   ctxRef.current = ctx;
 

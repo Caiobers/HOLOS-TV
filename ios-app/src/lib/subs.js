@@ -48,3 +48,13 @@ export function saveSubChoice(meta, s) {
   if (keys.length > 400) keys.sort((a, b) => (all[a].at || 0) - (all[b].at || 0)).slice(0, keys.length - 400).forEach((x) => delete all[x]);
   localStorage.setItem(STORE, JSON.stringify(all));
 }
+
+/** Aparência da legenda e áudio preferido (Ajustes › Exibição) no formato que o player VLC entende. */
+export const SUB_SIZES = [['s', 'Pequena', 22], ['m', 'Média', 17], ['l', 'Grande', 13], ['xl', 'Muito grande', 10]];
+export const SUB_COLORS = [['white', 'Branca', 0xffffff], ['yellow', 'Amarela', 0xffd60a], ['cyan', 'Ciano', 0x64d2ff], ['green', 'Verde', 0x30d158]];
+export const AUDIO_LANGS = [['', 'Original'], ['por', 'Português'], ['eng', 'Inglês']];
+export function lookOpts(prefs) {
+  const size = SUB_SIZES.find((x) => x[0] === prefs.subSize) || SUB_SIZES[1];
+  const color = SUB_COLORS.find((x) => x[0] === prefs.subColor) || SUB_COLORS[0];
+  return { subSize: size[2], subColor: color[2], audioLang: prefs.audioLang || '' };
+}

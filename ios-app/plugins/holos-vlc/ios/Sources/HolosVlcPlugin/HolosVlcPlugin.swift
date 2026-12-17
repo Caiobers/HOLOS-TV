@@ -230,6 +230,9 @@ public class HolosVlcPlugin: CAPPlugin, CAPBridgedPlugin {
         options.upNext = call.getString("upNext")
         options.upNextSeries = call.getString("upNextSeries") ?? ""
         options.upNextSec = call.getInt("upNextSec") ?? 0
+        options.subSize = call.getInt("subSize") ?? 0
+        options.subColor = call.getInt("subColor") ?? 0xFFFFFF
+        options.audioLang = call.getString("audioLang") ?? ""
         if let subs = call.getObject("subs") {
             options.subs = subs.reduce(into: [String: Any]()) { $0[$1.key] = $1.value }
         }

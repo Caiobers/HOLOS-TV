@@ -1048,3 +1048,9 @@ h2 { font-size: 22px; font-weight: 700; letter-spacing: -0.02em; }
 .hist-bar button { padding: 8px 14px; border-radius: 999px; background: rgba(255, 255, 255, 0.1); color: #fff; font-size: 15px; display: inline-flex; align-items: center; gap: 6px; }
 .hist-bar button.danger { background: #ff453a; }
 .hist-bar button:disabled { opacity: 0.4; }
+
+/* Exibição › Legendas: amostra da cor e subtítulo dentro do painel */
+.sub-dot { display: inline-block; width: 12px; height: 12px; border-radius: 50%; border: 1px solid rgba(255, 255, 255, 0.4); margin-right: 6px; vertical-align: -1px; }
+.hist-pages { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 14px; }
+.hist-pages .pill { display: inline-flex; align-items: center; gap: 4px; }
+.hist-pages .pill:disabled { opacity: 0.35; }
