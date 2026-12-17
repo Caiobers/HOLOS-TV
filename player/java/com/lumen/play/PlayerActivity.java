@@ -1006,7 +1006,7 @@ public final class PlayerActivity extends Activity {
             if (OnlineSubs.ready(this)) {
                 optionKeep(online != null ? "Trocar legenda online…" : "Buscar legenda online…", this::showOnlinePanel);
             } else {
-                panel.addView(note("Legenda online: coloque a chave do OpenSubtitles em Ajustes › Legendas"));
+                panel.addView(note("Legenda online: coloque a chave do OpenSubtitles em Ajustes › Exibição"));
             }
         }
         if (online != null) {

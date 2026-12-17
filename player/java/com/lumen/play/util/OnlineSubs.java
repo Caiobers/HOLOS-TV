@@ -27,7 +27,7 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
- * Legendas online do OpenSubtitles (api.opensubtitles.com), com a chave pessoal da pessoa (Ajustes › Legendas).
+ * Legendas online do OpenSubtitles (api.opensubtitles.com), com a chave pessoal da pessoa (Ajustes › Exibição).
  * Busca por título (e pelo id do TMDB quando há chave do TMDB), em português do Brasil e depois inglês.
  * Cada legenda baixada fica guardada em files/subs, então rever o título não gasta o limite diário de downloads.
  * A escolha (arquivo + ajuste de sincronia) fica guardada por título.
@@ -321,8 +321,8 @@ public final class OnlineSubs {
             json = post(c, "/download", body, true);
         } catch (HttpError e) {
             if (e.code == 406 || e.code == 429) throw new IOException("Limite diário de legendas do OpenSubtitles atingido. Tente amanhã"
-                    + (hasLogin(c) ? "." : " ou coloque sua conta em Ajustes › Legendas para subir o limite."));
-            if (e.code == 401 || e.code == 403) throw new IOException("O OpenSubtitles recusou a chave. Confira em Ajustes › Legendas.");
+                    + (hasLogin(c) ? "." : " ou coloque sua conta em Ajustes › Exibição para subir o limite."));
+            if (e.code == 401 || e.code == 403) throw new IOException("O OpenSubtitles recusou a chave. Confira em Ajustes › Exibição.");
             throw new IOException("Não deu para baixar a legenda (erro " + e.code + ").");
         }
         String link;

@@ -409,7 +409,7 @@ public final class LiveScreen implements Screen {
                     () -> Bg.run(() -> {
                         Db.get(c).setHidden(Db.LIVE, "cat", cid, name, true);
                         Bg.ui(() -> {
-                            host.hint(name + " foi ocultada. Para ver de novo: Ajustes › Ocultos.");
+                            host.hint(name + " foi ocultada. Para ver de novo: Ajustes › Filtrar conteúdo.");
                             if (cid.equals(currentCid)) currentCid = Db.CAT_ALL;
                             load();
                         });
@@ -650,7 +650,7 @@ public final class LiveScreen implements Screen {
                     () -> Bg.run(() -> {
                         Db.get(c).setHidden(Db.LIVE, "item", m.skey, m.title, true);
                         Bg.ui(() -> {
-                            host.hint(m.title + " foi ocultado. Para ver de novo: Ajustes › Ocultos.");
+                            host.hint(m.title + " foi ocultado. Para ver de novo: Ajustes › Filtrar conteúdo.");
                             loadChannels();
                         });
                     })

@@ -200,13 +200,13 @@ public final class MyListScreen implements Screen {
             }
             if (wide) {
                 slot.card.setOnLongClickListener(v -> {
-                    TitleMenu.continuing(c, host, m, this::reload);
+                    TitleMenu.continuing(c, host, m, this::reload, "Remover da lista");
                     return true;
                 });
                 s.add(slot);
                 continue;
             }
-            // Segurar: Remover da Minha Lista ou Trocar capa (como no iPad).
+            // Segurar: Ir para Episódios (série), Remover da lista ou Trocar capa (como no iPad).
             slot.card.setOnLongClickListener(v -> {
                 TitleMenu.list(c, host, m, this::reload);
                 return true;

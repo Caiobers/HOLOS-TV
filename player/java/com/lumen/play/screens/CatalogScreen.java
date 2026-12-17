@@ -355,7 +355,7 @@ public final class CatalogScreen implements Screen {
                     () -> Bg.run(() -> {
                         Db.get(c).setHidden(kind, "cat", cid, name, true);
                         Bg.ui(() -> {
-                            host.hint(name + " foi ocultada. Para ver de novo: Ajustes › Ocultos.");
+                            host.hint(name + " foi ocultada. Para ver de novo: Ajustes › Filtrar conteúdo.");
                             if (cid.equals(currentCid)) currentCid = Db.CAT_ALL;
                             load();
                         });
