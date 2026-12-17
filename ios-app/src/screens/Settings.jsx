@@ -519,14 +519,22 @@ function Parental({ ctx }) {
 
 const TYPE_LABEL = { movie: 'Filme', series: 'Série', live: 'Canal' };
 
+/** Histórico em páginas de até 20 títulos (Voltar / Próxima). */
+const HIST_PAGE = 20;
+
 function History({ ctx }) {
   const { pdata, cat } = ctx;
   const [f, setF] = useState('all');
-  const list = Object.entries(pdata.history)
+  const [page, setPage] = useState(0);
+  const all = Object.entries(pdata.history)
     .filter(([k]) => !k.startsWith('ep:'))
     .map(([, v]) => v)
     .filter((h) => f === 'all' || h.type === f)
     .sort((a, b) => b.at - a.at);
+  const pages = Math.max(1, Math.ceil(all.length / HIST_PAGE));
+  const pg = Math.min(page, pages - 1);
+  const list = all.slice(pg * HIST_PAGE, pg * HIST_PAGE + HIST_PAGE);
+  const go = (n) => (setSel(null), setSwiped(null), setPage(n));
   const open = (h) => {
     if (h.type === 'live') {
       const ch = cat.byKey.get(h.key);
@@ -567,7 +575,7 @@ function History({ ctx }) {
             ['series', 'Séries'],
             ['live', 'Canais'],
           ].map(([k, l]) => (
-            <Pill key={k} on={f === k} onClick={() => setF(k)}>
+            <Pill key={k} on={f === k} onClick={() => (setF(k), setPage(0))}>
               {f === k ? '✓ ' : ''}
               {l}
             </Pill>
@@ -606,6 +614,19 @@ function History({ ctx }) {
           ))}
           {!list.length && <div className="muted center">Nada por aqui ainda.</div>}
         </div>
+        {pages > 1 && (
+          <div className="hist-pages">
+            <button className="pill" disabled={pg === 0} onClick={() => go(pg - 1)}>
+              <Icon name="chevronLeft" size={16} /> Voltar
+            </button>
+            <span className="muted small">
+              Página {pg + 1} de {pages} · {all.length} títulos
+            </span>
+            <button className="pill" disabled={pg >= pages - 1} onClick={() => go(pg + 1)}>
+              Próxima <Icon name="chevronRight" size={16} />
+            </button>
+          </div>
+        )}
       </Panel>
       <Panel eyebrow="Histórico" title="Limpar histórico">
         <div className="row-gap wrap">
