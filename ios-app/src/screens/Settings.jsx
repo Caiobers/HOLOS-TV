@@ -203,6 +203,7 @@ function ArtRefresh({ ctx }) {
       value: key,
       placeholder: 'Chave da API (v3)',
       maxLength: 64,
+      raw: true,
     });
     if (v === null) return;
     ctx.setPrefs({ ...ctx.prefs, tmdbKey: v.trim() });
@@ -875,7 +876,7 @@ function Subtitles({ ctx }) {
   const ask = async (k, title, sub, opts = {}) => {
     const v = await dialog.prompt(title, { sub, value: opts.secure ? '' : prefs[k] || '', maxLength: 80, ...opts });
     if (v === null) return;
-    set({ [k]: v.trim() });
+    set({ [k]: k === 'osPass' ? v : v.trim() });
     setRes('');
   };
   const test = async () => {
@@ -912,10 +913,10 @@ function Subtitles({ ctx }) {
         inglês. A legenda escolhida e a sincronia (±0,5 s) ficam guardadas para cada título.
       </p>
       <Row label="Chave da API do OpenSubtitles" hint={prefs.osKey ? 'Salva neste aparelho.' : 'Grátis: crie uma conta em opensubtitles.com › API consumers › New consumer e copie a "API key".'}>
-        <Pill onClick={() => ask('osKey', 'Chave da API', 'Cole a "API key" do OpenSubtitles.', { placeholder: 'API key' })}>{prefs.osKey ? 'Trocar chave' : 'Adicionar chave'}</Pill>
+        <Pill onClick={() => ask('osKey', 'Chave da API', 'Cole a "API key" do OpenSubtitles.', { placeholder: 'API key', raw: true })}>{prefs.osKey ? 'Trocar chave' : 'Adicionar chave'}</Pill>
       </Row>
       <Row label="Login (opcional)" hint={prefs.osUser ? `Conta: ${prefs.osUser}. Mais downloads por dia.` : 'Sem login dá para baixar algumas legendas por dia; com login, mais.'}>
-        <Pill onClick={() => ask('osUser', 'Usuário do OpenSubtitles', 'Deixe vazio para sair.', { placeholder: 'Usuário' })}>{prefs.osUser ? 'Trocar usuário' : 'Usuário'}</Pill>
+        <Pill onClick={() => ask('osUser', 'Usuário do OpenSubtitles', 'Deixe vazio para sair.', { placeholder: 'Usuário', raw: true })}>{prefs.osUser ? 'Trocar usuário' : 'Usuário'}</Pill>
         <Pill onClick={() => ask('osPass', 'Senha do OpenSubtitles', 'Fica só neste aparelho.', { placeholder: 'Senha', secure: true })}>{prefs.osPass ? 'Trocar senha' : 'Senha'}</Pill>
       </Row>
       <Row label="Testar" hint={res || 'Confere a chave e o login.'}>

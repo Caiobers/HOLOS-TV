@@ -468,9 +468,9 @@ export const dialog = {
   choose: (title, { sub = '', options = [] } = {}) =>
     new Promise((resolve) => (pushDialog ? pushDialog({ kind: 'choose', title, sub, options, resolve }) : resolve(options[0] ? options[0].value : null))),
   /** Promise<string|null> */
-  prompt: (title, { sub = '', value = '', placeholder = '', ok = 'OK', numeric = false, secure = false, maxLength = 40 } = {}) =>
+  prompt: (title, { sub = '', value = '', placeholder = '', ok = 'OK', numeric = false, secure = false, maxLength = 40, raw = false } = {}) =>
     new Promise((resolve) =>
-      pushDialog ? pushDialog({ kind: 'prompt', title, sub, value, placeholder, ok, numeric, secure, maxLength, resolve }) : resolve(window.prompt(title, value)),
+      pushDialog ? pushDialog({ kind: 'prompt', title, sub, value, placeholder, ok, numeric, secure, maxLength, raw, resolve }) : resolve(window.prompt(title, value)),
     ),
 };
 
@@ -514,7 +514,11 @@ export function DialogHost() {
               type={d.secure ? 'password' : 'text'}
               // Números: teclado próprio abaixo (o iPad não tem teclado só de números); o do sistema não abre.
               inputMode={d.numeric ? 'none' : undefined}
-              autoComplete={d.numeric ? 'one-time-code' : undefined}
+              autoComplete={d.numeric ? 'one-time-code' : d.raw || d.secure ? 'off' : undefined}
+              // Chaves, usuários e senhas: sem letra maiúscula automática nem correção (o iPad mudava "caio" para "Caio").
+              autoCapitalize={d.raw || d.secure ? 'none' : undefined}
+              autoCorrect={d.raw || d.secure ? 'off' : undefined}
+              spellCheck={d.raw || d.secure ? false : undefined}
               onChange={(e) => setVal(d.numeric ? e.target.value.replace(/\D/g, '') : e.target.value)}
             />
           )}

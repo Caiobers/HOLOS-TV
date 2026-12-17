@@ -47,6 +47,8 @@ struct HolosSubResult {
 enum HolosSubs {
     private static let base = "https://api.opensubtitles.com/api/v1"
     private static var token: String?
+    /// Depois do login o OpenSubtitles pode indicar outro servidor (base_url, ex.: contas VIP).
+    private static var tokenBase = ""
     private static var tokenUser = ""
     private static var tokenAt = Date.distantPast
 
@@ -73,7 +75,8 @@ enum HolosSubs {
 
     private static func request(_ path: String, method: String = "GET", body: [String: Any]? = nil, cfg: HolosSubsConfig,
                                 auth: Bool, done: @escaping ([String: Any]?, String?) -> Void) {
-        guard let u = URL(string: base + path) else { return done(nil, "Endereço inválido") }
+        let host = auth && token != nil && !tokenBase.isEmpty ? "https://\(tokenBase)/api/v1" : base
+        guard let u = URL(string: host + path) else { return done(nil, "Endereço inválido") }
         var r = URLRequest(url: u, timeoutInterval: 20)
         r.httpMethod = method
         r.setValue(cfg.key, forHTTPHeaderField: "Api-Key")
@@ -89,7 +92,11 @@ enum HolosSubs {
             let json = data.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }
             DispatchQueue.main.async {
                 if let err = err { return done(nil, err.localizedDescription) }
-                if code == 401 || code == 403 { return done(json, "A chave ou o login do OpenSubtitles foi recusado.") }
+                if code == 401 || code == 403 {
+                    let m = (json?["message"] as? String) ?? ""
+                    if auth { token = nil }
+                    return done(json, path == "/login" || path == "/infos/user" ? "Usuário ou senha do OpenSubtitles não entraram." + (m.isEmpty ? "" : " (\(m))") : "O OpenSubtitles recusou a chave da API.")
+                }
                 if code == 406 || code == 429 {
                     let m = (json?["message"] as? String) ?? "Limite de downloads do OpenSubtitles atingido por hoje."
                     return done(json, m)
@@ -104,9 +111,13 @@ enum HolosSubs {
     private static func ensureLogin(_ cfg: HolosSubsConfig, done: @escaping (String?) -> Void) {
         guard !cfg.user.isEmpty, !cfg.pass.isEmpty else { return done(nil) }
         if token != nil, tokenUser == cfg.user, Date().timeIntervalSince(tokenAt) < 20 * 3600 { return done(nil) }
-        request("/login", method: "POST", body: ["username": cfg.user, "password": cfg.pass], cfg: cfg, auth: false) { j, err in
-            if let t = j?["token"] as? String {
+        token = nil
+        request("/login", method: "POST", body: ["username": cfg.user.trimmingCharacters(in: .whitespaces), "password": cfg.pass], cfg: cfg, auth: false) { j, err in
+            if let t = j?["token"] as? String, !t.isEmpty {
                 token = t
+                var b = (j?["base_url"] as? String) ?? ""
+                if let r = b.range(of: "://") { b = String(b[r.upperBound...]) }
+                tokenBase = b.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
                 tokenUser = cfg.user
                 tokenAt = Date()
                 done(nil)
@@ -119,9 +130,15 @@ enum HolosSubs {
     /// Confere a chave (e o login, se houver) com uma busca pequena.
     static func test(_ cfg: HolosSubsConfig, done: @escaping (String?) -> Void) {
         guard !cfg.key.isEmpty else { return done("Falta a chave da API.") }
-        ensureLogin(cfg) { err in
+        // Primeiro só a chave; depois, se houver, o login (com token novo).
+        request("/infos/formats", cfg: cfg, auth: false) { _, err in
             if let err = err { return done(err) }
-            request("/subtitles?query=matrix&languages=pt-br", cfg: cfg, auth: true) { _, err in done(err) }
+            guard !cfg.user.isEmpty, !cfg.pass.isEmpty else { return done(nil) }
+            token = nil
+            ensureLogin(cfg) { err in
+                if let err = err { return done("A chave funciona, mas o login não: " + err) }
+                request("/infos/user", cfg: cfg, auth: true) { _, err in done(err) }
+            }
         }
     }
 
