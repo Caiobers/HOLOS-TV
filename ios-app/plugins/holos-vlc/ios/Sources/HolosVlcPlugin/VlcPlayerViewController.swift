@@ -20,13 +20,23 @@ final class VlcPlayerViewController: UIViewController, UIGestureRecognizerDelega
         var upNext: String? = nil
         var upNextSeries: String = ""
         var upNextSec: Int = 0
+        /// Legendas: chave do OpenSubtitles, nome/ano/episódio para buscar e a escolha guardada deste título.
+        var subs: [String: Any]? = nil
     }
 
     var onProgress: (([String: Any]) -> Void)?
     var onFinish: (([String: Any], String?) -> Void)?
 
     private let opts: Options
-    private let player = VLCMediaPlayer()
+    // Fonte das legendas: o padrão do VLC aponta para um arquivo que não existe mais no iOS
+    // (/System/Library/Fonts/HelveticaNeue.dfont) e as legendas de texto não apareciam.
+    private let player = VLCMediaPlayer(options: ["--freetype-font=HelveticaNeue"])
+    private lazy var subCfg = HolosSubsConfig(opts.subs)
+    private var subApplied = false
+    private var subTouched = false
+    private var subFile = ""
+    private weak var tracksButton: UIButton?
+    private var flashWork: DispatchWorkItem?
     private var media: VLCMedia?
     private let videoView = UIView()
     private let catcher = UIView()
@@ -251,6 +261,7 @@ final class VlcPlayerViewController: UIViewController, UIGestureRecognizerDelega
             self?.trackMenu() ?? []
         }
         stack.addArrangedSubview(tracks)
+        tracksButton = tracks
 
         // Um só botão de Transmitir: abre o card (iPad, Holos TV, Google Cast e AirPlay) dentro do player.
         castButton.translatesAutoresizingMaskIntoConstraints = false
@@ -436,6 +447,8 @@ final class VlcPlayerViewController: UIViewController, UIGestureRecognizerDelega
         var subs: [UIMenuElement] = [
             UIAction(title: "Desligadas", state: subCurrent < 0 ? .on : .off) { [weak self] _ in
                 self?.player.currentVideoSubTitleIndex = -1
+                self?.subTouched = true
+                self?.subFile = ""
             }
         ]
         subs += pairs(player.videoSubTitlesNames, player.videoSubTitlesIndexes)
@@ -443,12 +456,143 @@ final class VlcPlayerViewController: UIViewController, UIGestureRecognizerDelega
             .map { id, name in
                 UIAction(title: name, state: id == subCurrent ? .on : .off) { [weak self] _ in
                     self?.player.currentVideoSubTitleIndex = id
+                    self?.subTouched = true
+                    if self?.subFile.isEmpty == false, !name.lowercased().contains(".srt") { self?.subFile = "" }
                 }
             }
+        if !opts.live {
+            subs.append(UIAction(title: "Buscar legenda online…", image: UIImage(systemName: "magnifyingglass")) { [weak self] _ in
+                self?.searchOnline()
+            })
+        }
         let audioMenu = UIMenu(title: "Áudio", image: UIImage(systemName: "waveform"), options: .displayInline,
                                children: audio.isEmpty ? [UIAction(title: "Padrão", attributes: .disabled) { _ in }] : audio)
         let subMenu = UIMenu(title: "Legendas", image: UIImage(systemName: "captions.bubble"), options: .displayInline, children: subs)
-        return [audioMenu, subMenu]
+        guard subCurrent >= 0 else { return [audioMenu, subMenu] }
+        // Sincronia da legenda (fica guardada para este título).
+        let d = player.currentVideoSubTitleDelay / 1000
+        let label = d == 0 ? "em dia" : String(format: "%@%.1f s", d > 0 ? "+" : "−", abs(Double(d)) / 1000).replacingOccurrences(of: ".", with: ",")
+        let sync = UIMenu(title: "Sincronia da legenda (\(label))", image: UIImage(systemName: "clock.arrow.2.circlepath"), options: .displayInline, children: [
+            UIAction(title: "Adiantar 0,5 s", image: UIImage(systemName: "backward")) { [weak self] _ in self?.shiftSub(-500) },
+            UIAction(title: "Atrasar 0,5 s", image: UIImage(systemName: "forward")) { [weak self] _ in self?.shiftSub(500) },
+            UIAction(title: "Zerar", attributes: d == 0 ? .disabled : []) { [weak self] _ in self?.shiftSub(nil) }
+        ])
+        return [audioMenu, subMenu, sync]
+    }
+
+    // MARK: Legendas (guardadas por título, online pelo OpenSubtitles)
+
+    private func flash(_ text: String, seconds: Double = 2.2) {
+        flashWork?.cancel()
+        skipFlash.text = text
+        skipFlash.alpha = 1
+        let w = DispatchWorkItem { [weak self] in
+            UIView.animate(withDuration: 0.4) { self?.skipFlash.alpha = 0 }
+        }
+        flashWork = w
+        DispatchQueue.main.asyncAfter(deadline: .now() + seconds, execute: w)
+    }
+
+    private func shiftSub(_ ms: Int?) {
+        let now = player.currentVideoSubTitleDelay / 1000
+        let next = ms.map { now + $0 } ?? 0
+        player.currentVideoSubTitleDelay = next * 1000
+        subTouched = true
+        let s = Double(next) / 1000
+        flash(next == 0 ? "Legenda em dia" : String(format: "Legenda %@%.1f s", next > 0 ? "+" : "−", abs(s)).replacingOccurrences(of: ".", with: ","))
+        keepControls()
+    }
+
+    private func subPairs() -> [(Int32, String)] {
+        pairs(player.videoSubTitlesNames, player.videoSubTitlesIndexes).filter { $0.0 >= 0 }
+    }
+
+    private func addSub(_ url: URL, file: String) {
+        player.addPlaybackSlave(url, type: .subtitle, enforce: true)
+        subFile = file
+        subTouched = true
+    }
+
+    private static func isPortuguese(_ s: String) -> Bool {
+        let l = s.lowercased()
+        return l.contains("portug") || l.contains("brazil") || l.contains("brasil") || l.contains("pt-br") || l.contains("[pt") || l.contains("[por") || l.hasPrefix("por") || l.contains("(pt")
+    }
+
+    /// Aplica a escolha guardada deste título (ou procura sozinha), uma vez, quando as faixas já existem.
+    private func applySavedSubs() {
+        subApplied = true
+        if subCfg.delayMs != 0 { player.currentVideoSubTitleDelay = subCfg.delayMs * 1000 }
+        if !subCfg.file.isEmpty {
+            let u = HolosSubs.url(for: subCfg.file)
+            if FileManager.default.fileExists(atPath: u.path) { return addSub(u, file: subCfg.file) }
+        }
+        if subCfg.track == "off" {
+            player.currentVideoSubTitleIndex = -1
+            subTouched = true
+            return
+        }
+        if !subCfg.track.isEmpty, let id = subPairs().first(where: { $0.1 == subCfg.track })?.0 {
+            player.currentVideoSubTitleIndex = id
+            subTouched = true
+            return
+        }
+        guard subCfg.auto, !subCfg.key.isEmpty, !opts.live else { return }
+        let audio = pairs(player.audioTrackNames, player.audioTrackIndexes).filter { $0.0 >= 0 }.map { $0.1 }
+        // Áudio em português ou legenda em português já no arquivo: não precisa buscar.
+        if audio.contains(where: VlcPlayerViewController.isPortuguese) || subPairs().contains(where: { VlcPlayerViewController.isPortuguese($0.1) }) { return }
+        HolosSubs.search(subCfg) { [weak self] list, _ in
+            guard let self = self, !self.finished, let best = list.first(where: { $0.lang.lowercased().hasPrefix("pt") }) else { return }
+            HolosSubs.download(best.fileId, cfg: self.subCfg) { [weak self] url, _ in
+                guard let self = self, !self.finished, let url = url, self.player.currentVideoSubTitleIndex < 0 else { return }
+                self.addSub(url, file: url.lastPathComponent)
+                self.flash("Legenda em português aplicada")
+            }
+        }
+    }
+
+    private func searchOnline() {
+        guard !subCfg.key.isEmpty else {
+            let a = UIAlertController(title: "Legendas online", message: "Adicione a chave do OpenSubtitles em Ajustes › Legendas (é grátis em opensubtitles.com).", preferredStyle: .alert)
+            a.addAction(UIAlertAction(title: "OK", style: .default))
+            present(a, animated: true)
+            return
+        }
+        flash("Procurando legendas…", seconds: 20)
+        HolosSubs.search(subCfg) { [weak self] list, err in
+            guard let self = self, !self.finished else { return }
+            self.flashWork?.cancel()
+            self.skipFlash.alpha = 0
+            if list.isEmpty {
+                let a = UIAlertController(title: "Legendas online", message: err ?? "Nenhuma legenda encontrada.", preferredStyle: .alert)
+                a.addAction(UIAlertAction(title: "OK", style: .default))
+                self.present(a, animated: true)
+                return
+            }
+            let sheet = UIAlertController(title: "Legendas online", message: "OpenSubtitles · \(self.subCfg.query)", preferredStyle: .actionSheet)
+            for r in list.prefix(14) {
+                let lang = HolosSubs.langLabel(r.lang)
+                sheet.addAction(UIAlertAction(title: "\(lang) · \(r.name)", style: .default) { [weak self] _ in
+                    guard let self = self else { return }
+                    self.flash("Baixando legenda…", seconds: 20)
+                    HolosSubs.download(r.fileId, cfg: self.subCfg) { [weak self] url, err in
+                        guard let self = self, !self.finished else { return }
+                        if let url = url {
+                            self.addSub(url, file: url.lastPathComponent)
+                            self.flash("Legenda aplicada: \(lang)")
+                        } else {
+                            self.flash(err ?? "Não deu para baixar a legenda", seconds: 4)
+                        }
+                    }
+                })
+            }
+            sheet.addAction(UIAlertAction(title: "Cancelar", style: .cancel))
+            if let pop = sheet.popoverPresentationController {
+                pop.sourceView = self.tracksButton ?? self.view
+                pop.sourceRect = (self.tracksButton ?? self.view).bounds
+            }
+            self.present(sheet, animated: true)
+            self.keepControls()
+        }
     }
 
     private func speedMenu() -> [UIMenuElement] {
@@ -771,7 +915,19 @@ final class VlcPlayerViewController: UIViewController, UIGestureRecognizerDelega
         let dur = Double(media?.length.intValue ?? 0) / 1000
         let start = everPlayed ? max(0, pos) : opts.startAt
         return ["position": start, "duration": max(0, dur), "ended": ended, "engine": "vlc", "airplay": airplay, "cast": castRequested, "castDevice": castDevice ?? NSNull(),
-                "next": upGo && ended, "noNext": upDismissed]
+                "next": upGo && ended, "noNext": upDismissed, "subs": subState()]
+    }
+
+    /// Escolha de legenda para o JS guardar por título (só quando o usuário mexeu ou algo foi aplicado).
+    private func subState() -> Any {
+        guard subTouched else { return NSNull() }
+        let idx = player.currentVideoSubTitleIndex
+        let name = subPairs().first(where: { $0.0 == idx })?.1 ?? ""
+        return [
+            "file": idx >= 0 ? subFile : "",
+            "track": idx < 0 ? "off" : (subFile.isEmpty ? name : ""),
+            "delay": player.currentVideoSubTitleDelay / 1000
+        ] as [String: Any]
     }
 
     private func update() {
@@ -782,6 +938,7 @@ final class VlcPlayerViewController: UIViewController, UIGestureRecognizerDelega
         let playing = player.isPlaying
 
         if playing && timeMs > 0 { everPlayed = true }
+        if everPlayed && !subApplied && !reopening && timeMs > 1500 { applySavedSubs() }
 
         // Reabrindo: espera o tempo voltar a andar (ou tenta de novo se não vier em 25 s).
         if reopening {

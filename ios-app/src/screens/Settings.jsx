@@ -1,7 +1,7 @@
 import { ART_SOURCES, findArt } from '../lib/art.js';
 import React, { useEffect, useState } from 'react';
 import { Avatar, Icon, Pill, dialog, haptic, pickPhoto } from '../components/ui.jsx';
-import { NativePlayer, capabilities, isNativeIOS } from '../lib/player.js';
+import { NativePlayer, VlcPlayer, capabilities, isNativeIOS } from '../lib/player.js';
 import { COLORS, fmtAgo, isFinished, newPerson } from '../lib/store.js';
 import { playLive, resume } from '../lib/actions.js';
 import { findTvs, forgetTv, lanState, pairFinish, pairStart, setAuto, setPersonMap, tvUserFor, useLanSync } from '../lib/lansync.js';
@@ -509,6 +509,18 @@ function History({ ctx }) {
     } else if (!isFinished(h)) resume(ctx, h);
     else ctx.open(cat.byKey.get(h.key) || h);
   };
+  const [sel, setSel] = useState(null); // modo seleção: chaves marcadas
+  const [swiped, setSwiped] = useState(null); // linha com a lixeira aparecendo
+  const removeSel = async () => {
+    if (!sel.length) return;
+    if (!(await dialog.confirm(`Apagar ${sel.length === 1 ? '1 título' : sel.length + ' títulos'} do histórico?`, { ok: 'Apagar', danger: true }))) return;
+    ctx.update((d) => {
+      for (const k of sel) if (d.history[k]) ctx.forgetIn(d, k);
+      return d;
+    });
+    haptic('success');
+    setSel(null);
+  };
   const clear = async (type, label) => {
     if (!(await dialog.confirm(`Apagar ${label} do histórico de ${ctx.person.name}?`, { ok: 'Apagar', danger: true }))) return;
     ctx.update((d) => {
@@ -522,7 +534,7 @@ function History({ ctx }) {
   return (
     <>
       <Panel eyebrow="Histórico" title="O que você assistiu">
-        <p className="muted small">Histórico de quem está assistindo agora. Toque para abrir de novo; segure para tirar da lista.</p>
+        <p className="muted small">Histórico de quem está assistindo agora. Toque para abrir de novo. Deslize para o lado para apagar; segure para selecionar vários.</p>
         <div className="row-gap wrap">
           {[
             ['all', 'Tudo'],
@@ -536,9 +548,36 @@ function History({ ctx }) {
             </Pill>
           ))}
         </div>
+        {sel && (
+          <div className="hist-bar glass">
+            <button onClick={() => setSel(null)}>Cancelar</button>
+            <span>{sel.length ? `${sel.length} selecionado${sel.length > 1 ? 's' : ''}` : 'Selecione os títulos'}</span>
+            <button onClick={() => setSel(sel.length === list.length ? [] : list.map((h) => h.key))}>
+              {sel.length === list.length ? 'Nenhum' : 'Todos'}
+            </button>
+            <button className="danger" disabled={!sel.length} onClick={removeSel}>
+              <Icon name="trash" size={18} /> Apagar
+            </button>
+          </div>
+        )}
         <div className="hist">
           {list.map((h) => (
-            <HistRow key={h.key} h={h} onOpen={() => open(h)} onRemove={async () => (await dialog.confirm(`Tirar ${h.name} do histórico?`, { ok: 'Tirar', danger: true })) && ctx.forget(h.key)} />
+            <HistRow
+              key={h.key}
+              h={h}
+              onOpen={() => open(h)}
+              onDelete={() => {
+                haptic('medium');
+                setSwiped(null);
+                ctx.forget(h.key);
+              }}
+              selecting={!!sel}
+              selected={!!sel && sel.includes(h.key)}
+              onToggle={() => (haptic('light'), setSel((cur) => (cur.includes(h.key) ? cur.filter((k) => k !== h.key) : [...cur, h.key])))}
+              onLong={() => (setSwiped(null), setSel((cur) => (cur ? cur : [h.key])))}
+              swiped={swiped === h.key}
+              setSwiped={(v) => setSwiped(v ? h.key : null)}
+            />
           ))}
           {!list.length && <div className="muted center">Nada por aqui ainda.</div>}
         </div>
@@ -555,32 +594,102 @@ function History({ ctx }) {
   );
 }
 
-function HistRow({ h, onOpen, onRemove }) {
-  const t = React.useRef(0);
-  const long = React.useRef(false);
+/**
+ * Linha do histórico: deslizar para a esquerda mostra a lixeira; segurar liga a seleção (caixinhas) para
+ * apagar vários de uma vez.
+ */
+function HistRow({ h, onOpen, onDelete, selecting, selected, onToggle, onLong, swiped, setSwiped }) {
+  const g = React.useRef(null);
+  const [dx, setDx] = useState(null); // deslocamento enquanto arrasta
+  const OPEN = -92;
+  const base = swiped ? OPEN : 0;
+  const x = dx != null ? dx : base;
   const pct = h.dur ? Math.round((h.pos / h.dur) * 100) : 0;
   const sub = [h.epLabel && h.epLabel.replace('E', ' · E'), pct ? `${pct}% assistido` : '', h.type === 'live' && h.num ? `Canal ${h.num}` : '']
     .filter(Boolean)
     .join('  ·  ');
+  const down = (e) => {
+    g.current = { x: e.clientX, y: e.clientY, drag: false, long: false, moved: false };
+    clearTimeout(g.current.t);
+    g.current.t = setTimeout(() => {
+      if (g.current && !g.current.moved) {
+        g.current.long = true;
+        haptic('medium');
+        onLong();
+      }
+    }, 550);
+  };
+  const move = (e) => {
+    const s = g.current;
+    if (!s) return;
+    const mx = e.clientX - s.x;
+    const my = e.clientY - s.y;
+    if (Math.abs(mx) > 6 || Math.abs(my) > 6) {
+      s.moved = true;
+      clearTimeout(s.t);
+    }
+    if (selecting) return;
+    if (!s.drag && Math.abs(mx) > 10 && Math.abs(mx) > Math.abs(my) * 1.3) {
+      s.drag = true;
+      try {
+        e.currentTarget.setPointerCapture(e.pointerId);
+      } catch {}
+    }
+    if (s.drag) setDx(Math.max(OPEN - 40, Math.min(0, base + mx)));
+  };
+  const up = () => {
+    const s = g.current;
+    if (!s) return;
+    clearTimeout(s.t);
+    if (s.drag) {
+      const open = (dx != null ? dx : base) < OPEN / 2;
+      if (open !== swiped) haptic('light');
+      setSwiped(open);
+      s.dragged = true;
+    }
+    setDx(null);
+  };
+  const click = () => {
+    const s = g.current;
+    if (s && (s.long || s.dragged)) {
+      s.long = false;
+      s.dragged = false;
+      return;
+    }
+    if (selecting) return onToggle();
+    if (swiped) return setSwiped(false);
+    onOpen();
+  };
   return (
-    <button
-      className="hist-row"
-      onClick={() => !long.current && onOpen()}
-      onTouchStart={() => {
-        long.current = false;
-        t.current = setTimeout(() => ((long.current = true), onRemove()), 550);
-      }}
-      onTouchEnd={() => clearTimeout(t.current)}
-      onTouchMove={() => clearTimeout(t.current)}
-      onContextMenu={(e) => (e.preventDefault(), onRemove())}
-    >
-      <span className="type-tag">{TYPE_LABEL[h.type] || ''}</span>
-      <span className="hist-text">
-        <span className="hist-name">{h.name}</span>
-        {sub && <span className="muted small">{sub}</span>}
-      </span>
-      <span className="muted small">{fmtAgo(h.at)}</span>
-    </button>
+    <div className={'hist-swipe' + (selecting ? ' selecting' : '')}>
+      {!selecting && (
+        <button className="hist-del" style={{ opacity: x < -8 ? 1 : 0 }} onClick={onDelete} aria-label={`Apagar ${h.name} do histórico`}>
+          <Icon name="trash" size={22} />
+        </button>
+      )}
+      <button
+        className={'hist-row' + (selected ? ' sel' : '')}
+        style={{ transform: x ? `translateX(${x}px)` : undefined, transition: dx != null ? 'none' : undefined }}
+        onClick={click}
+        onPointerDown={down}
+        onPointerMove={move}
+        onPointerUp={up}
+        onPointerCancel={up}
+        onContextMenu={(e) => e.preventDefault()}
+      >
+        {selecting && (
+          <span className={'hist-check' + (selected ? ' on' : '')} aria-hidden="true">
+            {selected && <Icon name="check" size={16} />}
+          </span>
+        )}
+        <span className="type-tag">{TYPE_LABEL[h.type] || ''}</span>
+        <span className="hist-text">
+          <span className="hist-name">{h.name}</span>
+          {sub && <span className="muted small">{sub}</span>}
+        </span>
+        <span className="muted small">{fmtAgo(h.at)}</span>
+      </button>
+    </div>
   );
 }
 
@@ -708,6 +817,55 @@ function LanSyncPanel({ ctx }) {
   );
 }
 
+/** Legendas online: chave da API do OpenSubtitles (grátis), login opcional, Testar e "Buscar sozinha". */
+function Subtitles({ ctx }) {
+  const { prefs, setPrefs } = ctx;
+  const [busy, setBusy] = useState(false);
+  const [res, setRes] = useState('');
+  const set = (p) => setPrefs({ ...prefs, ...p });
+  const ask = async (k, title, sub, opts = {}) => {
+    const v = await dialog.prompt(title, { sub, value: opts.secure ? '' : prefs[k] || '', maxLength: 80, ...opts });
+    if (v === null) return;
+    set({ [k]: v.trim() });
+    setRes('');
+  };
+  const test = async () => {
+    if (!prefs.osKey) return setRes('Falta a chave da API.');
+    setBusy(true);
+    setRes('');
+    try {
+      const r = await VlcPlayer.subsTest({ key: prefs.osKey, user: prefs.osUser || '', pass: prefs.osPass || '' });
+      setRes(r && r.ok ? '✓ Funcionando' : (r && r.error) || 'Não funcionou');
+    } catch (e) {
+      setRes((e && e.message) || 'Não deu para testar aqui');
+    }
+    setBusy(false);
+  };
+  return (
+    <Panel eyebrow="Legendas" title="Legendas online">
+      <p className="muted small">
+        No player, toque no balão › Legendas › "Buscar legenda online…". Procura no OpenSubtitles, primeiro em português do Brasil, depois em
+        inglês. A legenda escolhida e a sincronia (±0,5 s) ficam guardadas para cada título.
+      </p>
+      <Row label="Chave da API do OpenSubtitles" hint={prefs.osKey ? 'Salva neste aparelho.' : 'Grátis: crie uma conta em opensubtitles.com › API consumers › New consumer e copie a "API key".'}>
+        <Pill onClick={() => ask('osKey', 'Chave da API', 'Cole a "API key" do OpenSubtitles.', { placeholder: 'API key' })}>{prefs.osKey ? 'Trocar chave' : 'Adicionar chave'}</Pill>
+      </Row>
+      <Row label="Login (opcional)" hint={prefs.osUser ? `Conta: ${prefs.osUser}. Mais downloads por dia.` : 'Sem login dá para baixar algumas legendas por dia; com login, mais.'}>
+        <Pill onClick={() => ask('osUser', 'Usuário do OpenSubtitles', 'Deixe vazio para sair.', { placeholder: 'Usuário' })}>{prefs.osUser ? 'Trocar usuário' : 'Usuário'}</Pill>
+        <Pill onClick={() => ask('osPass', 'Senha do OpenSubtitles', 'Fica só neste aparelho.', { placeholder: 'Senha', secure: true })}>{prefs.osPass ? 'Trocar senha' : 'Senha'}</Pill>
+      </Row>
+      <Row label="Testar" hint={res || 'Confere a chave e o login.'}>
+        <Pill onClick={() => !busy && test()}>{busy ? 'Testando…' : 'Testar'}</Pill>
+      </Row>
+      <Row label="Buscar sozinha" hint="Sem áudio nem legenda em português no vídeo, baixa e liga a legenda em português do Brasil ao começar.">
+        <Pill on={!!prefs.osAuto} onClick={() => set({ osAuto: !prefs.osAuto })}>
+          {prefs.osAuto ? 'Ligado' : 'Desligado'}
+        </Pill>
+      </Row>
+    </Panel>
+  );
+}
+
 const CARDS = [
   ['people', 'Pessoas', (ctx) => (ctx.people.length < 2 ? ctx.person.name : `${ctx.person.name} e mais ${ctx.people.length - 1 === 1 ? '1 pessoa' : `${ctx.people.length - 1} pessoas`}`)],
   ['account', 'Sua lista', () => 'Conta, atualizar e trocar de lista'],
@@ -715,6 +873,7 @@ const CARDS = [
   ['timer', 'Timer e automático', (ctx) => `Próximo episódio ${ctx.prefs.autoNext ? `${ctx.prefs.upNextSec || 10} s antes do fim` : 'desligado'} · assistido em ${ctx.prefs.seenPct ? ctx.prefs.seenPct + '%' : 'só no fim'}`],
   ['parental', 'Controle parental', () => 'PIN para conteúdo adulto'],
   ['hidden', 'Ocultos', (ctx) => (ctx.pdata.hidden.length ? `${ctx.pdata.hidden.length} oculto(s)` : 'Canais e categorias escondidos')],
+  ['subs', 'Legendas', (ctx) => (ctx.prefs.osKey ? `OpenSubtitles ligado${ctx.prefs.osAuto ? ' · busca sozinha' : ''}` : 'Legendas online (OpenSubtitles)')],
   ['history', 'Histórico', () => 'O que foi assistido'],
   ['sync', 'Sincronizar com a TV', () => syncSub()],
 ];
@@ -746,6 +905,7 @@ export default function Settings({ ctx }) {
         {open === 'timer' && <Timer ctx={ctx} />}
         {open === 'hidden' && <Hidden ctx={ctx} />}
         {open === 'history' && <History ctx={ctx} />}
+        {open === 'subs' && <Subtitles ctx={ctx} />}
         {open === 'sync' && <LanSyncPanel ctx={ctx} />}
       </div>
     );
@@ -760,7 +920,7 @@ export default function Settings({ ctx }) {
           </button>
         ))}
       </div>
-      <p className="muted small center">Holos TV para iPhone e iPad · Idioma e legendas ficam no menu do próprio player.</p>
+      <p className="muted small center">Holos TV para iPhone e iPad · Áudio, legendas e sincronia ficam no botão de balão do player.</p>
     </div>
   );
 }

@@ -11,6 +11,7 @@ import { NativePlayer, VlcPlayer, isNativeIOS, unsupportedOnIOS } from './lib/pl
 import * as S from './lib/store.js';
 import { isAdultCat, isAdultTitle, makeApi } from './lib/xtream.js';
 import { findArt } from './lib/art.js';
+import { saveSubChoice, subsOpts } from './lib/subs.js';
 import { markDel, syncNow, lanState } from './lib/lansync.js';
 import { castable, downloadKey, extLabel, getDownload, initDownloads, localUrl, queueDownload, removeDownload } from './lib/downloads.js';
 import Catalog from './screens/Catalog.jsx';
@@ -526,7 +527,11 @@ export default function App() {
         let sub;
         try {
           sub = await VlcPlayer.addListener('progress', (d) => !isLive && saveProgress(meta, d));
-          const res = await VlcPlayer.play({ url, title, startAt: at, live: isLive, idleMin: prefs.idleMin, airplayHandoff: handoff, ...(isLive ? {} : upNextOpt) });
+          const res = await VlcPlayer.play({
+            url, title, startAt: at, live: isLive, idleMin: prefs.idleMin, airplayHandoff: handoff,
+            ...(isLive ? {} : upNextOpt), ...(isLive ? {} : { subs: subsOpts(prefs, meta, title) }),
+          });
+          if (!isLive && res && res.subs) saveSubChoice(meta, res.subs);
           if (res && res.cast) {
             // Botão Transmitir no player: guarda o ponto e abre o card com as TVs, a partir dele.
             if (!isLive) saveProgress(meta, res);

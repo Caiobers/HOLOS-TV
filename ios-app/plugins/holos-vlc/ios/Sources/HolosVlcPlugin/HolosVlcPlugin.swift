@@ -21,6 +21,7 @@ public class HolosVlcPlugin: CAPPlugin, CAPBridgedPlugin {
         CAPPluginMethod(name: "removeDownload", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "listDownloads", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "convertDownload", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "subsTest", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "fileUrl", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "castBrowse", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "castStopBrowse", returnType: CAPPluginReturnPromise),
@@ -143,6 +144,19 @@ public class HolosVlcPlugin: CAPPlugin, CAPBridgedPlugin {
         }
     }
 
+    /// Confere a chave (e o login) do OpenSubtitles. { key, user, pass } → { ok, error }
+    @objc func subsTest(_ call: CAPPluginCall) {
+        var cfg = HolosSubsConfig()
+        cfg.key = call.getString("key") ?? ""
+        cfg.user = call.getString("user") ?? ""
+        cfg.pass = call.getString("pass") ?? ""
+        DispatchQueue.main.async {
+            HolosSubs.test(cfg) { err in
+                call.resolve(["ok": err == nil, "error": err ?? ""])
+            }
+        }
+    }
+
     /// Converte um download já feito para MP4 (compatível com AirPlay/Google Cast). { key, file }
     @objc func convertDownload(_ call: CAPPluginCall) {
         guard let key = call.getString("key"), let file = call.getString("file") else {
@@ -216,6 +230,9 @@ public class HolosVlcPlugin: CAPPlugin, CAPBridgedPlugin {
         options.upNext = call.getString("upNext")
         options.upNextSeries = call.getString("upNextSeries") ?? ""
         options.upNextSec = call.getInt("upNextSec") ?? 0
+        if let subs = call.getObject("subs") {
+            options.subs = subs.reduce(into: [String: Any]()) { $0[$1.key] = $1.value }
+        }
         DispatchQueue.main.async {
             self.screen?.close(error: nil)
             let vc = VlcPlayerViewController(options: options)
