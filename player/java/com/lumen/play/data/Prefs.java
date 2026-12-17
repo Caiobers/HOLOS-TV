@@ -22,9 +22,9 @@ public final class Prefs {
 
     // ---------- legendas ----------
 
-    public static final String[] SUB_COLORS = {"Branco", "Amarelo", "Ciano", "Verde"};
+    public static final String[] SUB_COLORS = {"Branca", "Amarela", "Ciano", "Verde"};
     private static final int[] SUB_COLOR_VALUES = {0xFFFFFFFF, 0xFFFFE14D, 0xFF64E8FF, 0xFF7CFF8A};
-    public static final String[] SUB_SIZES = {"Pequena", "Média", "Grande", "Enorme"};
+    public static final String[] SUB_SIZES = {"Pequena", "Média", "Grande", "Muito grande"};
     private static final float[] SUB_SIZE_SP = {17, 22, 28, 35};
     public static final String[] SUB_FONTS = {"Padrão", "Inter", "Serifada", "Mono"};
     public static final String[] SUB_BGS = {"Sombra", "Caixa escura", "Nenhum"};
@@ -49,6 +49,8 @@ public final class Prefs {
     // ---------- idioma de áudio e legendas ----------
 
     public static final String[] LANG_NAMES = {"Português", "Inglês", "Espanhol", "Original do vídeo"};
+    /** Mesmos índices de LANG_NAMES, com o texto do áudio (dublado quando houver). */
+    public static final String[] AUDIO_NAMES = {"Português (dublado quando houver)", "Inglês", "Espanhol", "Original do vídeo"};
     private static final String[] LANG_CODES = {"pt", "en", "es", null};
 
     /** Minutos com o vídeo pausado até perguntar "Tem alguém assistindo?" (0 = desligado). Padrão 15. */

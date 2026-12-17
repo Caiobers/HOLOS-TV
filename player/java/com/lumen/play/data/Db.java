@@ -210,6 +210,12 @@ public final class Db extends SQLiteOpenHelper {
         db.delete("prog", null, null);
     }
 
+    /** Limpar cache: catálogo e capas buscadas. Minha Lista, histórico e capas escolhidas à mão ficam. */
+    public void clearCache() {
+        clearCatalog();
+        getWritableDatabase().delete("art", "COALESCE(manual, 0)=0", null);
+    }
+
     // ---------- leitura ----------
 
     /** Categorias de um tipo, na ordem do provedor, só as que têm itens. Colunas: _id, cid, name. */

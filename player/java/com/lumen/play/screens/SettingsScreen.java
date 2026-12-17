@@ -21,7 +21,7 @@ import com.lumen.play.design.Theme;
 import com.lumen.play.util.Bg;
 
 /**
- * Ajustes em galeria (como no Notion): uma grade de cards, um por assunto (Pessoas, Sua lista, Reprodução…).
+ * Ajustes em galeria (como no Notion): uma grade de cards, um por assunto (Pessoas, Servidor, Exibição…).
  * OK num card abre só aquele assunto; Voltar retorna à galeria.
  */
 public final class SettingsScreen implements Screen {
@@ -66,32 +66,33 @@ public final class SettingsScreen implements Screen {
 
         section("pessoas", "Pessoas", "Criar, editar e quem pergunta ao abrir");
         buildUsers();
-        section("lista", "Sua lista", "Conta, atualizar e trocar de lista");
+        section("lista", "Servidor", "Conta, atualizar, capas e trocar de servidor");
         buildAccount();
         buildProfiles();
         buildForm();
-        section("sync", "Sincronizar com iPad", "Minha Lista e histórico iguais nos dois");
-        buildLanSync();
-        section("capas", "Capas", "Buscar capas e fundos em outras fontes");
+        subhead("Capas");
         buildArt();
-        section("reproducao", "Reprodução", "Formato dos canais ao vivo");
+        subhead("Pelo notebook");
+        buildNotebook();
+        section("exibicao", "Exibição", "Reprodução, idioma, legendas, timer e Início");
+        subhead("Reprodução");
         buildPlayback();
-        section("idioma", "Idioma", "Áudio e legendas preferidos");
+        subhead("Timer e automático");
+        buildTimer();
+        subhead("Idioma e legendas");
         buildLanguage();
-        section("legendas", "Legendas", "Aparência e legendas online");
         buildSubtitles();
-        section("parental", "Controle parental", "PIN para conteúdo adulto");
-        buildParental();
+        subhead("Início");
+        buildHomeLayout();
         section("historico", "Histórico", "O que foi assistido, em lista");
         buildHistory();
-        section("inicio", "Início", "Ordem das fileiras e quais aparecem");
-        buildHomeLayout();
-        section("timer", "Timer e automático", "Pausa longa, próximo episódio, madrugada");
-        buildTimer();
-        section("ocultos", "Ocultos", "Canais e categorias escondidos");
+        section("filtro", "Filtrar conteúdo", "PIN para conteúdo adulto e itens ocultos");
+        subhead("Controle parental");
+        buildParental();
+        subhead("Ocultos");
         buildHidden();
-        section("notebook", "Pelo notebook", "Configurar sem digitar no controle");
-        buildNotebook();
+        section("sync", "Sincronização", "Com o iPad: Minha Lista e histórico iguais nos dois");
+        buildLanSync();
         // Completa a última linha da galeria para os cards manterem a mesma largura.
         LinearLayout last = (LinearLayout) gallery.getChildAt(gallery.getChildCount() - 1);
         for (int k = cards.size() % 3; k > 0 && k < 3; k++) {
@@ -156,11 +157,11 @@ public final class SettingsScreen implements Screen {
         int others = com.lumen.play.data.Users.all(c).size() - 1;
         setSub("pessoas", others <= 0 ? me : me + " e mais " + (others == 1 ? "1 pessoa" : others + " pessoas"));
         int pct = Prefs.seenPct(c);
-        setSub("timer", "Próximo episódio " + (Prefs.autoNext(c) ? "ligado" : "desligado") + " · assistido "
-                + (pct > 0 ? "em " + pct + "%" : "só no fim"));
-        setSub("parental", Prefs.parentalOn(c) ? "PIN ligado" : "PIN para conteúdo adulto");
+        String disp = "Próximo episódio " + (Prefs.autoNext(c) ? "ligado" : "desligado") + " · assistido "
+                + (pct > 0 ? "em " + pct + "%" : "só no fim");
+        setSub("exibicao", disp);
         boolean key = !Prefs.tmdbKey(c).isEmpty();
-        setSub("capas", key ? "TMDB ligado · Wikipédia, TVmaze e Apple" : "Wikipédia, TVmaze e Apple · TMDB opcional");
+        setSub("lista", "Conta, atualizar e trocar de servidor · capas " + (key ? "com TMDB" : "sem TMDB"));
         if (tmdbNote != null) {
             tmdbNote.setText(key ? "Ligada: capas e fundos largos em alta vêm primeiro do TMDB."
                     : "Melhora muito as capas e a imagem grande da página dos filmes. É grátis: crie em themoviedb.org › "
@@ -171,7 +172,8 @@ public final class SettingsScreen implements Screen {
         if (paired > 0) setSub("sync", paired == 1 ? "1 aparelho pareado" : paired + " aparelhos pareados");
         Bg.run(() -> {
             int n = Db.get(c).hiddenList().size();
-            Bg.ui(() -> setSub("ocultos", n > 0 ? n + (n == 1 ? " oculto" : " ocultos") : "Canais e categorias escondidos"));
+            String pin = Prefs.parentalOn(c) ? "PIN ligado" : "Conteúdo adulto";
+            Bg.ui(() -> setSub("filtro", pin + " · " + (n > 0 ? n + (n == 1 ? " oculto" : " ocultos") : "itens ocultos")));
         });
     }
 
@@ -183,9 +185,9 @@ public final class SettingsScreen implements Screen {
     private void openSection(String key) {
         open = key;
         if (key.equals("historico")) loadHistory();
-        if (key.equals("ocultos")) loadHidden();
+        if (key.equals("filtro")) loadHidden();
         if (key.equals("sync")) loadLanSync();
-        if (key.equals("inicio")) loadHomeRows(null, 0);
+        if (key.equals("exibicao")) loadHomeRows(null, 0);
         gallery.setVisibility(View.GONE);
         for (java.util.Map.Entry<String, LinearLayout> e : pages.entrySet())
             e.getValue().setVisibility(e.getKey().equals(key) ? View.VISIBLE : View.GONE);
@@ -216,6 +218,13 @@ public final class SettingsScreen implements Screen {
         return fs.isEmpty() ? null : fs.get(0);
     }
 
+    /** Título de subseção dentro de um assunto (ex.: Exibição › Reprodução). */
+    private void subhead(String title) {
+        TextView t = Theme.text(c, title, Theme.T_HEADLINE + 2, Theme.TEXT, Theme.BOLD);
+        t.setPadding(Theme.dp(6), 0, 0, 0);
+        page.addView(t, lp(-2, page.getChildCount() == 0 ? 0 : 30));
+    }
+
     private LinearLayout panel(String eyebrow, String title) {
         LinearLayout p = new LinearLayout(c);
         p.setOrientation(LinearLayout.VERTICAL);
@@ -225,7 +234,9 @@ public final class SettingsScreen implements Screen {
         p.setClipToPadding(false);
         p.addView(Theme.eyebrow(c, eyebrow));
         p.addView(Theme.text(c, title, Theme.T_TITLE + 2, Theme.TEXT, Theme.BOLD), lp(-2, 8));
-        LinearLayout.LayoutParams l = lp(-1, page.getChildCount() == 0 ? 0 : 18);
+        int prev = page.getChildCount();
+        boolean afterHead = prev > 0 && !(page.getChildAt(prev - 1) instanceof LinearLayout);
+        LinearLayout.LayoutParams l = lp(-1, prev == 0 ? 0 : afterHead ? 12 : 18);
         page.addView(p, l);
         return p;
     }
@@ -256,7 +267,7 @@ public final class SettingsScreen implements Screen {
     private boolean artsRunning;
 
     private void buildAccount() {
-        accountPanel = panel("Sua lista", "Conta conectada");
+        accountPanel = panel("Servidor", "Conta conectada");
         accountText = Theme.text(c, "", Theme.T_BODY, Theme.TEXT2, Theme.REG);
         accountText.setSingleLine(false);
         accountPanel.addView(accountText, lp(-1, 10));
@@ -264,15 +275,43 @@ public final class SettingsScreen implements Screen {
         accountPanel.addView(countsText, lp(-1, 6));
         LinearLayout r = row();
         refresh = new GlassButton(c, "Atualizar dados");
-        change = new GlassButton(c, "Trocar lista");
+        change = new GlassButton(c, "Trocar servidor");
+        GlassButton wipe = new GlassButton(c, "Limpar cache");
         addButton(r, refresh);
         addButton(r, change);
+        addButton(r, wipe);
+        // Confirmação dupla: apaga catálogo e capas guardados e baixa tudo de novo.
+        wipe.setOnClickListener(v -> host.openPopup(new ConfirmScreen(c, host, "Limpar cache? Apaga as capas e o catálogo "
+                + "guardados nesta TV. Minha Lista, histórico e capas escolhidas à mão ficam.", "Continuar",
+                () -> host.openPopup(new ConfirmScreen(c, host, "Tem certeza? O catálogo será baixado de novo do servidor.",
+                        "Limpar cache", this::clearCache)))));
         accountPanel.addView(r, lp(-2, 20));
         refresh.setOnClickListener(v -> host.sync());
         change.setOnClickListener(v -> {
             formPanel.setVisibility(View.VISIBLE);
             (xtreamMode ? server : m3u).requestFocus();
         });
+    }
+
+    private void clearCache() {
+        Bg.run(() -> {
+            Db.get(c).clearCache();
+            c.getSharedPreferences("wide_art", Context.MODE_PRIVATE).edit().clear().apply();
+            c.getSharedPreferences("synopsis_wiki3", Context.MODE_PRIVATE).edit().clear().apply();
+            deleteTree(new java.io.File(c.getCacheDir(), "img"));
+            Bg.ui(() -> {
+                com.lumen.play.util.Images.clearMemory();
+                host.hint("Cache limpo. Baixando o catálogo de novo…");
+                host.refreshAll();
+                if (Store.configured(c)) host.sync();
+            });
+        });
+    }
+
+    private static void deleteTree(java.io.File f) {
+        java.io.File[] kids = f.listFiles();
+        if (kids != null) for (java.io.File k : kids) deleteTree(k);
+        f.delete();
     }
 
     // ---------- opções em pílulas ----------
@@ -419,7 +458,7 @@ public final class SettingsScreen implements Screen {
         LinearLayout p = panel("Idioma", "Áudio e legendas");
         note(p, "O app é em português. Aqui você escolhe o idioma preferido quando o filme, a série ou o canal "
                 + "tiver mais de uma faixa de áudio ou legenda.");
-        choice(p, "Áudio", Prefs.LANG_NAMES, Prefs.audioLang(c), i -> Prefs.set(c, "audio_lang", i));
+        choice(p, "Idioma de áudio preferido", Prefs.AUDIO_NAMES, Prefs.audioLang(c), i -> Prefs.set(c, "audio_lang", i));
         choice(p, "Legendas", Prefs.LANG_NAMES, Prefs.subLang(c), i -> Prefs.set(c, "sub_lang", i));
         choice(p, "Ligar legendas sozinhas", new String[] {"Não", "Sim"}, Prefs.subsAuto(c) ? 1 : 0,
                 i -> Prefs.setSubsAuto(c, i == 1));
@@ -1052,7 +1091,7 @@ public final class SettingsScreen implements Screen {
                             loadHidden();
                             if (had) hiddenList.post(() -> {
                                 if (hiddenList.getChildCount() > 0) hiddenList.getChildAt(0).requestFocus();
-                                else if (cards.get("ocultos") != null) closeSection();
+                                else { View f = sectionFocus(); if (f != null) f.requestFocus(); }
                             });
                         });
                     }));
@@ -1068,11 +1107,11 @@ public final class SettingsScreen implements Screen {
     private TextView lanEmpty;
 
     private void buildLanSync() {
-        LinearLayout p = panel("Sincronizar com iPad", "Listas e histórico iguais nos dois");
+        LinearLayout p = panel("Sincronização com iPad", "Listas e histórico iguais nos dois");
         note(p, "Minha Lista, Já assistidos, onde parou em cada título, joinhas e canais favoritos de cada pessoa ficam "
                 + "iguais no iPad e nesta TV. Acontece sozinho quando os dois estão abertos na mesma rede Wi-Fi, só com "
                 + "aparelhos pareados e com a mesma conta. As pessoas são ligadas pelo nome.");
-        note(p, "Para parear: no iPad, Ajustes › Sincronizar › Parear com uma TV. O código aparece aqui na tela.");
+        note(p, "Para parear: no iPad, Ajustes › Sincronização com TV › Parear com uma TV. O código aparece aqui na tela.");
         TextView l = Theme.text(c, "Aparelhos pareados", Theme.T_CAPTION + 1, Theme.TEXT2, Theme.SEMI);
         p.addView(l, lp(-2, 18));
         lanList = new LinearLayout(c);
@@ -1087,7 +1126,7 @@ public final class SettingsScreen implements Screen {
         org.json.JSONObject d = com.lumen.play.util.LanSync.devices(c);
         lanList.removeAllViews();
         lanEmpty.setVisibility(d.length() == 0 ? View.VISIBLE : View.GONE);
-        setSub("sync", d.length() == 0 ? "Minha Lista e histórico iguais nos dois"
+        setSub("sync", d.length() == 0 ? "Com o iPad: Minha Lista e histórico iguais nos dois"
                 : d.length() == 1 ? "1 aparelho pareado" : d.length() + " aparelhos pareados");
         for (java.util.Iterator<String> it = d.keys(); it.hasNext(); ) {
             String id = it.next();

@@ -22,10 +22,17 @@ final class TitleMenu {
     static void list(Context c, Screen.Host host, Media m, Runnable changed) {
         if (m == null || m.skey == null) return;
         boolean fav = Db.get(c).isFav(m.skey);
-        // Minha Lista e Trocar capa (como no iPad).
+        Runnable fv = () -> toggle(c, host, m, changed), art = () -> host.openPopup(new ArtPicker(c, host, m));
+        String favLabel = fav ? "Remover da lista" : "Adicionar à Minha Lista";
+        // Série: Ir para Episódios, Minha Lista e Trocar capa (como no iPad).
+        if (m.kind == Media.SERIES) {
+            host.openPopup(new OptionsScreen(c, host, m.title, null,
+                    new String[] {"Ir para Episódios", favLabel, "Trocar capa"},
+                    new Runnable[] {() -> host.openSeries(m), fv, art}));
+            return;
+        }
         host.openPopup(new OptionsScreen(c, host, m.title, null,
-                new String[] {fav ? "Remover da Minha Lista" : "Adicionar à Minha Lista", "Trocar capa"},
-                new Runnable[] {() -> toggle(c, host, m, changed), () -> host.openPopup(new ArtPicker(c, host, m))}));
+                new String[] {favLabel, "Trocar capa"}, new Runnable[] {fv, art}));
     }
 
     static void toggle(Context c, Screen.Host host, Media m, Runnable changed) {
@@ -41,6 +48,11 @@ final class TitleMenu {
 
     /** Item do Continuar Assistindo. */
     static void continuing(Context c, Screen.Host host, Media m, Runnable changed) {
+        continuing(c, host, m, changed, "Remover do Continuar Assistindo");
+    }
+
+    /** removeLabel: na Minha Lista é "Remover da lista" (como no iPad). */
+    static void continuing(Context c, Screen.Host host, Media m, Runnable changed, String removeLabel) {
         if (m == null || m.skey == null) return;
         Runnable remove = () -> Bg.run(() -> {
             Db.get(c).removeHistory(m.skey);
@@ -61,12 +73,19 @@ final class TitleMenu {
             });
             String name = m.seriesTitle != null ? m.seriesTitle : m.title;
             host.openPopup(new OptionsScreen(c, host, name, m.subtitle,
-                    new String[] {"Ir para Episódios", "Remover do Continuar Assistindo"}, new Runnable[] {go, remove}));
+                    new String[] {"Ir para Episódios", removeLabel}, new Runnable[] {go, remove}));
+            return;
+        }
+        Runnable art = () -> host.openPopup(new ArtPicker(c, host, m));
+        if (!removeLabel.equals("Remover do Continuar Assistindo")) {
+            // Minha Lista: um só "Remover" para não confundir com sair da Minha Lista.
+            host.openPopup(new OptionsScreen(c, host, m.title, null, new String[] {removeLabel, "Trocar capa"},
+                    new Runnable[] {remove, art}));
             return;
         }
         boolean fav = Db.get(c).isFav(m.skey);
         host.openPopup(new OptionsScreen(c, host, m.title, null,
-                new String[] {"Remover do Continuar Assistindo", fav ? "Remover da Minha Lista" : "Adicionar à Minha Lista", "Trocar capa"},
+                new String[] {removeLabel, fav ? "Remover da Minha Lista" : "Adicionar à Minha Lista", "Trocar capa"},
                 new Runnable[] {remove, () -> toggle(c, host, m, changed), () -> host.openPopup(new ArtPicker(c, host, m))}));
     }
 }
