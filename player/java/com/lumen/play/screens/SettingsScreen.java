@@ -275,15 +275,43 @@ public final class SettingsScreen implements Screen {
         accountPanel.addView(countsText, lp(-1, 6));
         LinearLayout r = row();
         refresh = new GlassButton(c, "Atualizar dados");
-        change = new GlassButton(c, "Trocar lista");
+        change = new GlassButton(c, "Trocar servidor");
+        GlassButton wipe = new GlassButton(c, "Limpar cache");
         addButton(r, refresh);
         addButton(r, change);
+        addButton(r, wipe);
+        // Confirmação dupla: apaga catálogo e capas guardados e baixa tudo de novo.
+        wipe.setOnClickListener(v -> host.openPopup(new ConfirmScreen(c, host, "Limpar cache? Apaga as capas e o catálogo "
+                + "guardados nesta TV. Minha Lista, histórico e capas escolhidas à mão ficam.", "Continuar",
+                () -> host.openPopup(new ConfirmScreen(c, host, "Tem certeza? O catálogo será baixado de novo do servidor.",
+                        "Limpar cache", this::clearCache)))));
         accountPanel.addView(r, lp(-2, 20));
         refresh.setOnClickListener(v -> host.sync());
         change.setOnClickListener(v -> {
             formPanel.setVisibility(View.VISIBLE);
             (xtreamMode ? server : m3u).requestFocus();
         });
+    }
+
+    private void clearCache() {
+        Bg.run(() -> {
+            Db.get(c).clearCache();
+            c.getSharedPreferences("wide_art", Context.MODE_PRIVATE).edit().clear().apply();
+            c.getSharedPreferences("synopsis_wiki3", Context.MODE_PRIVATE).edit().clear().apply();
+            deleteTree(new java.io.File(c.getCacheDir(), "img"));
+            Bg.ui(() -> {
+                com.lumen.play.util.Images.clearMemory();
+                host.hint("Cache limpo. Baixando o catálogo de novo…");
+                host.refreshAll();
+                if (Store.configured(c)) host.sync();
+            });
+        });
+    }
+
+    private static void deleteTree(java.io.File f) {
+        java.io.File[] kids = f.listFiles();
+        if (kids != null) for (java.io.File k : kids) deleteTree(k);
+        f.delete();
     }
 
     // ---------- opções em pílulas ----------
@@ -430,7 +458,7 @@ public final class SettingsScreen implements Screen {
         LinearLayout p = panel("Idioma", "Áudio e legendas");
         note(p, "O app é em português. Aqui você escolhe o idioma preferido quando o filme, a série ou o canal "
                 + "tiver mais de uma faixa de áudio ou legenda.");
-        choice(p, "Áudio", Prefs.LANG_NAMES, Prefs.audioLang(c), i -> Prefs.set(c, "audio_lang", i));
+        choice(p, "Idioma de áudio preferido", Prefs.AUDIO_NAMES, Prefs.audioLang(c), i -> Prefs.set(c, "audio_lang", i));
         choice(p, "Legendas", Prefs.LANG_NAMES, Prefs.subLang(c), i -> Prefs.set(c, "sub_lang", i));
         choice(p, "Ligar legendas sozinhas", new String[] {"Não", "Sim"}, Prefs.subsAuto(c) ? 1 : 0,
                 i -> Prefs.setSubsAuto(c, i == 1));
