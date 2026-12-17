@@ -265,7 +265,14 @@ public final class MainActivity extends Activity implements Screen.Host, NavBar.
     // ---------- NavBar.Listener ----------
 
     @Override
-    public void onTab(int index) { show(index, true); }
+    public void onTab(int index) {
+        // OK na engrenagem com Ajustes já aberto: fecha o assunto e volta ao mosaico.
+        if (index == NavBar.SETTINGS && current instanceof com.lumen.play.screens.SettingsScreen) {
+            ((com.lumen.play.screens.SettingsScreen) current).showGallery();
+            return;
+        }
+        show(index, true);
+    }
 
     // ---------- Screen.Host ----------
 
