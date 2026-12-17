@@ -22,6 +22,11 @@ final class VlcPlayerViewController: UIViewController, UIGestureRecognizerDelega
         var upNextSec: Int = 0
         /// Legendas: chave do OpenSubtitles, nome/ano/episódio para buscar e a escolha guardada deste título.
         var subs: [String: Any]? = nil
+        /// Aparência da legenda (Ajustes › Exibição): tamanho relativo do VLC (altura do vídeo / n; 0 = padrão) e cor RGB.
+        var subSize: Int = 0
+        var subColor: Int = 0xFFFFFF
+        /// Áudio preferido: "por" (dublado quando houver), "eng" ou "" (original do arquivo).
+        var audioLang: String = ""
     }
 
     var onProgress: (([String: Any]) -> Void)?
@@ -30,7 +35,11 @@ final class VlcPlayerViewController: UIViewController, UIGestureRecognizerDelega
     private let opts: Options
     // Fonte das legendas: o padrão do VLC aponta para um arquivo que não existe mais no iOS
     // (/System/Library/Fonts/HelveticaNeue.dfont) e as legendas de texto não apareciam.
-    private let player = VLCMediaPlayer(options: ["--freetype-font=HelveticaNeue"])
+    private lazy var player: VLCMediaPlayer = {
+        var o = ["--freetype-font=HelveticaNeue", "--freetype-color=\(opts.subColor)"]
+        if opts.subSize > 0 { o.append("--freetype-rel-fontsize=\(opts.subSize)") }
+        return VLCMediaPlayer(options: o)
+    }()
     private lazy var subCfg = HolosSubsConfig(opts.subs)
     private var subApplied = false
     private var subTouched = false
@@ -519,8 +528,26 @@ final class VlcPlayerViewController: UIViewController, UIGestureRecognizerDelega
     }
 
     /// Aplica a escolha guardada deste título (ou procura sozinha), uma vez, quando as faixas já existem.
+    private static let langCodes = ["por": "por,pt,pob,bra,pt-br,pt-pt", "eng": "eng,en"]
+
+    private static func isEnglish(_ s: String) -> Bool {
+        let l = s.lowercased()
+        return l.contains("english") || l.contains("ingl") || l.contains("[en") || l.hasPrefix("eng") || l.contains("(en")
+    }
+
+    /// Áudio preferido: quando a faixa atual não é do idioma escolhido, troca pela primeira que for (pelo nome da faixa).
+    private func applyAudioPref() {
+        let match: ((String) -> Bool)? = opts.audioLang == "por" ? VlcPlayerViewController.isPortuguese
+            : opts.audioLang == "eng" ? VlcPlayerViewController.isEnglish : nil
+        guard let match = match else { return }
+        let list = pairs(player.audioTrackNames, player.audioTrackIndexes).filter { $0.0 >= 0 }
+        if let cur = list.first(where: { $0.0 == player.currentAudioTrackIndex }), match(cur.1) { return }
+        if let want = list.first(where: { match($0.1) }) { player.currentAudioTrackIndex = want.0 }
+    }
+
     private func applySavedSubs() {
         subApplied = true
+        applyAudioPref()
         if subCfg.delayMs != 0 { player.currentVideoSubTitleDelay = subCfg.delayMs * 1000 }
         if !subCfg.file.isEmpty {
             let u = HolosSubs.url(for: subCfg.file)
@@ -875,6 +902,9 @@ final class VlcPlayerViewController: UIViewController, UIGestureRecognizerDelega
         media.addOption(":http-user-agent=\(opts.userAgent)")
         media.addOption(":network-caching=\(opts.live ? 2000 : 3000)")
         media.addOption(":http-reconnect")
+        if let codes = VlcPlayerViewController.langCodes[opts.audioLang] {
+            media.addOption(":audio-language=\(codes)")
+        }
         if !opts.live && startAt >= 2 {
             media.addOption(":start-time=\(Int(startAt))")
         }

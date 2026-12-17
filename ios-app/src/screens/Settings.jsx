@@ -1,6 +1,7 @@
 import { ART_SOURCES, findArt } from '../lib/art.js';
 import React, { useEffect, useState } from 'react';
 import { Avatar, Icon, Pill, dialog, haptic, pickPhoto } from '../components/ui.jsx';
+import { AUDIO_LANGS, SUB_COLORS, SUB_SIZES } from '../lib/subs.js';
 import { NativePlayer, VlcPlayer, capabilities, isNativeIOS } from '../lib/player.js';
 import { COLORS, fmtAgo, isFinished, newPerson } from '../lib/store.js';
 import { playLive, resume } from '../lib/actions.js';
@@ -154,6 +155,17 @@ function Account({ ctx }) {
         <Pill onClick={() => ctx.refresh(true)}>{ctx.loading ? ctx.loading + '…' : 'Atualizar agora'}</Pill>
       </Row>
       <ArtRefresh ctx={ctx} />
+      <Row label="Limpar cache" hint="Apaga o catálogo e as capas guardados neste aparelho e baixa tudo de novo. Minha Lista, histórico e capas escolhidas à mão ficam.">
+        <Pill
+          onClick={async () => {
+            if (!(await dialog.confirm('Limpar o cache?', { sub: 'O catálogo e as capas guardados serão apagados e baixados de novo do servidor.', ok: 'Continuar', danger: true }))) return;
+            if (!(await dialog.confirm('Tem certeza?', { sub: 'O app vai reiniciar e carregar o catálogo do zero. Isso pode levar alguns minutos.', ok: 'Limpar cache', danger: true }))) return;
+            ctx.clearCache();
+          }}
+        >
+          Limpar cache
+        </Pill>
+      </Row>
       <Row label="Trocar de lista" hint="Sai desta conta e pede servidor, usuário e senha de novo.">
         <Pill onClick={async () => (await dialog.confirm('Sair desta lista?', { sub: 'O app vai pedir servidor, usuário e senha de novo.', ok: 'Sair', danger: true })) && ctx.logout()}>Trocar lista</Pill>
       </Row>
@@ -408,7 +420,7 @@ function Playback({ ctx }) {
   }, []);
   const set = (k, v) => setPrefs({ ...prefs, [k]: v });
   return (
-    <Panel eyebrow="Reprodução" title="Canais ao vivo">
+    <Panel eyebrow="Reprodução" title="Player e áudio">
       <Row label="Formato dos canais ao vivo" hint="HLS (.m3u8) toca nativo no iPad. MPEG-TS (.ts) só pelo player web com MediaSource.">
         <Pill on={prefs.liveFormat === 'm3u8'} onClick={() => set('liveFormat', 'm3u8')}>
           HLS .m3u8
@@ -424,6 +436,13 @@ function Playback({ ctx }) {
         <Pill on={prefs.engine === 'web'} onClick={() => set('engine', 'web')}>
           Web
         </Pill>
+      </Row>
+      <Row label="Idioma do áudio" hint="O player escolhe sozinho esta faixa quando o vídeo tiver. Português = dublado quando houver. A escolha no balão do player continua valendo.">
+        {AUDIO_LANGS.map(([v, l]) => (
+          <Pill key={v || 'orig'} on={(prefs.audioLang || '') === v} onClick={() => set('audioLang', v)}>
+            {l}
+          </Pill>
+        ))}
       </Row>
       <Diagnose ctx={ctx} />
       {caps && (
@@ -851,7 +870,22 @@ function Subtitles({ ctx }) {
     setBusy(false);
   };
   return (
-    <Panel eyebrow="Legendas" title="Legendas online">
+    <Panel eyebrow="Legendas" title="Legendas">
+      <Row label="Tamanho da legenda" hint="Vale para filmes e episódios no player VLC.">
+        {SUB_SIZES.map(([v, l]) => (
+          <Pill key={v} on={(prefs.subSize || 'm') === v} onClick={() => setPrefs({ ...prefs, subSize: v })}>
+            {l}
+          </Pill>
+        ))}
+      </Row>
+      <Row label="Cor da legenda">
+        {SUB_COLORS.map(([v, l, c]) => (
+          <Pill key={v} on={(prefs.subColor || 'white') === v} onClick={() => setPrefs({ ...prefs, subColor: v })}>
+            <span className="sub-dot" style={{ background: '#' + c.toString(16).padStart(6, '0') }} /> {l}
+          </Pill>
+        ))}
+      </Row>
+      <div className="set-sub">Legendas online</div>
       <p className="muted small">
         No player, toque no balão › Legendas › "Buscar legenda online…". Procura no OpenSubtitles, primeiro em português do Brasil, depois em
         inglês. A legenda escolhida e a sincronia (±0,5 s) ficam guardadas para cada título.

@@ -39,3 +39,14 @@ export async function idbDel(key) {
     tx.onerror = () => res();
   });
 }
+
+/** Limpar cache (Ajustes › Servidor): apaga o catálogo e as fichas guardadas. */
+export async function idbClear() {
+  const db = await open();
+  return new Promise((res) => {
+    const tx = db.transaction(STORE, 'readwrite');
+    tx.objectStore(STORE).clear();
+    tx.oncomplete = () => res();
+    tx.onerror = () => res();
+  });
+}
