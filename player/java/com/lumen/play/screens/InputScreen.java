@@ -19,6 +19,11 @@ public final class InputScreen implements Screen {
     private final GlassField field;
 
     public InputScreen(Context c, Host host, String title, String initial, Listener l) {
+        this(c, host, title, initial, "Nome", android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_FLAG_CAP_WORDS, l);
+    }
+
+    /** Campo de chave ou senha: sem letra maiúscula automática (inputType) e com outra dica. */
+    public InputScreen(Context c, Host host, String title, String initial, String hint, int inputType, Listener l) {
         root = new FrameLayout(c);
         root.setBackgroundColor(0xB3000000);
         root.setClickable(true);
@@ -31,8 +36,9 @@ public final class InputScreen implements Screen {
         panel.setBackground(Theme.glass(0xF016161B, Theme.RIM, Theme.R_PANEL));
         TextView t = Theme.text(c, title, Theme.T_TITLE + 2, Theme.TEXT, Theme.BOLD);
         panel.addView(t, new LinearLayout.LayoutParams(-2, -2));
-        field = new GlassField(c, "Nome", false);
-        field.setInputType(android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_FLAG_CAP_WORDS);
+        boolean pw = (inputType & android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD) != 0;
+        field = new GlassField(c, hint, pw);
+        field.setInputType(inputType);
         if (initial != null) field.setText(initial);
         LinearLayout.LayoutParams fl = new LinearLayout.LayoutParams(Theme.dp(380), -2);
         fl.topMargin = Theme.dp(22);
