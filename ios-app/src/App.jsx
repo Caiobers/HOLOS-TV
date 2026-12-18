@@ -7,7 +7,7 @@ import { castNow, castTo, initCast, openCastHub, openCastPicker, setCompatOffer,
 import { nextEpisodeOf, playEpisode, seasonsOf } from './lib/actions.js';
 import { peekInfo } from './lib/infocache.js';
 import { indexCatalog, loadCatalog } from './lib/catalog.js';
-import { NativePlayer, VlcPlayer, isNativeIOS, unsupportedOnIOS } from './lib/player.js';
+import { NativePlayer, VlcPlayer, isNativeIOS, isNativeAndroid, unsupportedOnIOS } from './lib/player.js';
 import * as S from './lib/store.js';
 import { idbClear } from './lib/idb.js';
 import { isAdultCat, isAdultTitle, makeApi } from './lib/xtream.js';
@@ -69,6 +69,15 @@ export default function App() {
   const [setKey, setSetKey] = useState(0); // engrenagem: sempre volta ao mosaico de Ajustes
   const [artFor, setArtFor] = useState(null); // "Trocar capa"
   const [catTarget, setCatTarget] = useState({ movie: null, series: null }); // "Ver todos" do Início
+  // Holos TV Pro: o Voltar do controle, sem camada aberta, volta ao Início; já no Início, sai do app.
+  useEffect(() => {
+    window.__holosHome = () => {
+      if (detail) return setDetail(null), true;
+      if (tab === 'Minha Lista' && listPage) return setListPage(null), true;
+      if (tab !== 'Início') return setTab('Início'), true;
+      return false;
+    };
+  }, [tab, detail, listPage]);
 
   useEffect(() => {
     if (api) initDownloads(api);
@@ -622,6 +631,17 @@ export default function App() {
         const r = await vlc(local, false);
         if (r.ok) return;
         say('O arquivo baixado não abriu, tentando pela internet…');
+      }
+      // Holos TV Pro (Android TV): tudo abre no player Media3; ao vivo tenta o outro formato (m3u8/ts) se o primeiro falhar.
+      if (isNativeAndroid()) {
+        let err = null;
+        for (const u of live ? sources : [sources[0]]) {
+          const r = await vlc(u, live);
+          if (r.ok) return;
+          err = r.error;
+        }
+        await dialog.confirm('O vídeo não abriu', { sub: err || 'Erro desconhecido', ok: 'Entendi', cancel: 'Fechar' });
+        return;
       }
       if (prefs.engine === 'native' && isNativeIOS()) {
         let vodUrls = null;
