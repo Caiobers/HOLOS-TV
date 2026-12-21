@@ -1076,7 +1076,6 @@ export default function Settings({ ctx }) {
           </button>
         ))}
       </div>
-      <p className="muted small center">Holos TV para iPhone e iPad · Áudio, legendas e sincronia ficam no botão de balão do player.</p>
     </div>
   );
 }

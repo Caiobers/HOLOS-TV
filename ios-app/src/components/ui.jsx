@@ -769,6 +769,12 @@ function NavMe({ person, onAvatar, onSwipe, onHold }) {
     onAvatar();
   };
   return (
+    <>
+    {holding && (
+      <svg className="me-hold" viewBox="0 0 60 60" aria-hidden="true">
+        <circle cx="30" cy="30" r="28" />
+      </svg>
+    )}
     <button
       className={'nav-me glass' + (holding ? ' holding' : '')}
       onClick={click}
@@ -800,12 +806,8 @@ function NavMe({ person, onAvatar, onSwipe, onHold }) {
           <Avatar p={person} className="avatar me" />
         </span>
       </span>
-      {holding && (
-        <svg className="me-hold" viewBox="0 0 40 40" aria-hidden="true">
-          <circle cx="20" cy="20" r="18" />
-        </svg>
-      )}
     </button>
+    </>
   );
 }
 
