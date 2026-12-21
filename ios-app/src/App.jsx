@@ -913,6 +913,11 @@ export default function App() {
       <div className="ambient" />
       <NavBar tab={tab} onTab={(t) => (t === 'Ajustes' && setSetKey((n) => n + 1), t === 'Minha Lista' && setListPage(null), setTab(t))} person={person}
         onAvatar={() => setSwitcher(true)}
+        onHold={() => {
+          setSwitcher(false);
+          setDetail(null);
+          setPersonId('');
+        }}
         onSwipe={(dir) => {
           const i = people.findIndex((p) => p.id === personId);
           if (people.length < 2 || i < 0) return;

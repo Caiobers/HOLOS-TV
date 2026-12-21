@@ -940,7 +940,7 @@ function LanSyncPanel({ ctx }) {
             <div className="cast-hub-list">
               {(found || []).map((tv) => (
                 <button key={tv.tvId} className="cast-row hub" onClick={() => pair(tv)}>
-                  <span className="cast-ic holos">HOLOS</span>
+                  <span className="cast-ic holos"><img src="holos-icon.png" alt="" /></span>
                   <span className="cast-t">
                     <b>{tv.name}</b>
                     <span>{tv.paired ? 'Já pareada · parear de novo' : 'Toque e digite o código da TV'}</span>
