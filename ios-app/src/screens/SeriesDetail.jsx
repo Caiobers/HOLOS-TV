@@ -125,7 +125,7 @@ export default function SeriesDetail({ ctx, item, onClose }) {
 
   return (
     <div className="detail">
-      <DetailHero {...heroPick(ctx.pdata.art['series:' + item.id], back, item.img, { loading: !data && !err, detail: true })} name={item.name} onClose={onClose} />
+      <DetailHero {...heroPick(ctx.pdata.art['series:' + item.id], back, item.img, { loading: !data && !err, detail: true })} name={item.name} onClose={onClose} cast={ctx.castButton} />
       <div className="detail-body col">
         <div className="detail-top">
           <Art src={item.img} name={item.name} className="detail-poster" />

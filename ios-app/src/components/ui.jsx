@@ -130,7 +130,7 @@ export function heroPick(a, back, img, { loading = false, detail = false } = {})
   return detail && img ? { poster: img } : { src: img };
 }
 
-export function DetailHero({ src, poster, name, onClose }) {
+export function DetailHero({ src, poster, name, onClose, cast }) {
   return (
     <>
       <div className="detail-hero">
@@ -140,6 +140,15 @@ export function DetailHero({ src, poster, name, onClose }) {
       <button className="round-glass detail-close" onClick={onClose} aria-label="Voltar">
         <Icon name="chevronLeft" size={22} />
       </button>
+      {cast && (
+        <button
+          className={'round-glass detail-cast' + (cast.on ? ' on' : '')}
+          onClick={() => (haptic(), cast.onClick())}
+          aria-label={cast.on ? `Transmitindo para ${cast.on}` : 'Transmitir para a TV'}
+        >
+          <Icon name="cast" size={21} />
+        </button>
+      )}
     </>
   );
 }
@@ -360,6 +369,15 @@ export function ChannelCard({ ch, onClick, onLongPress }) {
 
 /* ---------- Ícones de linha (estilo SF Symbols) ---------- */
 const ICONS = {
+  more: (
+    <>
+      <circle cx="5.5" cy="12" r="1.6" fill="currentColor" stroke="none" />
+      <circle cx="12" cy="12" r="1.6" fill="currentColor" stroke="none" />
+      <circle cx="18.5" cy="12" r="1.6" fill="currentColor" stroke="none" />
+    </>
+  ),
+  people: <path d="M9 11a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7zM2.5 20c.6-3.4 3.2-5.5 6.5-5.5s5.9 2.1 6.5 5.5M16 4.3a3.3 3.3 0 0 1 0 6.4M18 14.8c2 .7 3.2 2.5 3.5 5.2" />,
+  sync: <path d="M20 12a8 8 0 0 1-14.3 4.9M4 12a8 8 0 0 1 14.3-4.9M18.5 3.5v3.8h-3.8M5.5 20.5v-3.8h3.8" />,
   play: <path d="M8 5.5v13a1 1 0 0 0 1.5.86l10.4-6.5a1 1 0 0 0 0-1.72L9.5 4.64A1 1 0 0 0 8 5.5z" fill="currentColor" />,
   plus: <path d="M12 5v14M5 12h14" />,
   check: <path d="M5 12.5l4.5 4.5L19 7.5" />,
@@ -682,9 +700,17 @@ export function EmptyCard({ title, hint, onClick }) {
  * Avatar do topo: toque abre a troca de pessoa; deslizar para cima/baixo troca direto, com o avatar
  * rolando como uma roda (o anterior sai por um lado e o novo entra pelo outro).
  */
-function NavMe({ person, onAvatar, onSwipe }) {
+function NavMe({ person, onAvatar, onSwipe, onHold }) {
   const g = useRef(null);
+  const holdT = useRef(null);
   const [drag, setDrag] = useState(0);
+  const [holding, setHolding] = useState(false);
+  const stopHold = () => {
+    clearTimeout(holdT.current);
+    holdT.current = null;
+    setHolding(false);
+  };
+  useEffect(() => () => clearTimeout(holdT.current), []);
   const [roll, setRoll] = useState(null); // { prev, dir }
   const last = useRef(person);
   useEffect(() => {
@@ -698,6 +724,18 @@ function NavMe({ person, onAvatar, onSwipe }) {
   }, [person]);
   const down = (e) => {
     g.current = { y: e.clientY, dy: 0, swiped: false, id: e.pointerId };
+    // Segurar 3 s volta para "Quem está assistindo?".
+    if (onHold) {
+      stopHold();
+      setHolding(true);
+      holdT.current = setTimeout(() => {
+        holdT.current = null;
+        setHolding(false);
+        if (g.current) g.current.swiped = true; // o soltar não abre o cartão
+        haptic('success');
+        onHold();
+      }, 3000);
+    }
     try {
       e.currentTarget.setPointerCapture(e.pointerId);
     } catch {}
@@ -706,9 +744,11 @@ function NavMe({ person, onAvatar, onSwipe }) {
     const s = g.current;
     if (!s || s.swiped || s.y == null) return;
     s.dy = e.clientY - s.y;
+    if (Math.abs(s.dy) > 8 && holdT.current) stopHold();
     setDrag(Math.max(-26, Math.min(26, s.dy * 0.6)));
   };
   const up = () => {
+    if (holdT.current) stopHold();
     const s = g.current;
     if (!s || s.y == null) return;
     setDrag(0);
@@ -730,13 +770,14 @@ function NavMe({ person, onAvatar, onSwipe }) {
   };
   return (
     <button
-      className="nav-me glass"
+      className={'nav-me glass' + (holding ? ' holding' : '')}
       onClick={click}
+      onContextMenu={(e) => e.preventDefault()}
       onPointerDown={down}
       onPointerMove={move}
       onPointerUp={up}
       onPointerCancel={up}
-      aria-label={`Perfil: ${person.name}. Toque para trocar de perfil ou deslize para cima ou para baixo`}
+      aria-label={`Perfil: ${person.name}. Toque para trocar de perfil, deslize para cima ou para baixo, ou segure para voltar a Quem está assistindo`}
     >
       <span className="me-wheel">
         {roll && (
@@ -752,11 +793,16 @@ function NavMe({ person, onAvatar, onSwipe }) {
           <Avatar p={person} className="avatar me" />
         </span>
       </span>
+      {holding && (
+        <svg className="me-hold" viewBox="0 0 40 40" aria-hidden="true">
+          <circle cx="20" cy="20" r="18" />
+        </svg>
+      )}
     </button>
   );
 }
 
-export function NavBar({ tab, onTab, person, onAvatar, onSwipe, cast }) {
+export function NavBar({ tab, onTab, person, onAvatar, onSwipe, onHold, cast }) {
   const ref = useRef(null);
   const [glide, setGlide] = useState(null);
   // A "gota" de vidro desliza até a aba ativa (com mola), como a barra de abas do iOS 26.
@@ -774,7 +820,7 @@ export function NavBar({ tab, onTab, person, onAvatar, onSwipe, cast }) {
     <header className="nav">
       <div className="nav-scrim" />
       {person && (
-        <NavMe person={person} onAvatar={onAvatar} onSwipe={onSwipe} />
+        <NavMe person={person} onAvatar={onAvatar} onSwipe={onSwipe} onHold={onHold} />
       )}
       {cast && (
         <button

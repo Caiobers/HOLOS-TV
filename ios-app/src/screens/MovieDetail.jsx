@@ -32,7 +32,7 @@ export default function MovieDetail({ ctx, item, onClose }) {
 
   return (
     <div className="detail">
-      <DetailHero {...heroPick(ctx.pdata.art['movie:' + item.id], back, item.img, { loading: !info, detail: true })} name={item.name} onClose={onClose} />
+      <DetailHero {...heroPick(ctx.pdata.art['movie:' + item.id], back, item.img, { loading: !info, detail: true })} name={item.name} onClose={onClose} cast={ctx.castButton} />
       <div className="detail-body">
         <Art src={item.img} name={item.name} className="detail-poster" />
         <div className="detail-info">

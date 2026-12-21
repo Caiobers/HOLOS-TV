@@ -43,7 +43,7 @@ export function CastPicker({ ctx }) {
   };
   const row = (d) => (
     <button key={d.id} className="cast-row" onClick={() => pick(d)} disabled={!!busy}>
-      <span className={'cast-ic' + (d.kind === 'holos' ? ' holos' : '')}>{d.kind === 'holos' ? 'HOLOS' : <Icon name="tv" size={20} />}</span>
+      <span className={'cast-ic' + (d.kind === 'holos' ? ' holos' : '')}>{d.kind === 'holos' ? <img src="holos-icon.png" alt="" /> : <Icon name="tv" size={20} />}</span>
       <span className="cast-t">
         <b>{d.name}</b>
         <span>{d.kind === 'holos' ? 'Abre no app Holos TV · todos os formatos' : `${d.model || 'Android TV'} · Google Cast`}</span>
@@ -123,7 +123,7 @@ function CastHub({ ctx, devices, target, active, session, waited }) {
     const on = target && target.id === d.id;
     return (
       <button key={d.id} className={'cast-row hub' + (on ? ' sel' : '')} onClick={() => (on ? closeCastPicker() : pick(d))}>
-        <span className={'cast-ic' + (d.kind === 'holos' ? ' holos' : '')}>{d.kind === 'holos' ? 'HOLOS' : <Icon name="tv" size={20} />}</span>
+        <span className={'cast-ic' + (d.kind === 'holos' ? ' holos' : '')}>{d.kind === 'holos' ? <img src="holos-icon.png" alt="" /> : <Icon name="tv" size={20} />}</span>
         <span className="cast-t">
           <b>{d.name}</b>
           <span>{d.kind === 'holos' ? 'App Holos TV · todos os formatos' : `${d.model || 'Android TV'} · Google Cast`}</span>

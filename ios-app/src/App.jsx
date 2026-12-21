@@ -6,9 +6,10 @@ import { CastControl, CastPicker } from './components/Cast.jsx';
 import { castNow, castTo, initCast, openCastHub, openCastPicker, setCompatOffer, useCast } from './lib/cast.js';
 import { nextEpisodeOf, playEpisode, seasonsOf } from './lib/actions.js';
 import { peekInfo } from './lib/infocache.js';
-import { indexCatalog, loadCatalog } from './lib/catalog.js';
+import { indexCatalog, loadCatalog, cachedCatalog } from './lib/catalog.js';
 import { NativePlayer, VlcPlayer, isNativeIOS, isNativeAndroid, unsupportedOnIOS } from './lib/player.js';
 import * as S from './lib/store.js';
+import { catMaxAge } from './lib/store.js';
 import { idbClear } from './lib/idb.js';
 import { isAdultCat, isAdultTitle, makeApi } from './lib/xtream.js';
 import { findArt } from './lib/art.js';
@@ -48,6 +49,8 @@ export default function App() {
   pdataRef.current = pdata;
   const castSt = useCast();
   const [rawCat, setRawCat] = useState(null);
+  const rawCatRef = useRef(null);
+  rawCatRef.current = rawCat;
   const [loading, setLoading] = useState('');
   const [loadErr, setLoadErr] = useState('');
   const [tab, setTab] = useState('Início');
@@ -154,12 +157,23 @@ export default function App() {
     async (force = false) => {
       if (!api) return;
       setLoadErr('');
+      // Abre na hora com a lista guardada (mesmo velha) e atualiza por trás, sem a tela de "Baixando…".
+      let shown = false;
+      if (!force) {
+        const old = await cachedCatalog(account);
+        if (old) {
+          if (!rawCatRef.current) setRawCat(old);
+          shown = true;
+          if (Date.now() - old.at < catMaxAge(prefsRef.current)) return;
+        }
+      }
       setLoading('Conectando');
       try {
-        const c = await loadCatalog(api, account, { force, onStep: (s) => setLoading('Baixando ' + s) });
+        const c = await loadCatalog(api, account, { force: force || shown, maxAge: catMaxAge(prefsRef.current), onStep: (s) => setLoading('Baixando ' + s) });
         setRawCat(c);
       } catch (e) {
-        setLoadErr(e.message || String(e));
+        if (shown) say('Não deu para atualizar a lista agora; usando a guardada.');
+        else setLoadErr(e.message || String(e));
       } finally {
         setLoading('');
       }
@@ -170,6 +184,21 @@ export default function App() {
   useEffect(() => {
     if (api && !rawCat) refresh(false);
   }, [api, rawCat, refresh]);
+
+  // "Atualizar a cada" (Ajustes › Servidor): com o app aberto ou ao voltar para ele, baixa de novo quando passou do prazo.
+  useEffect(() => {
+    if (!api) return;
+    const check = () => {
+      const c = rawCatRef.current;
+      if (document.visibilityState === 'visible' && c && c.at && Date.now() - c.at > catMaxAge(prefsRef.current)) refresh(false);
+    };
+    const t = setInterval(check, 30 * 60 * 1000);
+    document.addEventListener('visibilitychange', check);
+    return () => {
+      clearInterval(t);
+      document.removeEventListener('visibilitychange', check);
+    };
+  }, [api, refresh]);
 
   const choosePerson = (id) => {
     setPersonId(id);
@@ -540,6 +569,7 @@ export default function App() {
           const res = await VlcPlayer.play({
             url, title, startAt: at, live: isLive, idleMin: prefs.idleMin, airplayHandoff: handoff,
             ...(isLive ? {} : upNextOpt), ...(isLive ? {} : { subs: subsOpts(prefs, meta, title) }), ...lookOpts(prefs),
+            ...(isLive || !meta ? {} : { thumbKey: meta.epId ? `ep:${meta.epId}` : meta.key || '' }),
           });
           if (!isLive && res && res.subs) saveSubChoice(meta, res.subs);
           if (res && res.cast) {
@@ -624,9 +654,29 @@ export default function App() {
         }
       };
       let vlcError = null;
-      // Baixado neste iPad: toca o arquivo local (sem internet), sempre no VLC.
+      // Picture-in-Picture em filmes e séries (Ajustes › Exibição): MP4/MOV/HLS abrem no player da Apple, que tem
+      // o botão de PiP ao lado do X e entra em PiP sozinho ao sair do app. MKV/AVI e o que ele recusar seguem no VLC.
+      const pipVod = !live && isNativeIOS() && prefs.engine === 'native' && prefsRef.current.vodPip !== false;
+      const appleOk = (u) => /\.(mp4|m4v|mov|m3u8)(\?|$)/i.test(u || '');
+      const nativeVod = async (url) => {
+        let sub;
+        try {
+          sub = await NativePlayer.addListener('progress', (d) => saveProgress(meta, d));
+          const ua = url.startsWith('file:') ? undefined : prefsRef.current.vodUa || 'vlc';
+          const res = await NativePlayer.play({ url, title, startAt, live: false, idleMin: prefs.idleMin, ua });
+          saveProgress(meta, res);
+          afterPlay(meta, res);
+          return true;
+        } catch {
+          return false;
+        } finally {
+          if (sub) sub.remove();
+        }
+      };
+      // Baixado neste iPad: toca o arquivo local (sem internet); MP4 no player da Apple (PiP), o resto no VLC.
       const dk = !live && dlKeyOf(meta);
       const local = dk ? await localUrl(dk) : null;
+      if (local && pipVod && appleOk(local) && (await nativeVod(local))) return;
       if (local) {
         const r = await vlc(local, false);
         if (r.ok) return;
@@ -647,6 +697,10 @@ export default function App() {
         let vodUrls = null;
         if (!live) {
           vodUrls = await viaProxy(sources[0]);
+          if (pipVod && appleOk(sources[0])) {
+            if (await nativeVod(vodUrls[0])) return;
+            say('Abrindo no motor VLC…');
+          }
           const r = await vlc(vodUrls[0], false);
           if (r.ok) return;
           vlcError = r.error;
@@ -731,6 +785,8 @@ export default function App() {
   );
 
   const ctx = {
+    // Botão de transmitir (o mesmo do topo) também na página do título.
+    castButton: { on: castSt.target ? castSt.target.name : '', onClick: () => openCastHub() },
     listPage,
     setListPage,
     openListPage: (id) => (setListPage(id), setTab('Minha Lista')),
@@ -877,6 +933,11 @@ export default function App() {
       <div className="ambient" />
       <NavBar tab={tab} onTab={(t) => (t === 'Ajustes' && setSetKey((n) => n + 1), t === 'Minha Lista' && setListPage(null), setTab(t))} person={person}
         onAvatar={() => setSwitcher(true)}
+        onHold={() => {
+          setSwitcher(false);
+          setDetail(null);
+          setPersonId('');
+        }}
         onSwipe={(dir) => {
           const i = people.findIndex((p) => p.id === personId);
           if (people.length < 2 || i < 0) return;

@@ -3,11 +3,11 @@ import UIKit
 /// Materiais no estilo Liquid Glass: no iOS 26 usa o vidro de verdade (UIGlassEffect); antes dele,
 /// o material ultrafino escuro com um fio de luz na borda.
 enum GlassKit {
-    static func effect() -> UIVisualEffect {
+    static func effect(interactive: Bool = true) -> UIVisualEffect {
         #if compiler(>=6.2)
         if #available(iOS 26.0, *) {
             let glass = UIGlassEffect()
-            glass.isInteractive = true
+            glass.isInteractive = interactive
             return glass
         }
         #endif
@@ -23,8 +23,10 @@ enum GlassKit {
 
     /// Superfície de vidro com cantos contínuos (squircle).
     /// capsule: pílula/círculo (pontas sempre redondas, qualquer tamanho).
-    static func surface(radius: CGFloat, capsule: Bool = false) -> UIVisualEffectView {
-        let v = UIVisualEffectView(effect: effect())
+    /// interactive: o vidro "estica" seguindo o dedo; desligado na barra de tempo (arrastando longe, ela crescia
+    /// a ponto de jogar o tempo para fora da tela).
+    static func surface(radius: CGFloat, capsule: Bool = false, interactive: Bool = true) -> UIVisualEffectView {
+        let v = UIVisualEffectView(effect: effect(interactive: interactive))
         v.translatesAutoresizingMaskIntoConstraints = false
         v.layer.cornerRadius = radius
         v.layer.cornerCurve = .continuous

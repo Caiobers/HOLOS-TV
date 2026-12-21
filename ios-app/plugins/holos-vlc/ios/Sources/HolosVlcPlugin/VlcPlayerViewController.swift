@@ -27,6 +27,8 @@ final class VlcPlayerViewController: UIViewController, UIGestureRecognizerDelega
         var subColor: Int = 0xFFFFFF
         /// Áudio preferido: "por" (dublado quando houver), "eng" ou "" (original do arquivo).
         var audioLang: String = ""
+        /// Chave do título (para guardar as miniaturas da barra entre uma vez e outra).
+        var thumbKey: String = ""
     }
 
     var onProgress: (([String: Any]) -> Void)?
@@ -76,6 +78,12 @@ final class VlcPlayerViewController: UIViewController, UIGestureRecognizerDelega
     private weak var castPanel: CastPanel?
     private var playingBeforeCast = false
     private var finished = false
+    // Prévia ao arrastar a barra: miniatura + tempo em cima do dedo.
+    private var thumbs: HolosThumbs?
+    private weak var barView: UIView?
+    private let preview = UIView()
+    private let previewImage = UIImageView()
+    private let previewTime = UILabel()
     private var lastTimeMs: Int32 = -1
     private var stalledTicks = 0
     // Vigia de travamento: parado "carregando" ou caiu no meio, reabre sozinho no mesmo ponto
@@ -326,7 +334,8 @@ final class VlcPlayerViewController: UIViewController, UIGestureRecognizerDelega
         titleLabel.layer.shadowOffset = .zero
         controls.addSubview(titleLabel)
 
-        let bar = GlassKit.surface(radius: 24)
+        let bar = GlassKit.surface(radius: 24, interactive: false)
+        barView = bar
         controls.addSubview(bar)
         label(elapsedLabel, size: 13, weight: .semibold, mono: true)
         label(remainLabel, size: 13, weight: .semibold, mono: true)
@@ -372,6 +381,36 @@ final class VlcPlayerViewController: UIViewController, UIGestureRecognizerDelega
                 remainLabel.centerYAnchor.constraint(equalTo: bar.contentView.centerYAnchor),
                 remainLabel.widthAnchor.constraint(greaterThanOrEqualToConstant: 52)
             ])
+        }
+
+        // Prévia da barra (miniatura do ponto para onde o dedo está levando o vídeo).
+        if !opts.live {
+            preview.alpha = 0
+            preview.isUserInteractionEnabled = false
+            preview.frame = CGRect(x: 0, y: 0, width: 208, height: 140)
+            previewImage.frame = CGRect(x: 0, y: 0, width: 208, height: 117)
+            previewImage.contentMode = .scaleAspectFill
+            previewImage.clipsToBounds = true
+            previewImage.backgroundColor = UIColor(white: 0.08, alpha: 0.9)
+            previewImage.layer.cornerRadius = 12
+            previewImage.layer.cornerCurve = .continuous
+            previewImage.layer.borderWidth = 1
+            previewImage.layer.borderColor = UIColor(white: 1, alpha: 0.25).cgColor
+            previewTime.frame = CGRect(x: 0, y: 119, width: 208, height: 21)
+            previewTime.textAlignment = .center
+            previewTime.font = UIFont.monospacedDigitSystemFont(ofSize: 15, weight: .semibold)
+            previewTime.textColor = .white
+            previewTime.layer.shadowColor = UIColor.black.cgColor
+            previewTime.layer.shadowOpacity = 0.8
+            previewTime.layer.shadowRadius = 3
+            previewTime.layer.shadowOffset = .zero
+            preview.addSubview(previewImage)
+            preview.addSubview(previewTime)
+            preview.layer.shadowColor = UIColor.black.cgColor
+            preview.layer.shadowOpacity = 0.45
+            preview.layer.shadowRadius = 12
+            preview.layer.shadowOffset = CGSize(width: 0, height: 4)
+            controls.addSubview(preview)
         }
 
         // Aviso "−10 s / +10 s" do toque duplo.
@@ -595,24 +634,23 @@ final class VlcPlayerViewController: UIViewController, UIGestureRecognizerDelega
                 self.present(a, animated: true)
                 return
             }
-            let sheet = UIAlertController(title: "Legendas online", message: "OpenSubtitles · \(self.subCfg.query)", preferredStyle: .actionSheet)
-            for r in list.prefix(14) {
+            let picker = SubPickerViewController(items: Array(list.prefix(20)), query: self.subCfg.query) { [weak self] r in
+                guard let self = self else { return }
                 let lang = HolosSubs.langLabel(r.lang)
-                sheet.addAction(UIAlertAction(title: "\(lang) · \(r.name)", style: .default) { [weak self] _ in
-                    guard let self = self else { return }
-                    self.flash("Baixando legenda…", seconds: 20)
-                    HolosSubs.download(r.fileId, cfg: self.subCfg) { [weak self] url, err in
-                        guard let self = self, !self.finished else { return }
-                        if let url = url {
-                            self.addSub(url, file: url.lastPathComponent)
-                            self.flash("Legenda aplicada: \(lang)")
-                        } else {
-                            self.flash(err ?? "Não deu para baixar a legenda", seconds: 4)
-                        }
+                self.flash("Baixando legenda…", seconds: 20)
+                HolosSubs.download(r.fileId, cfg: self.subCfg) { [weak self] url, err in
+                    guard let self = self, !self.finished else { return }
+                    if let url = url {
+                        self.addSub(url, file: url.lastPathComponent)
+                        self.flash("Legenda aplicada: \(lang)")
+                    } else {
+                        self.flash(err ?? "Não deu para baixar a legenda", seconds: 4)
                     }
-                })
+                }
             }
-            sheet.addAction(UIAlertAction(title: "Cancelar", style: .cancel))
+            let sheet = UINavigationController(rootViewController: picker)
+            sheet.modalPresentationStyle = .popover
+            sheet.overrideUserInterfaceStyle = .dark
             if let pop = sheet.popoverPresentationController {
                 pop.sourceView = self.tracksButton ?? self.view
                 pop.sourceRect = (self.tracksButton ?? self.view).bounds
@@ -747,6 +785,8 @@ final class VlcPlayerViewController: UIViewController, UIGestureRecognizerDelega
     @objc private func scrubStart() {
         scrubbing = true
         hideWork?.cancel()
+        scrubMove()
+        UIView.animate(withDuration: 0.18) { self.preview.alpha = 1 }
     }
 
     @objc private func scrubMove() {
@@ -755,6 +795,28 @@ final class VlcPlayerViewController: UIViewController, UIGestureRecognizerDelega
         let t = Double(slider.value) * len
         elapsedLabel.text = fmt(t)
         remainLabel.text = "−" + fmt(len - t)
+        movePreview(t: t)
+    }
+
+    /// Põe a prévia em cima do ponto do dedo, sem sair da barra (nem da tela) nas pontas.
+    private func movePreview(t: Double) {
+        guard !opts.live, let bar = barView else { return }
+        thumbs?.focus(Int(t))
+        previewTime.text = fmt(t)
+        if let img = thumbs?.image(near: Int(t)) {
+            previewImage.image = img
+            previewImage.alpha = 1
+        } else {
+            previewImage.image = nil
+            previewImage.alpha = 0.55
+        }
+        let track = slider.convert(slider.bounds, to: controls)
+        let x = track.minX + CGFloat(slider.value) * track.width
+        let barFrame = bar.convert(bar.bounds, to: controls)
+        let w = preview.bounds.width
+        let minX = max(barFrame.minX, controls.safeAreaInsets.left + 8)
+        let maxX = min(barFrame.maxX, controls.bounds.width - controls.safeAreaInsets.right - 8) - w
+        preview.frame.origin = CGPoint(x: min(max(x - w / 2, minX), maxX), y: barFrame.minY - preview.bounds.height - 10)
     }
 
     @objc private func scrubEnd() {
@@ -762,6 +824,7 @@ final class VlcPlayerViewController: UIViewController, UIGestureRecognizerDelega
             player.position = slider.value
         }
         scrubbing = false
+        UIView.animate(withDuration: 0.2) { self.preview.alpha = 0 }
         keepControls()
     }
 
@@ -1051,6 +1114,12 @@ final class VlcPlayerViewController: UIViewController, UIGestureRecognizerDelega
 
         updateUpNext(timeMs: timeMs, lenMs: lenMs)
 
+        // Miniaturas da barra: começa quando o vídeo já tocou e a duração é conhecida.
+        if !opts.live && everPlayed && lenMs > 0 {
+            if thumbs == nil { thumbs = HolosThumbs(url: opts.url, userAgent: opts.userAgent, key: opts.thumbKey) }
+            thumbs?.update(lenSec: Int(lenMs / 1000), posSec: Int(timeMs / 1000), playing: playing)
+        }
+
         if Date().timeIntervalSince(lastProgress) >= 10 && everPlayed {
             lastProgress = Date()
             onProgress?(state())
@@ -1115,6 +1184,8 @@ final class VlcPlayerViewController: UIViewController, UIGestureRecognizerDelega
     func close(error: String?) {
         guard !finished else { return }
         finished = true
+        thumbs?.stop()
+        thumbs = nil
         tick?.invalidate()
         tick = nil
         hideWork?.cancel()
