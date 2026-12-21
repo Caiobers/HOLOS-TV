@@ -1084,3 +1084,5 @@ h2 { font-size: 22px; font-weight: 700; letter-spacing: -0.02em; }
 .nav-me .me-hold circle { fill: none; stroke: #F5C542; stroke-width: 3; stroke-linecap: round; stroke-dasharray: 113.1; stroke-dashoffset: 113.1; animation: me-hold 3s linear forwards; }
 @keyframes me-hold { to { stroke-dashoffset: 0; } }
 .nav-me { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
+/* "Quem está assistindo?": assinatura discreta no rodapé */
+.who-brand { position: absolute; left: 0; right: 0; bottom: calc(var(--sab, 0px) + 28px); text-align: center; font-size: 12px; font-weight: 700; letter-spacing: 0.32em; color: rgba(255, 255, 255, 0.28); pointer-events: none; }

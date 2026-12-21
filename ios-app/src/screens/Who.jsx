@@ -42,6 +42,7 @@ export default function Who({ people, onPick, onCreate }) {
           </button>
         ))}
       </div>
+      <div className="who-brand">HOLOS TV</div>
     </div>
   );
 }
