@@ -1086,3 +1086,19 @@ h2 { font-size: 22px; font-weight: 700; letter-spacing: -0.02em; }
 .nav-me { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
 /* "Quem está assistindo?": assinatura discreta no rodapé */
 .who-brand { position: absolute; left: 0; right: 0; bottom: calc(var(--sab, 0px) + 28px); text-align: center; font-size: 12px; font-weight: 700; letter-spacing: 0.32em; color: rgba(255, 255, 255, 0.28); pointer-events: none; }
+
+/* Ajustes › Pessoas: fileira de pessoas (como "Quem está assistindo?") e cartão de edição da escolhida */
+.pp-row { display: flex; gap: 18px; overflow-x: auto; padding: 14px 4px 6px; margin: 0 -4px; scrollbar-width: none; }
+.pp-row::-webkit-scrollbar { display: none; }
+.pp-tile { flex: none; width: 104px; display: flex; flex-direction: column; align-items: center; gap: 8px; background: none; color: inherit; padding: 0; }
+.pp-av { width: 84px; height: 84px; border-radius: 50%; display: grid; place-items: center; transition: transform 240ms var(--spring), box-shadow 240ms var(--out); box-shadow: 0 0 0 2px transparent; }
+.pp-av .avatar { width: 84px; height: 84px; font-size: 34px; display: grid; place-items: center; overflow: hidden; }
+.pp-av .avatar img { width: 100%; height: 100%; object-fit: cover; border-radius: 50%; }
+.pp-tile.on .pp-av { box-shadow: 0 0 0 3px var(--bg, #0a0a0c), 0 0 0 5px #fff; transform: scale(1.04); }
+.pp-tile:active .pp-av { transform: scale(0.94); }
+.pp-name { font-weight: 600; font-size: 15px; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pp-now { font-size: 11px; font-weight: 600; color: #F5C542; margin-top: -4px; min-height: 14px; }
+.pp-now.off { visibility: hidden; }
+.pp-plus { width: 84px; height: 84px; border-radius: 50%; display: grid; place-items: center; font-size: 34px; font-weight: 300; background: rgba(255, 255, 255, 0.08); border: 1px dashed rgba(255, 255, 255, 0.28); color: rgba(255, 255, 255, 0.75); }
+.pp-edit { display: flex; gap: 20px; align-items: center; margin-top: 16px; padding: 18px; border-radius: 20px; background: rgba(255, 255, 255, 0.06); border: 1px solid rgba(255, 255, 255, 0.08); animation: fade var(--dur) var(--out); }
+.pp-edit .me-actions { margin-top: 12px; }
