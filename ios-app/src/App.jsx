@@ -560,6 +560,7 @@ export default function App() {
           const res = await VlcPlayer.play({
             url, title, startAt: at, live: isLive, idleMin: prefs.idleMin, airplayHandoff: handoff,
             ...(isLive ? {} : upNextOpt), ...(isLive ? {} : { subs: subsOpts(prefs, meta, title) }), ...lookOpts(prefs),
+            ...(isLive || !meta ? {} : { thumbKey: meta.epId ? `ep:${meta.epId}` : meta.key || '' }),
           });
           if (!isLive && res && res.subs) saveSubChoice(meta, res.subs);
           if (res && res.cast) {
