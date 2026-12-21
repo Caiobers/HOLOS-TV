@@ -735,6 +735,8 @@ export default function App() {
   );
 
   const ctx = {
+    // Botão de transmitir (o mesmo do topo) também na página do título.
+    castButton: { on: castSt.target ? castSt.target.name : '', onClick: () => openCastHub() },
     listPage,
     setListPage,
     openListPage: (id) => (setListPage(id), setTab('Minha Lista')),

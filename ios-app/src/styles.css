@@ -1054,3 +1054,6 @@ h2 { font-size: 22px; font-weight: 700; letter-spacing: -0.02em; }
 .hist-pages { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 14px; }
 .hist-pages .pill { display: inline-flex; align-items: center; gap: 4px; }
 .hist-pages .pill:disabled { opacity: 0.35; }
+/* Página do título: botão de transmitir ao lado do voltar (o mesmo do topo). */
+.detail-cast { position: fixed; z-index: 5; top: calc(var(--sat) + 14px); left: calc(var(--sal) + var(--edge) + 56px); width: 44px; height: 44px; display: grid; place-items: center; }
+.detail-cast.on { background: #fff; color: #0a0a0c; }

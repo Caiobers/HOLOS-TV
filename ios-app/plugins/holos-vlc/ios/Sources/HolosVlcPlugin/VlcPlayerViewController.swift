@@ -243,10 +243,10 @@ final class VlcPlayerViewController: UIViewController, UIGestureRecognizerDelega
 
         let guide = controls.safeAreaLayoutGuide
 
-        // Alto à esquerda: fechar.
-        let (closeGlass, closeButton) = GlassKit.circleButton(symbol: "xmark", size: 44, pointSize: 16, weight: .bold)
+        // Alto à esquerda: voltar (seta), fecha o player.
+        let (closeGlass, closeButton) = GlassKit.circleButton(symbol: "chevron.left", size: 44, pointSize: 18, weight: .bold)
         closeButton.addTarget(self, action: #selector(closeTapped), for: .touchUpInside)
-        closeButton.accessibilityLabel = "Fechar"
+        closeButton.accessibilityLabel = "Voltar"
         controls.addSubview(closeGlass)
 
         // Alto à direita: cápsula com Velocidade, Áudio e Legendas e AirPlay.
@@ -326,7 +326,7 @@ final class VlcPlayerViewController: UIViewController, UIGestureRecognizerDelega
         titleLabel.layer.shadowOffset = .zero
         controls.addSubview(titleLabel)
 
-        let bar = GlassKit.surface(radius: 24)
+        let bar = GlassKit.surface(radius: 24, interactive: false)
         controls.addSubview(bar)
         label(elapsedLabel, size: 13, weight: .semibold, mono: true)
         label(remainLabel, size: 13, weight: .semibold, mono: true)
@@ -595,24 +595,23 @@ final class VlcPlayerViewController: UIViewController, UIGestureRecognizerDelega
                 self.present(a, animated: true)
                 return
             }
-            let sheet = UIAlertController(title: "Legendas online", message: "OpenSubtitles · \(self.subCfg.query)", preferredStyle: .actionSheet)
-            for r in list.prefix(14) {
+            let picker = SubPickerViewController(items: Array(list.prefix(20)), query: self.subCfg.query) { [weak self] r in
+                guard let self = self else { return }
                 let lang = HolosSubs.langLabel(r.lang)
-                sheet.addAction(UIAlertAction(title: "\(lang) · \(r.name)", style: .default) { [weak self] _ in
-                    guard let self = self else { return }
-                    self.flash("Baixando legenda…", seconds: 20)
-                    HolosSubs.download(r.fileId, cfg: self.subCfg) { [weak self] url, err in
-                        guard let self = self, !self.finished else { return }
-                        if let url = url {
-                            self.addSub(url, file: url.lastPathComponent)
-                            self.flash("Legenda aplicada: \(lang)")
-                        } else {
-                            self.flash(err ?? "Não deu para baixar a legenda", seconds: 4)
-                        }
+                self.flash("Baixando legenda…", seconds: 20)
+                HolosSubs.download(r.fileId, cfg: self.subCfg) { [weak self] url, err in
+                    guard let self = self, !self.finished else { return }
+                    if let url = url {
+                        self.addSub(url, file: url.lastPathComponent)
+                        self.flash("Legenda aplicada: \(lang)")
+                    } else {
+                        self.flash(err ?? "Não deu para baixar a legenda", seconds: 4)
                     }
-                })
+                }
             }
-            sheet.addAction(UIAlertAction(title: "Cancelar", style: .cancel))
+            let sheet = UINavigationController(rootViewController: picker)
+            sheet.modalPresentationStyle = .popover
+            sheet.overrideUserInterfaceStyle = .dark
             if let pop = sheet.popoverPresentationController {
                 pop.sourceView = self.tracksButton ?? self.view
                 pop.sourceRect = (self.tracksButton ?? self.view).bounds

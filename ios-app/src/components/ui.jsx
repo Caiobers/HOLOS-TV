@@ -130,7 +130,7 @@ export function heroPick(a, back, img, { loading = false, detail = false } = {})
   return detail && img ? { poster: img } : { src: img };
 }
 
-export function DetailHero({ src, poster, name, onClose }) {
+export function DetailHero({ src, poster, name, onClose, cast }) {
   return (
     <>
       <div className="detail-hero">
@@ -140,6 +140,15 @@ export function DetailHero({ src, poster, name, onClose }) {
       <button className="round-glass detail-close" onClick={onClose} aria-label="Voltar">
         <Icon name="chevronLeft" size={22} />
       </button>
+      {cast && (
+        <button
+          className={'round-glass detail-cast' + (cast.on ? ' on' : '')}
+          onClick={() => (haptic(), cast.onClick())}
+          aria-label={cast.on ? `Transmitindo para ${cast.on}` : 'Transmitir para a TV'}
+        >
+          <Icon name="cast" size={21} />
+        </button>
+      )}
     </>
   );
 }
