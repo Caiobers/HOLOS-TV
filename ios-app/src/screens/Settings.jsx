@@ -68,87 +68,69 @@ function People({ ctx }) {
       { label: 'Remover foto', icon: 'trash', danger: true, onClick: () => setPhoto(p, '') },
     ]);
   };
-  const menu = (p) =>
-    ctx.ask(p.name, [
-      {
-        label: 'Renomear',
-        onClick: async () => {
-          const n = await dialog.prompt('Novo nome', { value: p.name, maxLength: 24 });
-          if (n && n.trim()) setPeople(people.map((x) => (x.id === p.id ? { ...x, name: n.trim() } : x)));
-        },
-      },
-      {
-        label: p.photo ? 'Trocar foto' : 'Escolher foto',
-        onClick: () => photoMenu(p),
-      },
-      {
-        label: 'Mudar cor',
-        onClick: () => {
-          const i = COLORS.indexOf(p.color);
-          setPeople(people.map((x) => (x.id === p.id ? { ...x, color: COLORS[(i + 1) % COLORS.length] } : x)));
-        },
-      },
-      ...(people.length > 1
-        ? [
-            {
-              label: 'Excluir',
-              danger: true,
-              onClick: async () => {
-                if (!(await dialog.confirm(`Excluir ${p.name}?`, { ok: 'Excluir', danger: true }))) return;
-                if (!(await dialog.confirm('Tem certeza?', { sub: `A Minha Lista e o histórico de ${p.name} serão apagados.`, ok: 'Excluir de vez', danger: true }))) return;
-                localStorage.removeItem('holos.p.' + p.id);
-                setPeople(people.filter((x) => x.id !== p.id));
-                if (p.id === ctx.person.id) ctx.switchPerson();
-              },
-            },
-          ]
-        : []),
-    ]);
+  const [selId, setSelId] = useState(ctx.person.id);
   const me = ctx.person;
+  const sel = people.find((p) => p.id === selId) || me;
   const edit = (p, patch) => setPeople(people.map((x) => (x.id === p.id ? { ...x, ...patch } : x)));
-  const others = people.filter((p) => p.id !== me.id);
+  const rename = async (p) => {
+    const n = await dialog.prompt('Nome', { value: p.name, maxLength: 24 });
+    if (n && n.trim()) edit(p, { name: n.trim() });
+  };
+  const remove = async (p) => {
+    if (!(await dialog.confirm(`Excluir ${p.name}?`, { ok: 'Excluir', danger: true }))) return;
+    if (!(await dialog.confirm('Tem certeza?', { sub: `A Minha Lista e o histórico de ${p.name} serão apagados.`, ok: 'Excluir de vez', danger: true }))) return;
+    localStorage.removeItem('holos.p.' + p.id);
+    setPeople(people.filter((x) => x.id !== p.id));
+    setSelId(me.id);
+    if (p.id === me.id) ctx.switchPerson();
+  };
+  const create = async () => {
+    const n = await dialog.prompt('Nome da nova pessoa', { maxLength: 24, ok: 'Criar' });
+    if (!n || !n.trim()) return;
+    const np = newPerson(people, n);
+    setPeople([...people, np]);
+    setSelId(np.id);
+    ctx.say(`${n.trim()} criada. Troque pelo avatar no canto superior esquerdo.`);
+  };
   return (
     <Panel eyebrow="Quem está assistindo" title="Pessoas">
-      <div className="me-card">
-        <button className="me-photo" onClick={() => photoMenu(me)} aria-label="Trocar foto">
-          <Avatar p={me} className="avatar" />
+      <p className="muted small">Toque numa pessoa para editar. Segure o avatar do topo por 3 s para voltar à tela de escolha.</p>
+      <div className="pp-row">
+        {people.map((p) => (
+          <button key={p.id} className={'pp-tile' + (p.id === sel.id ? ' on' : '')} onClick={() => (haptic('light'), setSelId(p.id))}>
+            <span className="pp-av">
+              <Avatar p={p} className="avatar" />
+            </span>
+            <span className="pp-name">{p.name}</span>
+            {p.id === me.id ? <span className="pp-now">Assistindo agora</span> : <span className="pp-now off"> </span>}
+          </button>
+        ))}
+        <button className="pp-tile add" onClick={create}>
+          <span className="pp-av"><span className="pp-plus">+</span></span>
+          <span className="pp-name">Nova pessoa</span>
+          <span className="pp-now off"> </span>
+        </button>
+      </div>
+      <div key={sel.id} className="pp-edit">
+        <button className="me-photo" onClick={() => photoMenu(sel)} aria-label="Trocar foto">
+          <Avatar p={sel} className="avatar" />
           <span className="me-cam"><Icon name="photo" size={15} /></span>
         </button>
         <div className="me-info">
-          <div className="me-name">{me.name}</div>
-          <div className="muted small">Assistindo agora</div>
-          <div className="row-gap wrap me-actions">
-            <Pill onClick={async () => { const n = await dialog.prompt('Nome', { value: me.name, maxLength: 24 }); if (n && n.trim()) edit(me, { name: n.trim() }); }}>Editar nome</Pill>
-            <Pill onClick={() => photoMenu(me)}>{me.photo ? 'Trocar foto' : 'Escolher foto'}</Pill>
-          </div>
+          <div className="me-name">{sel.name}</div>
           <div className="swatches">
             {COLORS.map((c) => (
-              <button key={c} className={'swatch' + (me.color === c ? ' on' : '')} style={{ background: c }} onClick={() => edit(me, { color: c })} aria-label="Cor" />
+              <button key={c} className={'swatch' + (sel.color === c ? ' on' : '')} style={{ background: c }} onClick={() => (haptic('light'), edit(sel, { color: c }))} aria-label="Cor" />
             ))}
           </div>
+          <div className="row-gap wrap me-actions">
+            <Pill onClick={() => rename(sel)}>Editar nome</Pill>
+            <Pill onClick={() => photoMenu(sel)}>{sel.photo ? 'Trocar foto' : 'Escolher foto'}</Pill>
+            {people.length > 1 && (
+              <button className="pill danger-pill" onClick={() => remove(sel)}>Excluir</button>
+            )}
+          </div>
         </div>
-      </div>
-      <div className="set-sub">Outras pessoas</div>
-      <div className="opt-group people-list">
-        {others.map((p) => (
-          <button key={p.id} className="people-item" onClick={() => menu(p)}>
-            <Avatar p={p} className="avatar xs" />
-            <span className="people-name">{p.name}</span>
-            <Icon name="chevronRight" size={18} className="muted" />
-          </button>
-        ))}
-        <button
-          className="people-item add"
-          onClick={async () => {
-            const n = await dialog.prompt('Nome da nova pessoa', { maxLength: 24, ok: 'Criar' });
-            if (!n || !n.trim()) return;
-            setPeople([...people, newPerson(people, n)]);
-            ctx.say(`${n.trim()} criada. Troque pelo avatar no canto superior esquerdo.`);
-          }}
-        >
-          <span className="people-plus">+</span>
-          <span className="people-name">Criar pessoa</span>
-        </button>
       </div>
     </Panel>
   );
@@ -356,7 +338,7 @@ const KIND_LABEL = { movie: 'Filmes', series: 'Séries', live: 'TV ao Vivo' };
 function Hidden({ ctx }) {
   const list = ctx.pdata.hidden;
   return (
-    <Panel eyebrow="Ocultos" title="Itens ocultos">
+    <Fold title="Itens ocultos" sub={list.length ? `${list.length} oculto(s)` : 'Nada oculto'}>
       <p className="muted small">Segure o dedo num título, canal ou categoria e escolha Ocultar. Toque aqui para mostrar de novo.</p>
       {!list.length && <div className="muted">Nada oculto.</div>}
       <div className="hist-list">
@@ -371,7 +353,7 @@ function Hidden({ ctx }) {
           </button>
         ))}
       </div>
-    </Panel>
+    </Fold>
   );
 }
 
@@ -524,7 +506,7 @@ function Parental({ ctx }) {
     return true;
   };
   return (
-    <Panel eyebrow="Controle parental" title="Conteúdo adulto">
+    <Fold title="Controle parental" sub={!on ? 'Desligado' : ctx.locked ? 'Ligado · adulto escondido' : 'Desbloqueado até fechar o app'}>
       <p className="muted">
         {!on
           ? 'Desligado. Ao criar um PIN, categorias adultas (+18, XXX, Adultos…) somem de todas as abas e do Início.'
@@ -557,7 +539,7 @@ function Parental({ ctx }) {
           </>
         )}
       </div>
-    </Panel>
+    </Fold>
   );
 }
 
@@ -1075,10 +1057,10 @@ export default function Settings({ ctx }) {
         )}
         {open === 'history' && <History ctx={ctx} />}
         {open === 'filter' && (
-          <>
+          <Panel eyebrow="Filtrar conteúdo" title="O que aparece no app">
             <Parental ctx={ctx} />
             <Hidden ctx={ctx} />
-          </>
+          </Panel>
         )}
         {open === 'sync' && <LanSyncPanel ctx={ctx} />}
       </div>

@@ -196,12 +196,42 @@ public final class CastScreen implements Screen {
         if (first == null) first = cancel;
     }
 
+    /** Ícone do app (res/drawable ic_launcher) com cantos arredondados, no tamanho dado em dp. */
+    static android.graphics.drawable.Drawable appIcon(Context c, int dp) {
+        int id = c.getResources().getIdentifier("ic_launcher", "drawable", c.getPackageName());
+        android.graphics.Bitmap src = id == 0 ? null : android.graphics.BitmapFactory.decodeResource(c.getResources(), id);
+        return src == null ? null : roundIcon(c, src, dp);
+    }
+
+    static android.graphics.drawable.Drawable roundIcon(Context c, android.graphics.Bitmap src, int dp) {
+        int px = Theme.dp(dp);
+        android.graphics.Bitmap out = android.graphics.Bitmap.createBitmap(px, px, android.graphics.Bitmap.Config.ARGB_8888);
+        android.graphics.Canvas cv = new android.graphics.Canvas(out);
+        android.graphics.Paint p = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG | android.graphics.Paint.FILTER_BITMAP_FLAG);
+        android.graphics.Path clip = new android.graphics.Path();
+        clip.addRoundRect(new android.graphics.RectF(0, 0, px, px), px * 0.22f, px * 0.22f, android.graphics.Path.Direction.CW);
+        cv.clipPath(clip);
+        cv.drawBitmap(src, null, new android.graphics.Rect(0, 0, px, px), p);
+        // O GlassButton pinta os ícones na cor do texto; o do app fica colorido.
+        android.graphics.drawable.BitmapDrawable d = new android.graphics.drawable.BitmapDrawable(c.getResources(), out) {
+            @Override public void setTintList(android.content.res.ColorStateList t) {}
+        };
+        d.setBounds(0, 0, px, px);
+        return d;
+    }
+
     private void showTvs(List<CastClient.Tv> tvs) {
         list.removeAllViews();
         first = null;
         status.setText(tvs.isEmpty() ? "Procurando TVs com o Holos TV aberto…" : "Escolha a TV");
         for (CastClient.Tv tv : tvs) {
             GlassButton b = new GlassButton(c, tv.name);
+            // Ícone atual do Holos TV ao lado do nome da TV (como no iPad).
+            android.graphics.drawable.Drawable ic = appIcon(c, 30);
+            if (ic != null) {
+                b.setCompoundDrawablesRelative(ic, null, null, null);
+                b.setCompoundDrawablePadding(Theme.dp(12));
+            }
             b.setOnClickListener(v -> {
                 if (m != null) play(tv);
                 else connect(tv);

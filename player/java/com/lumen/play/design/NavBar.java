@@ -108,7 +108,36 @@ public final class NavBar extends FrameLayout {
         avatar = new Avatar(getContext(), name, color, true);
         avatar.setContentDescription("Trocar de pessoa (" + name + ")");
         avatar.setFocusable(hadFocus);
-        avatar.setOnClickListener(v -> { if (onAvatar != null) onAvatar.run(); });
+        // OK/toque abre "Quem está assistindo?"; segurar por 3 s também (como no iPad).
+        final boolean[] held = {false};
+        Runnable hold = () -> {
+            held[0] = true;
+            if (onAvatar != null) onAvatar.run();
+        };
+        avatar.setOnClickListener(v -> {
+            if (held[0]) { held[0] = false; return; }
+            if (onAvatar != null) onAvatar.run();
+        });
+        avatar.setOnKeyListener((v, k, e) -> {
+            if (k != android.view.KeyEvent.KEYCODE_DPAD_CENTER && k != android.view.KeyEvent.KEYCODE_ENTER) return false;
+            if (e.getAction() == android.view.KeyEvent.ACTION_DOWN && e.getRepeatCount() == 0) {
+                held[0] = false;
+                v.postDelayed(hold, 3000);
+            } else if (e.getAction() == android.view.KeyEvent.ACTION_UP) {
+                v.removeCallbacks(hold);
+            }
+            return false;
+        });
+        avatar.setOnTouchListener((v, e) -> {
+            int a = e.getActionMasked();
+            if (a == android.view.MotionEvent.ACTION_DOWN) {
+                held[0] = false;
+                v.postDelayed(hold, 3000);
+            } else if (a == android.view.MotionEvent.ACTION_UP || a == android.view.MotionEvent.ACTION_CANCEL) {
+                v.removeCallbacks(hold);
+            }
+            return false;
+        });
         avatarBox.addView(avatar, new FrameLayout.LayoutParams(Theme.dp(38), Theme.dp(38)));
         if (hadFocus) avatar.requestFocus();
     }
