@@ -6,12 +6,18 @@ const MAX_AGE = 12 * 3600 * 1000;
 // v2: itens guardam todas as categorias (cats); cache antigo é baixado de novo.
 const VERSION = 2;
 
+/** Catálogo guardado (de qualquer idade) para abrir o app na hora; null se não houver. */
+export async function cachedCatalog(account) {
+  const c = await idbGet('catalog:' + accountKey(account)).catch(() => null);
+  return c && c.v === VERSION ? c : null;
+}
+
 /** Carrega o catálogo do cache; baixa de novo se não existir, se for velho ou se force=true. */
-export async function loadCatalog(api, account, { force = false, onStep } = {}) {
+export async function loadCatalog(api, account, { force = false, onStep, maxAge = MAX_AGE } = {}) {
   const key = 'catalog:' + accountKey(account);
   if (!force) {
     const cached = await idbGet(key).catch(() => null);
-    if (cached && cached.v === VERSION && Date.now() - cached.at < MAX_AGE) return cached;
+    if (cached && cached.v === VERSION && Date.now() - cached.at < maxAge) return cached;
   }
   const step = (s) => onStep && onStep(s);
   step('Canais ao vivo');

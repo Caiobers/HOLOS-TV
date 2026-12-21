@@ -93,3 +93,10 @@ export function fmtAgo(t) {
   const d = Math.round(h / 24);
   return d === 1 ? 'ontem' : `há ${d} dias`;
 }
+
+/** "Atualizar a cada" (Ajustes › Servidor): horas entre atualizações automáticas da lista; 0 = só no botão. */
+export const REFRESH_CHOICES = [[6, '6 h'], [12, '12 h'], [24, '1 dia'], [72, '3 dias'], [168, '7 dias'], [0, 'Só no botão']];
+export function catMaxAge(prefs) {
+  const h = prefs && prefs.refreshHours != null ? prefs.refreshHours : 12;
+  return h > 0 ? h * 3600 * 1000 : Infinity;
+}

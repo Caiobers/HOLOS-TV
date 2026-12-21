@@ -243,10 +243,10 @@ final class VlcPlayerViewController: UIViewController, UIGestureRecognizerDelega
 
         let guide = controls.safeAreaLayoutGuide
 
-        // Alto à esquerda: voltar (seta), fecha o player.
-        let (closeGlass, closeButton) = GlassKit.circleButton(symbol: "chevron.left", size: 44, pointSize: 18, weight: .bold)
+        // Alto à esquerda: fechar.
+        let (closeGlass, closeButton) = GlassKit.circleButton(symbol: "xmark", size: 44, pointSize: 16, weight: .bold)
         closeButton.addTarget(self, action: #selector(closeTapped), for: .touchUpInside)
-        closeButton.accessibilityLabel = "Voltar"
+        closeButton.accessibilityLabel = "Fechar"
         controls.addSubview(closeGlass)
 
         // Alto à direita: cápsula com Velocidade, Áudio e Legendas e AirPlay.

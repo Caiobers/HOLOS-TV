@@ -6,9 +6,10 @@ import { CastControl, CastPicker } from './components/Cast.jsx';
 import { castNow, castTo, initCast, openCastHub, openCastPicker, setCompatOffer, useCast } from './lib/cast.js';
 import { nextEpisodeOf, playEpisode, seasonsOf } from './lib/actions.js';
 import { peekInfo } from './lib/infocache.js';
-import { indexCatalog, loadCatalog } from './lib/catalog.js';
+import { indexCatalog, loadCatalog, cachedCatalog } from './lib/catalog.js';
 import { NativePlayer, VlcPlayer, isNativeIOS, unsupportedOnIOS } from './lib/player.js';
 import * as S from './lib/store.js';
+import { catMaxAge } from './lib/store.js';
 import { idbClear } from './lib/idb.js';
 import { isAdultCat, isAdultTitle, makeApi } from './lib/xtream.js';
 import { findArt } from './lib/art.js';
@@ -48,6 +49,8 @@ export default function App() {
   pdataRef.current = pdata;
   const castSt = useCast();
   const [rawCat, setRawCat] = useState(null);
+  const rawCatRef = useRef(null);
+  rawCatRef.current = rawCat;
   const [loading, setLoading] = useState('');
   const [loadErr, setLoadErr] = useState('');
   const [tab, setTab] = useState('Início');
@@ -145,12 +148,23 @@ export default function App() {
     async (force = false) => {
       if (!api) return;
       setLoadErr('');
+      // Abre na hora com a lista guardada (mesmo velha) e atualiza por trás, sem a tela de "Baixando…".
+      let shown = false;
+      if (!force) {
+        const old = await cachedCatalog(account);
+        if (old) {
+          if (!rawCatRef.current) setRawCat(old);
+          shown = true;
+          if (Date.now() - old.at < catMaxAge(prefsRef.current)) return;
+        }
+      }
       setLoading('Conectando');
       try {
-        const c = await loadCatalog(api, account, { force, onStep: (s) => setLoading('Baixando ' + s) });
+        const c = await loadCatalog(api, account, { force: force || shown, maxAge: catMaxAge(prefsRef.current), onStep: (s) => setLoading('Baixando ' + s) });
         setRawCat(c);
       } catch (e) {
-        setLoadErr(e.message || String(e));
+        if (shown) say('Não deu para atualizar a lista agora; usando a guardada.');
+        else setLoadErr(e.message || String(e));
       } finally {
         setLoading('');
       }
@@ -161,6 +175,21 @@ export default function App() {
   useEffect(() => {
     if (api && !rawCat) refresh(false);
   }, [api, rawCat, refresh]);
+
+  // "Atualizar a cada" (Ajustes › Servidor): com o app aberto ou ao voltar para ele, baixa de novo quando passou do prazo.
+  useEffect(() => {
+    if (!api) return;
+    const check = () => {
+      const c = rawCatRef.current;
+      if (document.visibilityState === 'visible' && c && c.at && Date.now() - c.at > catMaxAge(prefsRef.current)) refresh(false);
+    };
+    const t = setInterval(check, 30 * 60 * 1000);
+    document.addEventListener('visibilitychange', check);
+    return () => {
+      clearInterval(t);
+      document.removeEventListener('visibilitychange', check);
+    };
+  }, [api, refresh]);
 
   const choosePerson = (id) => {
     setPersonId(id);

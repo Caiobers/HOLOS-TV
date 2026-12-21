@@ -1057,3 +1057,23 @@ h2 { font-size: 22px; font-weight: 700; letter-spacing: -0.02em; }
 /* Página do título: botão de transmitir ao lado do voltar (o mesmo do topo). */
 .detail-cast { position: fixed; z-index: 5; top: calc(var(--sat) + 14px); left: calc(var(--sal) + var(--edge) + 56px); width: 44px; height: 44px; display: grid; place-items: center; }
 .detail-cast.on { background: #fff; color: #0a0a0c; }
+
+/* Ajustes: subseções recolhíveis (dropdown) */
+.fold { border-top: 1px solid rgba(255, 255, 255, 0.07); }
+.fold:first-of-type { border-top: 0; }
+.fold-head { width: 100%; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 14px 0; text-align: left; color: inherit; background: none; }
+.fold-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.fold-title { font-weight: 600; font-size: 16px; }
+.fold-head svg { flex: none; opacity: 0.7; transition: transform 240ms cubic-bezier(0.2, 1, 0.3, 1); }
+.fold.open .fold-head svg { transform: rotate(180deg); }
+.fold-body { padding: 0 0 12px 14px; margin-left: 2px; border-left: 2px solid rgba(255, 255, 255, 0.1); animation: fade var(--dur) var(--out); }
+.fold-body .set-row:first-child { border-top: 0; }
+.pill.danger-pill { background: #ff453a; color: #fff; border-color: transparent; }
+/* Sincronização: TV pareada em linha compacta com um botão de opções */
+.tv-row { display: flex; align-items: center; gap: 12px; padding: 10px 12px; border-radius: 16px; background: rgba(255, 255, 255, 0.06); margin-top: 8px; }
+.tv-row-ic { width: 38px; height: 38px; border-radius: 12px; display: grid; place-items: center; background: rgba(255, 255, 255, 0.1); flex: none; }
+.tv-row-t { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.tv-row-t b { font-size: 16px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tv-row-t span { font-size: 13px; color: var(--text2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tv-row-t span.bad { color: #ff6961; }
+.tv-row-more { width: 38px; height: 38px; border-radius: 50%; display: grid; place-items: center; background: rgba(255, 255, 255, 0.1); color: #fff; flex: none; }

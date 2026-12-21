@@ -1,9 +1,9 @@
 import { ART_SOURCES, findArt } from '../lib/art.js';
 import React, { useEffect, useState } from 'react';
-import { Avatar, Icon, Pill, dialog, haptic, pickPhoto } from '../components/ui.jsx';
+import { Avatar, Icon, Pill, Spinner, dialog, haptic, pickPhoto } from '../components/ui.jsx';
 import { AUDIO_LANGS, SUB_COLORS, SUB_SIZES } from '../lib/subs.js';
 import { NativePlayer, VlcPlayer, capabilities, isNativeIOS } from '../lib/player.js';
-import { COLORS, fmtAgo, isFinished, newPerson } from '../lib/store.js';
+import { COLORS, REFRESH_CHOICES, fmtAgo, isFinished, newPerson } from '../lib/store.js';
 import { playLive, resume } from '../lib/actions.js';
 import { findTvs, forgetTv, lanState, pairFinish, pairStart, setAuto, setPersonMap, tvUserFor, useLanSync } from '../lib/lansync.js';
 
@@ -26,6 +26,23 @@ function Panel({ eyebrow, title, children }) {
       <h2 className="panel-title">{title}</h2>
       {children}
     </section>
+  );
+}
+
+/** Subseção recolhível (dropdown) dentro de um painel: título, resumo e seta; toque abre e fecha. */
+function Fold({ title, sub, children, defaultOpen = false }) {
+  const [open, setOpen] = useState(defaultOpen);
+  return (
+    <div className={'fold' + (open ? ' open' : '')}>
+      <button className="fold-head" onClick={() => (haptic('light'), setOpen(!open))} aria-expanded={open}>
+        <span className="fold-text">
+          <span className="fold-title">{title}</span>
+          {sub && <span className="muted small">{sub}</span>}
+        </span>
+        <Icon name="chevronDown" size={18} />
+      </button>
+      {open && <div className="fold-body">{children}</div>}
+    </div>
   );
 }
 
@@ -154,7 +171,16 @@ function Account({ ctx }) {
       >
         <Pill onClick={() => ctx.refresh(true)}>{ctx.loading ? ctx.loading + '…' : 'Atualizar agora'}</Pill>
       </Row>
-      <ArtRefresh ctx={ctx} />
+      <Row label="Atualizar a cada" hint="Com o app aberto ou ao voltar para ele, baixa a lista de novo quando passar esse tempo.">
+        {REFRESH_CHOICES.map(([h, l]) => (
+          <Pill key={h} on={(ctx.prefs.refreshHours != null ? ctx.prefs.refreshHours : 12) === h} onClick={() => ctx.setPrefs({ ...ctx.prefs, refreshHours: h })}>
+            {l}
+          </Pill>
+        ))}
+      </Row>
+      <Fold title="Capa dos títulos" sub={`Fontes: ${(ctx.prefs.artOrder || ART_SOURCES).join(' › ')}${ctx.prefs.tmdbKey ? ' · TMDB ligado' : ''}`}>
+        <ArtRefresh ctx={ctx} />
+      </Fold>
       <Row label="Limpar cache" hint="Apaga o catálogo e as capas guardados neste aparelho e baixa tudo de novo. Minha Lista, histórico e capas escolhidas à mão ficam.">
         <Pill
           onClick={async () => {
@@ -167,7 +193,16 @@ function Account({ ctx }) {
         </Pill>
       </Row>
       <Row label="Trocar de lista" hint="Sai desta conta e pede servidor, usuário e senha de novo.">
-        <Pill onClick={async () => (await dialog.confirm('Sair desta lista?', { sub: 'O app vai pedir servidor, usuário e senha de novo.', ok: 'Sair', danger: true })) && ctx.logout()}>Trocar lista</Pill>
+        <button
+          className="pill danger-pill"
+          onClick={async () => {
+            if (!(await dialog.confirm('Trocar de lista?', { sub: 'O app sai desta conta e vai pedir servidor, usuário e senha de novo.', ok: 'Continuar', danger: true }))) return;
+            if (!(await dialog.confirm('Tem certeza?', { sub: 'Você vai precisar digitar os dados da lista de novo para voltar a assistir.', ok: 'Trocar lista', danger: true }))) return;
+            ctx.logout();
+          }}
+        >
+          Trocar lista
+        </button>
       </Row>
     </Panel>
   );
@@ -279,13 +314,13 @@ function Timer({ ctx }) {
   const set = (k, v) => setPrefs({ ...prefs, [k]: v });
   return (
     <>
-      <Panel eyebrow="Timer" title="Tem alguém assistindo?">
+      <Fold title="Tem alguém assistindo?" sub={prefs.idleMin ? `Pausado por ${prefs.idleMin} min` : 'Desligado'}>
         <p className="muted small">Com o vídeo pausado por esse tempo, aparece a pergunta. Sem resposta em 5 minutos, o vídeo fecha.</p>
         <div className="row-gap wrap">
           <Choice value={prefs.idleMin} options={[[0, 'Desligado'], [15, '15 min'], [30, '30 min'], [60, '60 min']]} onPick={(v) => set('idleMin', v)} />
         </div>
-      </Panel>
-      <Panel eyebrow="Séries" title="Próximo episódio automático">
+      </Fold>
+      <Fold title="Próximo episódio automático" sub={prefs.autoNext ? `Card ${prefs.upNextSec || 10} s antes do fim` : 'Desligado'}>
         <p className="muted small">
           Perto do fim do episódio aparece, dentro do player, o card do próximo com a contagem. Ao acabar, o próximo começa sozinho (dá para
           começar na hora ou fechar o card).
@@ -301,8 +336,8 @@ function Timer({ ctx }) {
             </div>
           </>
         )}
-      </Panel>
-      <Panel eyebrow="Filmes e séries" title="Marcar como assistido">
+      </Fold>
+      <Fold title="Marcar como assistido" sub={prefs.seenPct ? `Com ${prefs.seenPct}% visto` : 'Só no fim'}>
         <p className="muted small">
           Depois de ver essa parte do filme ou episódio, ele fica marcado como assistido e sai do Continuar Assistindo. Segurar o dedo num
           episódio também marca ou desmarca.
@@ -310,7 +345,7 @@ function Timer({ ctx }) {
         <div className="row-gap wrap">
           <Choice value={prefs.seenPct} options={[[85, '85%'], [91, '91%'], [95, '95%'], [0, 'Só no fim']]} onPick={(v) => set('seenPct', v)} />
         </div>
-      </Panel>
+      </Fold>
     </>
   );
 }
@@ -421,7 +456,7 @@ function Playback({ ctx }) {
   }, []);
   const set = (k, v) => setPrefs({ ...prefs, [k]: v });
   return (
-    <Panel eyebrow="Reprodução" title="Player e áudio">
+    <Fold title="Player e áudio" sub={`${prefs.engine === 'web' ? 'Player web' : 'Nativo'} · PiP ${prefs.vodPip === false ? 'desligado' : 'ligado'} · áudio ${({ por: 'português', eng: 'inglês' })[prefs.audioLang] || 'original'}`}>
       <Row label="Formato dos canais ao vivo" hint="HLS (.m3u8) toca nativo no iPad. MPEG-TS (.ts) só pelo player web com MediaSource.">
         <Pill on={prefs.liveFormat === 'm3u8'} onClick={() => set('liveFormat', 'm3u8')}>
           HLS .m3u8
@@ -462,7 +497,7 @@ function Playback({ ctx }) {
           </span>
         </Row>
       )}
-    </Panel>
+    </Fold>
   );
 }
 
@@ -757,8 +792,11 @@ function LanSyncPanel({ ctx }) {
   const [found, setFound] = useState(null);
   const [busy, setBusy] = useState(false);
   const [pairMsg, setPairMsg] = useState('');
+  const [finder, setFinder] = useState(false); // janela "Parear com uma TV" (como a de Transmitir)
   const tvs = Object.entries(st.tvs);
   const search = async () => {
+    setFinder(true);
+    setPairMsg('');
     setBusy(true);
     setFound(null);
     try {
@@ -770,6 +808,7 @@ function LanSyncPanel({ ctx }) {
     }
   };
   const pair = async (tv) => {
+    setFinder(false);
     setPairMsg(`Pedindo o código à ${tv.name}…`);
     try {
       await pairStart(tv);
@@ -808,6 +847,36 @@ function LanSyncPanel({ ctx }) {
       { label: 'Automático (pelo nome)', onClick: () => setPersonMap(tvId, p.id, undefined) },
     ]);
   };
+  // Um botão de opções por TV: parear as pessoas, sincronizar agora e esquecer a TV.
+  const tvMenu = (id, tv) =>
+    ctx.ask(tv.name, [
+      {
+        label: 'Parear usuários',
+        icon: 'people',
+        onClick: () =>
+          ctx.ask(`Pessoas na ${tv.name}`, ctx.people.map((p) => {
+            const u = tvUserFor(tv, p);
+            const name = u ? ((tv.people || []).find((x) => x.id === u) || {}).name || u : null;
+            return { label: `${p.name} → ${name || 'não sincroniza'}`, onClick: () => mapMenu(id, tv, p) };
+          })),
+      },
+      {
+        label: 'Sincronizar lista',
+        icon: 'sync',
+        onClick: async () => {
+          const r = await ctx.lanSync(true);
+          const m = lanState().msg;
+          ctx.say(m || (r && r.synced && r.synced.length ? 'Sincronizado com ' + r.synced.join(' e ') : 'Sincronizado'));
+        },
+      },
+      {
+        label: 'Esquecer TV',
+        icon: 'trash',
+        danger: true,
+        onClick: async () =>
+          (await dialog.confirm(`Esquecer ${tv.name}?`, { sub: 'Para sincronizar de novo será preciso parear com um código.', ok: 'Esquecer', danger: true })) && forgetTv(id),
+      },
+    ]);
   return (
     <>
       <Panel eyebrow="Sincronizar" title="iPad e TV juntos">
@@ -831,46 +900,73 @@ function LanSyncPanel({ ctx }) {
           </Pill>
         </Row>
       </Panel>
-      {tvs.map(([id, tv]) => (
-        <Panel key={id} eyebrow="TV pareada" title={tv.name}>
-          <p className="muted small">
-            {tv.err ? tv.err : tv.last ? `Última sincronização ${fmtAgo(tv.last)}.` : 'Ainda não sincronizou.'} As pessoas são ligadas pelo nome; toque para trocar.
-          </p>
-          {ctx.people.map((p) => {
-            const u = tvUserFor(tv, p);
-            const name = u ? ((tv.people || []).find((x) => x.id === u) || {}).name || u : null;
-            return (
-              <Row key={p.id} label={p.name} hint={name ? `Na TV: ${name}` : 'Não sincroniza (sem par na TV)'}>
-                <Pill onClick={() => mapMenu(id, tv, p)}>Trocar</Pill>
-              </Row>
-            );
-          })}
-          <div className="row-gap wrap">
-            <Pill
-              onClick={async () =>
-                (await dialog.confirm(`Esquecer ${tv.name}?`, { sub: 'Para sincronizar de novo será preciso parear com um código.', ok: 'Esquecer', danger: true })) &&
-                forgetTv(id)
-              }
-            >
-              Esquecer esta TV
-            </Pill>
-          </div>
-        </Panel>
-      ))}
-      <Panel eyebrow="Parear" title="Parear com uma TV">
-        <p className="muted small">Abra o Holos TV na TV (fora do vídeo). Toque em Procurar, escolha a TV e digite o código de 6 dígitos que aparece na tela dela.</p>
-        <div className="row-gap wrap">
-          <Pill onClick={search}>{busy ? 'Procurando…' : 'Procurar TVs'}</Pill>
-          {(found || []).map((tv) => (
-            <Pill key={tv.tvId} onClick={() => pair(tv)}>
-              {tv.name}
-              {tv.paired ? ' · parear de novo' : ''}
-            </Pill>
-          ))}
+      <Panel eyebrow="TVs" title="TVs pareadas">
+        {tvs.map(([id, tv]) => {
+          const linked = ctx.people.filter((p) => tvUserFor(tv, p)).length;
+          return (
+            <div key={id} className="tv-row">
+              <span className="tv-row-ic">
+                <Icon name="tv" size={20} />
+              </span>
+              <span className="tv-row-t">
+                <b>{tv.name}</b>
+                <span className={tv.err ? 'bad' : ''}>
+                  {tv.err ? tv.err : tv.last ? `Sincronizou ${fmtAgo(tv.last)}` : 'Ainda não sincronizou'} · {linked} de {ctx.people.length} pessoas
+                </span>
+              </span>
+              <button className="tv-row-more" onClick={() => (haptic('light'), tvMenu(id, tv))} aria-label={`Opções de ${tv.name}`}>
+                <Icon name="more" size={20} />
+              </button>
+            </div>
+          );
+        })}
+        {!tvs.length && <p className="muted small">Nenhuma TV pareada ainda.</p>}
+        <div className="row-gap wrap" style={{ marginTop: 10 }}>
+          <Pill onClick={search}>
+            <Icon name="plus" size={16} /> Localizar nova TV
+          </Pill>
         </div>
         {pairMsg && <p className="small">{pairMsg}</p>}
-        {found && !found.length && <p className="muted small">Nenhuma TV com o Holos TV aberto nesta rede. Confira se a TV está ligada, com o app aberto e no mesmo Wi-Fi.</p>}
       </Panel>
+      {finder && (
+        <div className="cast-hub-bg" onClick={() => setFinder(false)}>
+          <div className="cast-hub glass-strong" onClick={(e) => e.stopPropagation()}>
+            <div className="cast-hub-head">
+              <span className="cast-hub-ic">
+                <Icon name="tv" size={22} />
+              </span>
+              <b>Parear com uma TV</b>
+            </div>
+            <div className="cast-hub-list">
+              {(found || []).map((tv) => (
+                <button key={tv.tvId} className="cast-row hub" onClick={() => pair(tv)}>
+                  <span className="cast-ic holos">HOLOS</span>
+                  <span className="cast-t">
+                    <b>{tv.name}</b>
+                    <span>{tv.paired ? 'Já pareada · parear de novo' : 'Toque e digite o código da TV'}</span>
+                  </span>
+                </button>
+              ))}
+              {(busy || !found || !found.length) && (
+                <div className="cast-empty small">
+                  {busy ? (
+                    <>
+                      <Spinner /> <span>Procurando TVs com o Holos TV aberto…</span>
+                    </>
+                  ) : (
+                    <span>Nenhuma TV encontrada. Abra o Holos TV na TV (fora do vídeo), no mesmo Wi-Fi, e procure de novo.</span>
+                  )}
+                </div>
+              )}
+            </div>
+            {!busy && (
+              <button className="opt strong cast-local" onClick={search}>
+                Procurar de novo
+              </button>
+            )}
+          </div>
+        </div>
+      )}
     </>
   );
 }
@@ -900,7 +996,7 @@ function Subtitles({ ctx }) {
     setBusy(false);
   };
   return (
-    <Panel eyebrow="Legendas" title="Legendas">
+    <Fold title="Legendas" sub={`${(SUB_SIZES.find((x) => x[0] === (prefs.subSize || 'm')) || SUB_SIZES[1])[1]} · ${(SUB_COLORS.find((x) => x[0] === (prefs.subColor || 'white')) || SUB_COLORS[0])[1].toLowerCase()} · ${prefs.osKey ? 'online ligada' : 'online desligada'}`}>
       <Row label="Tamanho da legenda" hint="Vale para filmes e episódios no player VLC.">
         {SUB_SIZES.map(([v, l]) => (
           <Pill key={v} on={(prefs.subSize || 'm') === v} onClick={() => setPrefs({ ...prefs, subSize: v })}>
@@ -935,7 +1031,7 @@ function Subtitles({ ctx }) {
           {prefs.osAuto ? 'Ligado' : 'Desligado'}
         </Pill>
       </Row>
-    </Panel>
+    </Fold>
   );
 }
 
@@ -971,11 +1067,11 @@ export default function Settings({ ctx }) {
         {open === 'people' && <People ctx={ctx} />}
         {open === 'account' && <Account ctx={ctx} />}
         {open === 'display' && (
-          <>
+          <Panel eyebrow="Exibição" title="Como os vídeos tocam">
             <Playback ctx={ctx} />
-            <Timer ctx={ctx} />
             <Subtitles ctx={ctx} />
-          </>
+            <Timer ctx={ctx} />
+          </Panel>
         )}
         {open === 'history' && <History ctx={ctx} />}
         {open === 'filter' && (
