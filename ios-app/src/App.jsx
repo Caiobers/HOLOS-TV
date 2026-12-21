@@ -615,9 +615,29 @@ export default function App() {
         }
       };
       let vlcError = null;
-      // Baixado neste iPad: toca o arquivo local (sem internet), sempre no VLC.
+      // Picture-in-Picture em filmes e séries (Ajustes › Exibição): MP4/MOV/HLS abrem no player da Apple, que tem
+      // o botão de PiP ao lado do X e entra em PiP sozinho ao sair do app. MKV/AVI e o que ele recusar seguem no VLC.
+      const pipVod = !live && isNativeIOS() && prefs.engine === 'native' && prefsRef.current.vodPip !== false;
+      const appleOk = (u) => /\.(mp4|m4v|mov|m3u8)(\?|$)/i.test(u || '');
+      const nativeVod = async (url) => {
+        let sub;
+        try {
+          sub = await NativePlayer.addListener('progress', (d) => saveProgress(meta, d));
+          const ua = url.startsWith('file:') ? undefined : prefsRef.current.vodUa || 'vlc';
+          const res = await NativePlayer.play({ url, title, startAt, live: false, idleMin: prefs.idleMin, ua });
+          saveProgress(meta, res);
+          afterPlay(meta, res);
+          return true;
+        } catch {
+          return false;
+        } finally {
+          if (sub) sub.remove();
+        }
+      };
+      // Baixado neste iPad: toca o arquivo local (sem internet); MP4 no player da Apple (PiP), o resto no VLC.
       const dk = !live && dlKeyOf(meta);
       const local = dk ? await localUrl(dk) : null;
+      if (local && pipVod && appleOk(local) && (await nativeVod(local))) return;
       if (local) {
         const r = await vlc(local, false);
         if (r.ok) return;
@@ -627,6 +647,10 @@ export default function App() {
         let vodUrls = null;
         if (!live) {
           vodUrls = await viaProxy(sources[0]);
+          if (pipVod && appleOk(sources[0])) {
+            if (await nativeVod(vodUrls[0])) return;
+            say('Abrindo no motor VLC…');
+          }
           const r = await vlc(vodUrls[0], false);
           if (r.ok) return;
           vlcError = r.error;

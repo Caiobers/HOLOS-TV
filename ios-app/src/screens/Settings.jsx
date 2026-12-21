@@ -438,6 +438,14 @@ function Playback({ ctx }) {
           Web
         </Pill>
       </Row>
+      <Row label="Picture-in-Picture em filmes e séries" hint="Ligado: vídeos MP4 e HLS abrem no player da Apple, com o botão de PiP ao lado do X, e continuam numa janelinha ao sair do app. MKV e AVI seguem no VLC. Desligado: tudo no VLC (legendas online, sincronia e card de próximo episódio).">
+        <Pill on={prefs.vodPip !== false} onClick={() => set('vodPip', true)}>
+          Ligado
+        </Pill>
+        <Pill on={prefs.vodPip === false} onClick={() => set('vodPip', false)}>
+          Desligado
+        </Pill>
+      </Row>
       <Row label="Idioma do áudio" hint="O player escolhe sozinho esta faixa quando o vídeo tiver. Português = dublado quando houver. A escolha no balão do player continua valendo.">
         {AUDIO_LANGS.map(([v, l]) => (
           <Pill key={v || 'orig'} on={(prefs.audioLang || '') === v} onClick={() => set('audioLang', v)}>
