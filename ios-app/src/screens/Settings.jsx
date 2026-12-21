@@ -1,6 +1,6 @@
 import { ART_SOURCES, findArt } from '../lib/art.js';
 import React, { useEffect, useState } from 'react';
-import { Avatar, Icon, Pill, Spinner, dialog, haptic, pickPhoto } from '../components/ui.jsx';
+import { Avatar, Brand, Icon, Pill, Spinner, dialog, haptic, pickPhoto } from '../components/ui.jsx';
 import { AUDIO_LANGS, SUB_COLORS, SUB_SIZES } from '../lib/subs.js';
 import { NativePlayer, VlcPlayer, capabilities, isNativeIOS } from '../lib/player.js';
 import { COLORS, REFRESH_CHOICES, fmtAgo, isFinished, newPerson } from '../lib/store.js';
@@ -438,7 +438,7 @@ function Playback({ ctx }) {
   }, []);
   const set = (k, v) => setPrefs({ ...prefs, [k]: v });
   return (
-    <Fold title="Player e áudio" sub={`${prefs.engine === 'web' ? 'Player web' : 'Nativo'} · PiP ${prefs.vodPip === false ? 'desligado' : 'ligado'} · áudio ${({ por: 'português', eng: 'inglês' })[prefs.audioLang] || 'original'}`}>
+    <Fold title="Player e áudio" sub={`${prefs.engine === 'web' ? 'Player web' : 'Nativo'} · áudio ${({ por: 'português', eng: 'inglês' })[prefs.audioLang] || 'original'}`}>
       <Row label="Formato dos canais ao vivo" hint="HLS (.m3u8) toca nativo no iPad. MPEG-TS (.ts) só pelo player web com MediaSource.">
         <Pill on={prefs.liveFormat === 'm3u8'} onClick={() => set('liveFormat', 'm3u8')}>
           HLS .m3u8
@@ -453,14 +453,6 @@ function Playback({ ctx }) {
         </Pill>
         <Pill on={prefs.engine === 'web'} onClick={() => set('engine', 'web')}>
           Web
-        </Pill>
-      </Row>
-      <Row label="Picture-in-Picture em filmes e séries" hint="Ligado: vídeos MP4 e HLS abrem no player da Apple, com o botão de PiP ao lado do X, e continuam numa janelinha ao sair do app. MKV e AVI seguem no VLC. Desligado: tudo no VLC (legendas online, sincronia e card de próximo episódio).">
-        <Pill on={prefs.vodPip !== false} onClick={() => set('vodPip', true)}>
-          Ligado
-        </Pill>
-        <Pill on={prefs.vodPip === false} onClick={() => set('vodPip', false)}>
-          Desligado
         </Pill>
       </Row>
       <Row label="Idioma do áudio" hint="O player escolhe sozinho esta faixa quando o vídeo tiver. Português = dublado quando houver. A escolha no balão do player continua valendo.">
@@ -1076,6 +1068,7 @@ export default function Settings({ ctx }) {
           </button>
         ))}
       </div>
+      <Brand />
     </div>
   );
 }

@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import ListPage from './ListPage.jsx';
-import { Card, Collapsible, Icon, Shelf, dialog } from '../components/ui.jsx';
+import { Brand, Card, Collapsible, Icon, Shelf, dialog } from '../components/ui.jsx';
 import { historyLists, myListKeys, playEpisode, playMovie, resume, seasonsOf } from '../lib/actions.js';
 import { storedInfo } from '../lib/infocache.js';
 import { fmtBytes, queueDownload, removeDownload, useDownloads } from '../lib/downloads.js';
@@ -136,6 +136,7 @@ export default function MyList({ ctx }) {
             Ver filmes
           </button>
         </div>
+        <Brand />
       </div>
     );
 
@@ -208,6 +209,7 @@ export default function MyList({ ctx }) {
         </Collapsible>
       )}
       <p className="muted small">Segure um título para tirá-lo da lista. Downloads são apagados sozinhos depois de assistidos até o fim.</p>
+      <Brand />
     </div>
   );
 }

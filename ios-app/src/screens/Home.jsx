@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Art, Card, HeroImage, heroPick, ChannelCard, Collapsible, EmptyCard, Icon, RoundButton, SeeAll, Shelf, dialog } from '../components/ui.jsx';
+import { Art, Brand, Card, HeroImage, heroPick, ChannelCard, Collapsible, EmptyCard, Icon, RoundButton, SeeAll, Shelf, dialog } from '../components/ui.jsx';
 import { byRecent, historyLists, myListKeys, playLive, recentChannels, resume } from '../lib/actions.js';
 import { fmtLeft } from '../lib/store.js';
 import { isReleaseCat } from '../lib/xtream.js';
@@ -325,6 +325,7 @@ export default function Home({ ctx }) {
         />
       )}
       {picker && <CategoryPicker ctx={ctx} onClose={() => setPicker(false)} />}
+      <Brand />
     </div>
   );
 }

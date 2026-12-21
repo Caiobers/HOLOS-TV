@@ -1106,3 +1106,5 @@ h2 { font-size: 22px; font-weight: 700; letter-spacing: -0.02em; }
 .pp-plus { width: 84px; height: 84px; border-radius: 50%; display: grid; place-items: center; font-size: 34px; font-weight: 300; background: rgba(255, 255, 255, 0.08); border: 1px dashed rgba(255, 255, 255, 0.28); color: rgba(255, 255, 255, 0.75); }
 .pp-edit { display: flex; gap: 20px; align-items: center; margin-top: 16px; padding: 18px; border-radius: 20px; background: rgba(255, 255, 255, 0.06); border: 1px solid rgba(255, 255, 255, 0.08); animation: fade var(--dur) var(--out); }
 .pp-edit .me-actions { margin-top: 12px; }
+/* Assinatura no fim de Início, Minha Lista e Ajustes (igual à de "Quem está assistindo?") */
+.page-brand { text-align: center; font-size: 12px; font-weight: 700; letter-spacing: 0.32em; color: rgba(255, 255, 255, 0.28); padding: 36px 0 8px; pointer-events: none; }

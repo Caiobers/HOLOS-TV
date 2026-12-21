@@ -255,6 +255,11 @@ export function Card({ item, shape = 'poster', onClick, progress, badge, sub, on
 }
 
 /** Foto da pessoa (escolhida no próprio aparelho em Ajustes › Pessoas) ou a inicial sobre a cor. */
+/** Assinatura discreta "HOLOS TV" no fim das páginas. */
+export function Brand() {
+  return <div className="page-brand">HOLOS TV</div>;
+}
+
 export function Avatar({ p, className = 'avatar' }) {
   return (
     <span className={className + (p.photo ? ' has-photo' : '')} style={{ background: p.color }}>
