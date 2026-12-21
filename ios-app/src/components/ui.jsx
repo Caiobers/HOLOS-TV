@@ -772,7 +772,14 @@ function NavMe({ person, onAvatar, onSwipe, onHold }) {
     <button
       className={'nav-me glass' + (holding ? ' holding' : '')}
       onClick={click}
-      onContextMenu={(e) => e.preventDefault()}
+      onContextMenu={(e) => {
+        e.preventDefault();
+        // Na TV (Holos TV Pro), segurar OK no avatar faz o mesmo que segurar o dedo 3 s.
+        if (onHold && document.documentElement.classList.contains('tv')) {
+          haptic('success');
+          onHold();
+        }
+      }}
       onPointerDown={down}
       onPointerMove={move}
       onPointerUp={up}
