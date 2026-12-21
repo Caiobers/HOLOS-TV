@@ -228,3 +228,62 @@ export async function findArt(api, key, name, tmdbKey = '', { order = ART_SOURCE
   }
   return { img, wide };
 }
+
+/**
+ * Sinopse em português pelo TMDB quando o servidor não manda (comum nas séries). Precisa da chave em Ajustes.
+ * Guarda no aparelho (holos.syn, até 400 títulos); "" também fica guardado por 3 dias para não perguntar sempre.
+ */
+const SYN_KEY = 'holos.syn';
+const readSyn = () => {
+  try {
+    return JSON.parse(localStorage.getItem(SYN_KEY) || '{}') || {};
+  } catch {
+    return {};
+  }
+};
+export function cachedSynopsis(key) {
+  const e = readSyn()[key];
+  return e && e.t ? e.t : '';
+}
+export async function findSynopsis(key, name, type, { tmdbKey = '', tmdbId = '', year = '' } = {}) {
+  const all = readSyn();
+  const hit = all[key];
+  if (hit && (hit.t || Date.now() - hit.at < 3 * 864e5)) return hit.t || '';
+  if (!tmdbKey) return '';
+  const kind = type === 'movie' ? 'movie' : 'tv';
+  const k = encodeURIComponent(tmdbKey);
+  let text = '';
+  let id = String(tmdbId || '').replace(/\D/g, '');
+  if (id && id !== '0') {
+    const j = await getJson(`https://api.themoviedb.org/3/${kind}/${id}?api_key=${k}&language=pt-BR`);
+    text = (j && j.overview) || '';
+  }
+  if (!text) {
+    const q = cleanName(name);
+    const y = year || (String(name).match(/\((\d{4})\)/) || [])[1] || '';
+    const j = await getJson(
+      `https://api.themoviedb.org/3/search/${kind}?api_key=${k}&language=pt-BR&query=${encodeURIComponent(q)}${y ? `&${kind === 'movie' ? 'year' : 'first_air_date_year'}=${y}` : ''}`,
+    );
+    const res = ((j && j.results) || []).slice(0, 10);
+    const score = scorer(q, y);
+    const best = res
+      .map((x) => ({ x, s: score(x.title || x.name || '', x.release_date || x.first_air_date) }))
+      .sort((a, b) => b.s - a.s)[0];
+    if (best && score(best.x.title || best.x.name || '', '') >= 1) {
+      text = best.x.overview || '';
+      // Sem resumo em português: tenta o original (inglês) pelo id.
+      if (!text && best.x.id) {
+        const e = await getJson(`https://api.themoviedb.org/3/${kind}/${best.x.id}?api_key=${k}&language=en-US`);
+        text = (e && e.overview) || '';
+      }
+    }
+  }
+  const fresh = readSyn();
+  fresh[key] = { t: text, at: Date.now() };
+  const keys = Object.keys(fresh);
+  if (keys.length > 400) keys.sort((a, b) => fresh[a].at - fresh[b].at).slice(0, keys.length - 400).forEach((x) => delete fresh[x]);
+  try {
+    localStorage.setItem(SYN_KEY, JSON.stringify(fresh));
+  } catch {}
+  return text;
+}

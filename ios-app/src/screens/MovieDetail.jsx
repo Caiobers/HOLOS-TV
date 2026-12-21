@@ -4,6 +4,7 @@ import { askDownload, downloadKey, removeDownload, useDownloads } from '../lib/d
 import { isNativeIOS } from '../lib/player.js';
 import { playMovie } from '../lib/actions.js';
 import { loadInfo } from '../lib/infocache.js';
+import { cachedSynopsis, findSynopsis } from '../lib/art.js';
 import { fmtLeft, isFinished } from '../lib/store.js';
 
 /** Página do filme: sinopse (get_vod_info), Assistir/Continuar, Minha Lista e joinhas. */
@@ -29,6 +30,16 @@ export default function MovieDetail({ ctx, item, onClose }) {
   const year = info && (info.releasedate || info.release_date || '').slice(0, 4);
   const dur = info && info.duration;
   const meta = [year, info && info.genre, dur].filter(Boolean).join(' · ');
+  const own = info ? info.plot || info.description || '' : '';
+  const [syn, setSyn] = useState(() => cachedSynopsis('movie:' + item.id));
+  useEffect(() => {
+    if (!info || own) return;
+    let alive = true;
+    findSynopsis('movie:' + item.id, info.name || item.name, 'movie', { tmdbKey: ctx.prefs.tmdbKey || '', tmdbId: info.tmdb_id || info.tmdb || '', year }).then((t) => alive && t && setSyn(t));
+    return () => {
+      alive = false;
+    };
+  }, [info, own]);
 
   return (
     <div className="detail">
@@ -39,7 +50,7 @@ export default function MovieDetail({ ctx, item, onClose }) {
           <div className="eyebrow">Filme</div>
           <h1>{item.name}</h1>
           {meta && <div className="muted">{meta}</div>}
-          <p className="synopsis">{info ? info.plot || info.description || 'Sem sinopse.' : 'Carregando…'}</p>
+          <p className="synopsis">{info ? own || syn || 'Sem sinopse.' : 'Carregando…'}</p>
           {info && info.cast && <p className="muted small">Elenco: {info.cast}</p>}
           <div className="row-gap wrap">
             <button className="pill primary big play-btn" onClick={() => playMovie(ctx, { ...item, ext: (info && info.container_extension) || item.ext, wide: (info && Array.isArray(info.backdrop_path) && info.backdrop_path[0]) || '' }, canResume ? h.pos : 0)}>

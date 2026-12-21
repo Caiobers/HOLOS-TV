@@ -4,6 +4,7 @@ import { askDownload, downloadKey, removeDownload, useDownloads } from '../lib/d
 import { nextEpisodeOf, playEpisode, seasonsOf } from '../lib/actions.js';
 import { isFinished } from '../lib/store.js';
 import { loadInfo } from '../lib/infocache.js';
+import { cachedSynopsis, findSynopsis } from '../lib/art.js';
 import { NativePlayer, isNativeIOS } from '../lib/player.js';
 
 // Duração dos episódios descoberta no aparelho (só séries da Minha Lista), guardada entre aberturas.
@@ -83,6 +84,21 @@ export default function SeriesDetail({ ctx, item, onClose }) {
   }, [seasons]);
 
   const info = (data && data.info) || {};
+  // Sinopse: a do servidor (plot ou description); sem ela, a do TMDB em português (guardada no aparelho).
+  const own = info.plot || info.description || item.plot || '';
+  const [syn, setSyn] = useState(() => cachedSynopsis('series:' + item.id));
+  useEffect(() => {
+    if (!data || own) return;
+    let alive = true;
+    findSynopsis('series:' + item.id, info.name || item.name, 'series', {
+      tmdbKey: ctx.prefs.tmdbKey || '',
+      tmdbId: info.tmdb || info.tmdb_id || item.tmdb || '',
+      year: (info.releaseDate || info.release_date || '').slice(0, 4),
+    }).then((t) => alive && t && setSyn(t));
+    return () => {
+      alive = false;
+    };
+  }, [data, own]);
   const back = (Array.isArray(info.backdrop_path) && info.backdrop_path[0]) || item.backdrop || info.cover;
   const cur = seasons.find((s) => s.n === season);
   const durs = useEpisodeDurations(ctx, cur ? cur.eps : [], ctx.inList(item));
@@ -133,7 +149,7 @@ export default function SeriesDetail({ ctx, item, onClose }) {
             <div className="eyebrow">Série</div>
             <h1>{item.name}</h1>
             <div className="muted">{[info.releaseDate && info.releaseDate.slice(0, 4), info.genre].filter(Boolean).join(' · ')}</div>
-            <p className="synopsis">{data ? info.plot || item.plot || 'Sem sinopse.' : err || 'Carregando…'}</p>
+            <p className="synopsis">{data ? own || syn || 'Sem sinopse.' : err || 'Carregando…'}</p>
             <div className="row-gap wrap">
               {resumeEp && (
                 <button className="pill primary big play-btn" onClick={() => playEpisode(ctx, sItem, resumeEp, nextEp || isFinished(h) ? 0 : h.pos)}>
