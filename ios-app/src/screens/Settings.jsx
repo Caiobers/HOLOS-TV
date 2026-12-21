@@ -94,7 +94,7 @@ function People({ ctx }) {
   };
   return (
     <Panel eyebrow="Quem está assistindo" title="Pessoas">
-      <p className="muted small">Toque numa pessoa para editar. Segure o avatar do topo por 3 s para voltar à tela de escolha.</p>
+      <p className="muted small">Toque numa pessoa para editar. Segure o avatar do topo por 1,5 s para voltar à tela de escolha.</p>
       <div className="pp-row">
         {people.map((p) => (
           <button key={p.id} className={'pp-tile' + (p.id === sel.id ? ' on' : '')} onClick={() => (haptic('light'), setSelId(p.id))}>

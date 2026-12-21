@@ -1081,9 +1081,9 @@ h2 { font-size: 22px; font-weight: 700; letter-spacing: -0.02em; }
 
 /* Segurar o avatar 3 s: anel por fora do botão se completa e o avatar encolhe devagar; ao fim volta para "Quem está assistindo?" */
 .me-hold { position: absolute; left: -5px; top: 50%; width: 60px; height: 60px; margin-top: -30px; pointer-events: none; transform: rotate(-90deg); z-index: 2; }
-.me-hold circle { fill: none; stroke: #fff; stroke-width: 2.5; stroke-linecap: round; stroke-dasharray: 175.93; stroke-dashoffset: 175.93; animation: me-hold 3s linear forwards; filter: drop-shadow(0 0 4px rgba(255, 255, 255, 0.5)); }
+.me-hold circle { fill: none; stroke: #fff; stroke-width: 2.5; stroke-linecap: round; stroke-dasharray: 175.93; stroke-dashoffset: 175.93; animation: me-hold 1.5s linear forwards; filter: drop-shadow(0 0 4px rgba(255, 255, 255, 0.5)); }
 @keyframes me-hold { to { stroke-dashoffset: 0; } }
-.nav-me.holding, .nav-me.holding:active { transform: translateY(-50%) scale(0.9); transition: transform 3s cubic-bezier(0.2, 0.8, 0.2, 1); }
+.nav-me.holding, .nav-me.holding:active { transform: translateY(-50%) scale(0.9); transition: transform 1.5s cubic-bezier(0.2, 0.8, 0.2, 1); }
 /* WebKit perde o recorte redondo com transform + backdrop-filter; a máscara mantém o círculo. */
 .nav-me { -webkit-mask-image: -webkit-radial-gradient(white, black); isolation: isolate; }
 .nav-me .me-slot, .nav-me .avatar.me { border-radius: 50%; }

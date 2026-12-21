@@ -729,7 +729,7 @@ function NavMe({ person, onAvatar, onSwipe, onHold }) {
   }, [person]);
   const down = (e) => {
     g.current = { y: e.clientY, dy: 0, swiped: false, id: e.pointerId };
-    // Segurar 3 s volta para "Quem está assistindo?".
+    // Segurar 1,5 s volta para "Quem está assistindo?".
     if (onHold) {
       stopHold();
       setHolding(true);
@@ -739,7 +739,7 @@ function NavMe({ person, onAvatar, onSwipe, onHold }) {
         if (g.current) g.current.swiped = true; // o soltar não abre o cartão
         haptic('success');
         onHold();
-      }, 3000);
+      }, 1500);
     }
     try {
       e.currentTarget.setPointerCapture(e.pointerId);
@@ -785,7 +785,7 @@ function NavMe({ person, onAvatar, onSwipe, onHold }) {
       onClick={click}
       onContextMenu={(e) => {
         e.preventDefault();
-        // Na TV (Holos TV Pro), segurar OK no avatar faz o mesmo que segurar o dedo 3 s.
+        // Na TV (Holos TV Pro), segurar OK no avatar faz o mesmo que segurar o dedo 1,5 s.
         if (onHold && document.documentElement.classList.contains('tv')) {
           haptic('success');
           onHold();
