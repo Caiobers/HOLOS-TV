@@ -184,6 +184,14 @@ final class CastPanel: UIView {
             iv.tintColor = fg
             iv.contentMode = .center
             icon = iv
+        } else if let img = UIImage(contentsOfFile: Bundle.main.bundlePath + "/public/holos-icon.png") {
+            // Ícone atual do app (o mesmo da tela inicial), copiado do pacote web.
+            let iv = UIImageView(image: img)
+            iv.contentMode = .scaleAspectFill
+            iv.layer.cornerRadius = 8
+            iv.layer.cornerCurve = .continuous
+            iv.clipsToBounds = true
+            icon = iv
         } else {
             let l = UILabel()
             l.text = "HOLOS"
