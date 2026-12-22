@@ -658,6 +658,8 @@ final class VlcPlayerViewController: UIViewController, UIGestureRecognizerDelega
 
     // MARK: Ações
 
+    private var wasPaused = false
+
     @objc private func tapped() {
         if controls.alpha > 0.5 { hideControls() } else { showControls() }
     }
@@ -1056,7 +1058,11 @@ final class VlcPlayerViewController: UIViewController, UIGestureRecognizerDelega
         }
 
         idleChanged(paused: st == .paused)
-        if st == .paused && controls.alpha < 0.5 { showControls() }
+        // Mostra os controles só no momento em que pausa; depois disso o toque na tela esconde e mostra
+        // (antes o update, que roda o tempo todo, reabria os controles sempre que estavam escondidos).
+        let paused = st == .paused
+        if paused && !wasPaused && controls.alpha < 0.5 { showControls() }
+        wasPaused = paused
     }
 
     // MARK: "Tem alguém assistindo?"
