@@ -1108,3 +1108,7 @@ h2 { font-size: 22px; font-weight: 700; letter-spacing: -0.02em; }
 .pp-edit .me-actions { margin-top: 12px; }
 /* Assinatura no fim de Início, Minha Lista e Ajustes (igual à de "Quem está assistindo?") */
 .page-brand { text-align: center; font-size: 12px; font-weight: 700; letter-spacing: 0.32em; color: rgba(255, 255, 255, 0.28); padding: 36px 0 8px; pointer-events: none; }
+
+/* Novos episódios: selo na capa e etiqueta na lista de episódios */
+.badge.new { background: var(--accent); color: #1a1400; border: 0; font-weight: 700; -webkit-backdrop-filter: none; backdrop-filter: none; }
+.ep-new { display: inline-block; margin-right: 8px; padding: 1px 7px; border-radius: 999px; background: var(--accent); color: #1a1400; font-size: 11px; font-weight: 700; vertical-align: 1px; }

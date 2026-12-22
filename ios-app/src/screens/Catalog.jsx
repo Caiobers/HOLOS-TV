@@ -112,7 +112,7 @@ export default function Catalog({ ctx, kind, target }) {
         <Grid
           items={items}
           render={(it) => (
-            <Card key={it.id} item={it} caption badge={it.rating > 0 ? `★ ${Number(it.rating).toFixed(1)}` : null} onClick={ctx.open} onLongPress={ctx.listMenu} />
+            <Card key={it.id} item={it} caption badge={ctx.newBadge(it) || (it.rating > 0 ? `★ ${Number(it.rating).toFixed(1)}` : null)} onClick={ctx.open} onLongPress={ctx.listMenu} />
           )}
         />
         {!items.length && (

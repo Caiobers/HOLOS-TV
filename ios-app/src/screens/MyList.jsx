@@ -99,7 +99,7 @@ export default function MyList({ ctx }) {
       watched: lastSeen(it), badge: badge ? badge(it) : null, onClick: ctx.open, onLongPress: ctx.listMenu,
     }));
   const pages = {
-    series: { title: 'Séries', entries: () => titleEntries(ser) },
+    series: { title: 'Séries', entries: () => titleEntries(ser, ctx.newBadge) },
     movies: { title: 'Filmes', entries: () => titleEntries(vod) },
     seenMovies: { title: 'Filmes já assistidos', entries: () => titleEntries(watchedMovies, rateBadge) },
     seenSeries: { title: 'Séries já assistidas', entries: () => titleEntries(watchedSeries, rateBadge) },
@@ -167,7 +167,7 @@ export default function MyList({ ctx }) {
       {ser.length > 0 && (
         <Shelf title="Séries" onTitle={() => setPage('series')}>
           {ser.map((it) => (
-            <Card key={it.id} item={it} onClick={ctx.open} onLongPress={ctx.listMenu} />
+            <Card key={it.id} item={it} badge={ctx.newBadge(it)} onClick={ctx.open} onLongPress={ctx.listMenu} />
           ))}
         </Shelf>
       )}
