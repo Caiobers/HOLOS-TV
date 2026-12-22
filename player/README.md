@@ -92,9 +92,16 @@ player/
   Um teclado USB/Bluetooth também digita direto.
 - **Ajustes → Listas**: troque de lista, adicione outra ou remova a atual (pede confirmação).
 - Abas: Busca, Início, Minha Lista, Filmes, Séries, TV ao Vivo e Ajustes.
+- **Próximo episódio**: ao terminar um episódio, o seguinte já entra no Continuar Assistindo (app e tela inicial da TV),
+  mesmo sem ter sido iniciado. Remover esse card não desmarca o que foi visto; a série volta ao terminar outro episódio.
 - **Início**: destaques passando (Minha Lista + recém-chegados em "Lançamentos"), depois Continuar Assistindo,
-  Minhas Séries, Meus Filmes, Filmes e Séries adicionados recentemente, as **categorias fixadas**,
+  Novos Episódios, Minhas Séries, Meus Filmes, Recomendados, Filmes e Séries adicionados recentemente, as **categorias fixadas**,
   o card **+ Adicionar categoria**, Canais Assistidos Recentemente e Outros Canais.
+- **Novos Episódios**: séries da Minha Lista ou já começadas que ganharam episódio desde que a pessoa
+  passou a acompanhar. Capa com o selo **Novo episódio** e etiqueta **Novo** na lista de episódios; some
+  quando ela assiste ou marca. A primeira consulta só registra o que já existe.
+- **Recomendados para <pessoa>**: títulos da sua lista parecidos com o que ela viu, curtiu ou guardou
+  (TMDB). Precisa da chave do TMDB em **Ajustes › Servidor › Capas**.
 - **Fixar categoria no Início**: pelo card **+ Adicionar categoria** do Início, ou segurando OK (ou Menu)
   numa categoria em Filmes, Séries ou TV ao Vivo (★).
 - **Ao abrir**: "Quem está assistindo?" (Caio, Luana…). Cada pessoa tem Minha Lista, favoritos,
@@ -121,6 +128,7 @@ já com a pessoa certa. Ao terminar o vídeo ou tirar do Continuar Assistindo, o
 ### No player
 - Ao vivo: **↑/↓** ou **CH+/CH−** trocam de canal, **←** abre a lista de canais, **OK** mostra as informações.
 - Filmes e episódios: **←/→** voltam/avançam (acelera se segurar), **OK** pausa, retoma de onde parou.
+  Pausado, os controles ficam na tela: **↑** esconde e mostra, **Voltar** esconde (no celular, um toque).
 - Áudio e legendas: **↓** (filmes) ou **OK** duas vezes (ao vivo), e também **Menu**. As barras somem sozinhas em 3 s.
 - **Home** com vídeo tocando vai para o miniplayer (PiP), se a TV permitir. TVs marcadas como pouca RAM
   (`low_ram`, caso da Philips) normalmente não têm PiP: aí a opção nem aparece e o Home só sai do player.

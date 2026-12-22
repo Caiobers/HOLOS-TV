@@ -54,9 +54,10 @@ public final class Cards {
             b.setPadding(Theme.dp(7), Theme.dp(7), Theme.dp(7), Theme.dp(7));
             b.setBackground(Theme.round(m.myRate > 0 ? 0xE630D158 : 0xE6FF453A, Theme.R_PILL));
             FrameLayout.LayoutParams bl = new FrameLayout.LayoutParams(-2, -2, Gravity.TOP | Gravity.END);
-            bl.setMargins(0, Theme.dp(8), Theme.dp(8), 0);
+            bl.setMargins(0, Theme.dp(m.isNew ? 36 : 8), Theme.dp(8), 0);
             card.addView(b, bl);
         }
+        if (m.isNew) card.addView(newBadge(c), newLp());
 
         Slot s = new Slot(c, card);
         s.addView(card, new LinearLayout.LayoutParams(Theme.dp(POSTER_W), Theme.dp(POSTER_H)));
@@ -98,9 +99,9 @@ public final class Cards {
         }
         card.addView(info, new FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM));
 
-        if (m.progress > 0) {
-            card.addView(progress(c, m.progress, 3), progressLp(14, 9));
-            TextView left = Theme.text(c, "Restam " + duration(m.remainingMin), Theme.T_MICRO, Theme.TEXT2, Theme.MED);
+        if (m.progress > 0) card.addView(progress(c, m.progress, 3), progressLp(14, 9));
+        if (m.progress > 0 || m.isNext) {
+            TextView left = Theme.text(c, m.progress > 0 ? "Restam " + duration(m.remainingMin) : "Próximo episódio", Theme.T_MICRO, Theme.TEXT2, Theme.MED);
             FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(-2, -2, Gravity.TOP | Gravity.END);
             lp.setMargins(0, Theme.dp(10), Theme.dp(10), 0);
             // Discreto: texto menor e vidro bem leve, sem competir com a capa.
@@ -110,6 +111,7 @@ public final class Cards {
             left.setBackground(Theme.glass(0x66101014, 0x14FFFFFF, Theme.R_PILL));
             card.addView(left, lp);
         }
+        if (m.isNew) card.addView(newBadge(c), newLp());
         card.setContentDescription(m.title);
 
         Slot s = new Slot(c, card);
@@ -227,6 +229,20 @@ public final class Cards {
     }
 
     // ---------- peças ----------
+
+    /** Selo amarelo das séries acompanhadas com episódio ainda não visto. */
+    private static TextView newBadge(Context c) {
+        TextView b = Theme.text(c, "Novo episódio", Theme.T_MICRO, Theme.ON_ACCENT, Theme.BOLD);
+        b.setPadding(Theme.dp(8), Theme.dp(3), Theme.dp(8), Theme.dp(3));
+        b.setBackground(Theme.round(Theme.CURRENT, Theme.R_PILL));
+        return b;
+    }
+
+    private static FrameLayout.LayoutParams newLp() {
+        FrameLayout.LayoutParams l = new FrameLayout.LayoutParams(-2, -2, Gravity.TOP | Gravity.END);
+        l.setMargins(0, Theme.dp(8), Theme.dp(8), 0);
+        return l;
+    }
 
     /**
      * Camada de arte do card: a arte gerada fica embaixo (placeholder instantâneo) e a capa real,

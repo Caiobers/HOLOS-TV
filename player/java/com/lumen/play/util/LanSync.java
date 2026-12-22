@@ -145,7 +145,7 @@ public final class LanSync {
             if (!hmac(acct(c), "pair|" + got).equals(proof)) {
                 pin = null;
                 main.post(() -> { if (ui != null) ui.onPin(null, null); });
-                return err("O iPad e a TV estão com contas diferentes.");
+                return err("O " + name + " e a TV estão com contas diferentes.");
             }
             pin = null;
         }
@@ -164,7 +164,7 @@ public final class LanSync {
         String key = hmac(acct(c), info.optString("seed"));
         long ts = r.optLong("ts");
         String payload = r.optString("payload");
-        if (Math.abs(System.currentTimeMillis() - ts) > SKEW) return err("O relógio do iPad e o da TV estão muito diferentes.");
+        if (Math.abs(System.currentTimeMillis() - ts) > SKEW) return err("O relógio do " + info.optString("name", "iPad") + " e o da TV estão muito diferentes.");
         if (!hmac(key, ts + "\n" + payload).equals(r.optString("sig"))) return err("sig");
 
         JSONObject in = new JSONObject(payload);

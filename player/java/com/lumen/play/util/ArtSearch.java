@@ -185,7 +185,7 @@ public final class ArtSearch {
         }
     }
 
-    private static String get(String url) throws IOException {
+    public static String get(String url) throws IOException {
         HttpURLConnection conn = (HttpURLConnection) new URL(url).openConnection();
         conn.setConnectTimeout(9000);
         conn.setReadTimeout(12000);

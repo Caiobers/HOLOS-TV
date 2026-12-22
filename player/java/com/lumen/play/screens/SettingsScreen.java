@@ -91,7 +91,7 @@ public final class SettingsScreen implements Screen {
         buildParental();
         subhead("Ocultos");
         buildHidden();
-        section("sync", "Sincronização", "Com o iPad: Minha Lista e histórico iguais nos dois");
+        section("sync", "Sincronização", "Com o iPhone e o iPad: Minha Lista e histórico iguais");
         buildLanSync();
         // Completa a última linha da galeria para os cards manterem a mesma largura.
         LinearLayout last = (LinearLayout) gallery.getChildAt(gallery.getChildCount() - 1);
@@ -1142,11 +1142,11 @@ public final class SettingsScreen implements Screen {
     private TextView lanEmpty;
 
     private void buildLanSync() {
-        LinearLayout p = panel("Sincronização com iPad", "Listas e histórico iguais nos dois");
+        LinearLayout p = panel("Sincronização com iPhone e iPad", "Listas e histórico iguais em todos");
         note(p, "Minha Lista, Já assistidos, onde parou em cada título, joinhas e canais favoritos de cada pessoa ficam "
-                + "iguais no iPad e nesta TV. Acontece sozinho quando os dois estão abertos na mesma rede Wi-Fi, só com "
+                + "iguais no iPhone, no iPad e nesta TV. Acontece sozinho quando os apps estão abertos na mesma rede Wi-Fi, só com "
                 + "aparelhos pareados e com a mesma conta. As pessoas são ligadas pelo nome.");
-        note(p, "Para parear: no iPad, Ajustes › Sincronização com TV › Parear com uma TV. O código aparece aqui na tela.");
+        note(p, "Para parear: no iPhone ou iPad, Ajustes › Sincronização com TV › Parear com uma TV. O código aparece aqui na tela.");
         TextView l = Theme.text(c, "Aparelhos pareados", Theme.T_CAPTION + 1, Theme.TEXT2, Theme.SEMI);
         p.addView(l, lp(-2, 18));
         lanList = new LinearLayout(c);
@@ -1161,7 +1161,7 @@ public final class SettingsScreen implements Screen {
         org.json.JSONObject d = com.lumen.play.util.LanSync.devices(c);
         lanList.removeAllViews();
         lanEmpty.setVisibility(d.length() == 0 ? View.VISIBLE : View.GONE);
-        setSub("sync", d.length() == 0 ? "Com o iPad: Minha Lista e histórico iguais nos dois"
+        setSub("sync", d.length() == 0 ? "Com o iPhone e o iPad: Minha Lista e histórico iguais"
                 : d.length() == 1 ? "1 aparelho pareado" : d.length() + " aparelhos pareados");
         for (java.util.Iterator<String> it = d.keys(); it.hasNext(); ) {
             String id = it.next();

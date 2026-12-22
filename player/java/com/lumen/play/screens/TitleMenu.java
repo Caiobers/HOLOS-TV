@@ -55,7 +55,7 @@ final class TitleMenu {
     static void continuing(Context c, Screen.Host host, Media m, Runnable changed, String removeLabel) {
         if (m == null || m.skey == null) return;
         Runnable remove = () -> Bg.run(() -> {
-            Db.get(c).removeHistory(m.skey);
+            Db.get(c).removeContinue(m.skey);
             Bg.ui(() -> {
                 host.hint("Removido de Continuar Assistindo");
                 if (changed != null) changed.run();

@@ -64,7 +64,10 @@ public final class HomeScreen implements Screen {
     private static final List<Media> ADD_CAT = java.util.Collections.singletonList(new Media(Media.MOVIE, -1, "+"));
     private static final List<Media> EMPTY_SER = java.util.Collections.singletonList(new Media(Media.SERIES, -2, "+"));
     private static final List<Media> EMPTY_VOD = java.util.Collections.singletonList(new Media(Media.MOVIE, -3, "+"));
-    private boolean loading;
+    private static final List<Media> NEED_KEY = java.util.Collections.singletonList(new Media(Media.MOVIE, -4, "+"));
+    private boolean loading, again;
+    /** Cards de Novos Episódios na tela, pela chave da série. */
+    private final java.util.Map<String, com.lumen.play.data.NewEps.Row> newsRows = new java.util.HashMap<>();
     /** Destaques que estão na Minha Lista da pessoa ativa. */
     private final java.util.Set<String> myList = new java.util.HashSet<>();
     private int heroIndex;
@@ -243,7 +246,11 @@ public final class HomeScreen implements Screen {
 
     /** Lê as fileiras do banco (em segundo plano) e só refaz as que mudaram. */
     private void reload() {
-        if (loading || !Store.configured(c)) return;
+        if (!Store.configured(c)) return;
+        if (loading) {
+            again = true; // algo mudou no meio da leitura: lê de novo ao terminar
+            return;
+        }
         loading = true;
         Bg.run(() -> {
             Db db = Db.get(c);
@@ -270,6 +277,18 @@ public final class HomeScreen implements Screen {
             final java.util.Set<String> mine = new java.util.HashSet<>();
             for (Media m : feat) if (db.isFav(m.skey)) mine.add(m.skey);
             final List<Media> fchans = chans;
+            java.util.Set<String> hide = com.lumen.play.data.HomeLayout.hidden(c);
+            // Séries acompanhadas com episódio novo: fileira própria e selo nas capas.
+            java.util.Map<String, List<com.lumen.play.data.NewEps.Ep>> fresh = com.lumen.play.data.NewEps.forActive(c);
+            final List<com.lumen.play.data.NewEps.Row> news = com.lumen.play.data.NewEps.rows(c, fresh);
+            List<Media> newCards = new ArrayList<>();
+            for (com.lumen.play.data.NewEps.Row r : news) newCards.add(r.card);
+            com.lumen.play.data.NewEps.mark(mySer, fresh.keySet());
+            com.lumen.play.data.NewEps.mark(ser, fresh.keySet());
+            for (List<Media> l : catItems.values()) com.lumen.play.data.NewEps.mark(l, fresh.keySet());
+            final com.lumen.play.data.Recs.Row recs = hide.contains("recs") ? new com.lumen.play.data.Recs.Row() : com.lumen.play.data.Recs.current(c);
+            final String who = com.lumen.play.data.Users.name(c, com.lumen.play.data.Users.active(c));
+            com.lumen.play.data.NewEps.mark(recs.items, fresh.keySet());
             Bg.ui(() -> {
                 loading = false;
                 myList.clear();
@@ -292,6 +311,11 @@ public final class HomeScreen implements Screen {
                 }
                 boolean hc = hid.contains("cats");
                 setShelf("cw", "Continuar Assistindo", hid.contains("cw") ? none : cw, 0, null);
+                newsRows.clear();
+                for (com.lumen.play.data.NewEps.Row r : news) newsRows.put(r.card.skey, r);
+                setShelf("news", "Novos Episódios", hid.contains("news") ? none : newCards, 8, null);
+                setShelf("recs", "Recomendados para " + who, hid.contains("recs") ? none : recs.needsKey ? NEED_KEY : recs.items,
+                        recs.needsKey ? 9 : 10, null);
                 setShelf("myser", "Minhas Séries", hid.contains("myser") ? none : mySer.isEmpty() ? EMPTY_SER : mySer, mySer.isEmpty() ? 6 : 4, null);
                 setShelf("myvod", "Meus Filmes", hid.contains("myvod") ? none : myVod.isEmpty() ? EMPTY_VOD : myVod, myVod.isEmpty() ? 7 : 3, null);
                 setShelf("vod", "Filmes Adicionados Recentemente", hid.contains("vod") ? none : recent, 3, null);
@@ -311,6 +335,12 @@ public final class HomeScreen implements Screen {
                     enrichFeatured();
                 } else if (feat.isEmpty() && featured.isEmpty()) {
                     showHeroEmpty();
+                }
+                com.lumen.play.data.NextEps.refresh(c, this::reload);
+                if (!hid.contains("recs")) com.lumen.play.data.Recs.refresh(c, this::reload);
+                if (again) {
+                    again = false;
+                    reload();
                 }
             });
         });
@@ -358,7 +388,7 @@ public final class HomeScreen implements Screen {
     /** kind: 0 continuar, 2 canais (cid = lista para o zapping), 3 filmes, 4 séries. Refaz só se o conteúdo mudou. */
     private void setShelf(String key, String title, List<Media> items, int kind, String cid) {
         StringBuilder sig = new StringBuilder(title);
-        for (Media m : items) sig.append('|').append(m.skey).append(':').append(Math.round(m.progress * 50)).append(':').append(m.myRate).append(':').append(m.poster);
+        for (Media m : items) sig.append('|').append(m.skey).append(':').append(Math.round(m.progress * 50)).append(':').append(m.myRate).append(':').append(m.poster).append(m.isNew || m.isNext ? ":n" + m.subtitle : "");
         if (sig.toString().equals(signatures.get(key))) return;
         signatures.put(key, sig.toString());
         Shelf old = shelves.remove(key);
@@ -388,14 +418,35 @@ public final class HomeScreen implements Screen {
                 s.add(slot);
                 continue;
             }
+            if (kind == 9) {
+                slot = Cards.action(c, "Ligar recomendações", "Adicione a chave do TMDB em Ajustes › Servidor › Capas", true);
+                slot.card.setOnClickListener(v -> host.openTab(NavBar.SETTINGS));
+                s.add(slot);
+                continue;
+            }
+            if (kind == 8) {
+                slot = Cards.wide(c, m);
+                // Lê a novidade na hora do clique: ela pode ter mudado sem o card mudar.
+                slot.card.setOnClickListener(v -> {
+                    com.lumen.play.data.NewEps.Row r = newsRows.get(m.skey);
+                    if (r != null) host.openSeries(r.series);
+                });
+                slot.card.setOnLongClickListener(v -> {
+                    com.lumen.play.data.NewEps.Row r = newsRows.get(m.skey);
+                    if (r != null) newsMenu(r);
+                    return true;
+                });
+                s.add(slot);
+                continue;
+            }
             if (kind == 0) slot = Cards.wide(c, m);
             else if (kind == 1 || kind == 2) slot = Cards.channel(c, m);
             else slot = Cards.poster(c, m);
             final Media fm = m;
             slot.card.setOnClickListener(v -> {
                 if (kind == 0) host.playVod(fm);
-                else if (kind == 3) host.openMovie(fm);
-                else if (kind == 4) host.openSeries(fm);
+                else if (kind == 3 || (kind == 10 && fm.kind != Media.SERIES)) host.openMovie(fm);
+                else if (kind == 4 || kind == 10) host.openSeries(fm);
                 else host.playChannel(cid == null ? Db.CAT_ALL : cid, fm.id);
             });
             if (kind == 2 && Db.CAT_FAV.equals(cid)) slot.card.setOnLongClickListener(v -> {
@@ -435,7 +486,7 @@ public final class HomeScreen implements Screen {
                 TitleMenu.continuing(c, host, fm, this::reload);
                 return true;
             });
-            if (kind == 3 || kind == 4) slot.card.setOnLongClickListener(v -> {
+            if (kind == 3 || kind == 4 || kind == 10) slot.card.setOnLongClickListener(v -> {
                 TitleMenu.list(c, host, fm, this::reload);
                 return true;
             });
@@ -463,6 +514,25 @@ public final class HomeScreen implements Screen {
             if (target instanceof Cards.Slot) ((Cards.Slot) target).card.requestFocus();
         }
     }
+
+    /** Segurar OK num card de Novos Episódios. */
+    private void newsMenu(com.lumen.play.data.NewEps.Row r) {
+        int n = r.skeys.size();
+        host.openPopup(new OptionsScreen(c, host, r.series.title, r.card.subtitle,
+                new String[] {"Ir para Episódios", n == 1 ? "Marcar como assistido" : "Marcar os " + n + " como assistidos"},
+                new Runnable[] {
+                    () -> host.openSeries(r.series),
+                    () -> Bg.run(() -> {
+                        Db.get(c).setSeen(r.skeys, true);
+                        Bg.ui(() -> {
+                            host.hint("Marcado como assistido");
+                            host.refreshAll();
+                        });
+                    })
+                }));
+    }
+
+    @Override public void onNewEpisodes() { reload(); }
 
     private void buildDots() {
         dots.removeAllViews();

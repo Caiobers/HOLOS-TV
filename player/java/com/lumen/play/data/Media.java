@@ -16,6 +16,14 @@ public final class Media {
     public float progress;
     /** Avaliação da pessoa: 1 gostei, -1 não gostei, 0 nada. */
     public int myRate;
+    /** Série acompanhada com episódio novo ainda não visto (selo na capa). */
+    public boolean isNew;
+    /** Continuar Assistindo: próximo episódio de uma série em que o anterior foi terminado. */
+    public boolean isNext;
+    /** Episódio: extensão do arquivo no servidor. */
+    public String ext;
+    /** Abrir a página da série nesta temporada (null = a do próximo episódio). */
+    public String goSeason;
     /** Canais: programa atual, horário e progresso da programação ao vivo. */
     public String nowTitle, nowTime, nextTitle;
     public float nowProgress;

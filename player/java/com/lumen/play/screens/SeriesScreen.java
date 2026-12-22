@@ -58,6 +58,8 @@ public final class SeriesScreen implements Screen {
     private final Actions actions;
     private final List<Media> allEps = new ArrayList<>();
     private final java.util.Set<String> seen = new java.util.HashSet<>();
+    /** Episódios que surgiram depois que a pessoa passou a acompanhar a série e ela ainda não viu. */
+    private final java.util.Set<String> fresh = new java.util.HashSet<>();
     private FocusCard activeCard;
     private boolean collapsed;
 
@@ -421,7 +423,7 @@ public final class SeriesScreen implements Screen {
                 long p = db.resumePos(e.skey);
                 if (p > 0) prog.put(e.skey, p);
             }
-            final java.util.Set<String> fs = db.seenOf(keys);
+            final java.util.Set<String> fs = db.seenOf(keys), nw = freshKeys();
             for (Media e : eps) if (e.durationMin <= 0) e.durationMin = com.lumen.play.util.EpDur.get(c, e.skey);
             final boolean inList = series.skey != null && db.isFav(series.skey);
             final List<Media> fe = eps;
@@ -429,6 +431,7 @@ public final class SeriesScreen implements Screen {
             Bg.ui(() -> {
                 progress.putAll(prog);
                 seen.addAll(fs);
+                fresh.addAll(nw);
                 StringBuilder m = new StringBuilder();
                 if (series.year != null) m.append(series.year);
                 if (series.genre != null) m.append(m.length() > 0 ? "  ·  " : "").append(series.genre);
@@ -474,7 +477,8 @@ public final class SeriesScreen implements Screen {
                 allEps.addAll(fe);
                 updatePlayLabel();
                 Media next = nextEpisode();
-                showSeason(next != null && bySeason.containsKey(next.year) ? next.year : bySeason.keySet().iterator().next());
+                if (series.goSeason != null && bySeason.containsKey(series.goSeason)) showSeason(series.goSeason);
+                else showSeason(next != null && bySeason.containsKey(next.year) ? next.year : bySeason.keySet().iterator().next());
                 actions.play.requestFocus();
                 if (inList) measureDurations(fe);
             });
@@ -566,7 +570,14 @@ public final class SeriesScreen implements Screen {
             boolean watched = seen.contains(e.skey);
             h[2].setVisibility(!watched && p != null && dur > 0 ? View.VISIBLE : View.GONE);
             if (p != null && dur > 0) ((Cards.Bar) h[2]).set(p / (float) dur);
-            h[7].setVisibility(watched ? View.VISIBLE : View.GONE);
+            boolean isNew = !watched && fresh.contains(e.skey);
+            TextView badge = (TextView) h[7];
+            badge.setVisibility(watched || isNew ? View.VISIBLE : View.GONE);
+            badge.setText(isNew ? "Novo" : "✓");
+            badge.setTextColor(isNew ? Theme.ON_ACCENT : Theme.TEXT);
+            badge.setBackground(isNew ? Theme.round(Theme.CURRENT, Theme.R_PILL) : Theme.glass(0xB3101014, Theme.RIM, Theme.R_PILL));
+            badge.getLayoutParams().width = Theme.dp(isNew ? 44 : 22);
+            badge.requestLayout();
             ((TextView) h[3]).setText(e.number + ". " + epTitle(e));
             StringBuilder sub = new StringBuilder();
             if (e.durationMin > 0) sub.append(Cards.duration(e.durationMin));
@@ -583,6 +594,13 @@ public final class SeriesScreen implements Screen {
             h[4].setVisibility(e.synopsis == null || e.synopsis.isEmpty() ? View.GONE : View.VISIBLE);
             return v;
         }
+    }
+
+    private java.util.Set<String> freshKeys() {
+        java.util.Set<String> out = new java.util.HashSet<>();
+        List<com.lumen.play.data.NewEps.Ep> l = com.lumen.play.data.NewEps.forActive(c).get(series.sid);
+        if (l != null) for (com.lumen.play.data.NewEps.Ep e : l) out.add("x:episode:" + e.id);
+        return out;
     }
 
     /** Tira o nome da série do título do episódio ("Série - S01E02 - Nome" vira "Nome"). */
@@ -628,12 +646,14 @@ public final class SeriesScreen implements Screen {
                 long p = db.resumePos(k);
                 if (p > 0) prog.put(k, p);
             }
-            final java.util.Set<String> fs = db.seenOf(keys);
+            final java.util.Set<String> fs = db.seenOf(keys), nw = freshKeys();
             Bg.ui(() -> {
                 progress.clear();
                 progress.putAll(prog);
                 seen.clear();
                 seen.addAll(fs);
+                fresh.clear();
+                fresh.addAll(nw);
                 adapter.notifyDataSetChanged();
                 updatePlayLabel();
             });

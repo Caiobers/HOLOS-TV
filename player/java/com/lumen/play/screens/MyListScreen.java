@@ -106,6 +106,7 @@ public final class MyListScreen implements Screen {
             List<Media> cw = db.continueWatching(20);
             List<Media> ser = db.list(db.favorites(Db.SERIES, -1));
             List<Media> vod = db.list(db.favorites(Db.VOD, -1));
+            com.lumen.play.data.NewEps.mark(ser, com.lumen.play.data.NewEps.forActive(c).keySet());
             // Celular: o que foi baixado para ver sem internet (como a fileira Baixados do iPad).
             List<Media> dls = new java.util.ArrayList<>();
             if (com.lumen.play.util.Downloads.enabled(c))
@@ -117,6 +118,7 @@ public final class MyListScreen implements Screen {
                 loading = false;
                 subtitle.setText(who + " · segure OK num título para tirar da lista ou trocar a capa");
                 setShelf("cw", "Continuar Assistindo", cw);
+                com.lumen.play.data.NextEps.refresh(c, this::reload);
                 setShelf("ser", "Séries", ser);
                 setShelf("vod", "Filmes", vod);
                 setShelf("dl", "Baixados", dls);
@@ -137,7 +139,7 @@ public final class MyListScreen implements Screen {
 
     private void setShelf(String key, String name, List<Media> items) {
         StringBuilder sig = new StringBuilder();
-        for (Media m : items) sig.append('|').append(m.skey).append(':').append(Math.round(m.progress * 50)).append(':').append(m.myRate).append(':').append(m.poster).append(':').append(m.subtitle);
+        for (Media m : items) sig.append('|').append(m.skey).append(':').append(Math.round(m.progress * 50)).append(':').append(m.myRate).append(':').append(m.poster).append(':').append(m.subtitle).append(m.isNew).append(m.isNext);
         if (sig.toString().equals(signatures.get(key)) && (items.isEmpty() || shelves.containsKey(key))) return;
         signatures.put(key, sig.toString());
         Shelf old = shelves.remove(key);
@@ -322,6 +324,8 @@ public final class MyListScreen implements Screen {
         shown = false;
         host.setNavHidden(false);
     }
+
+    @Override public void onNewEpisodes() { reload(); }
 
     @Override
     public void onCatalogChanged() {

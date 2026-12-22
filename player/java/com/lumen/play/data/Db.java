@@ -58,7 +58,7 @@ public final class Db extends SQLiteOpenHelper {
         instProfile = null;
     }
 
-    private Db(Context c, String name) { super(c, name, null, 11); }
+    private Db(Context c, String name) { super(c, name, null, 13); }
 
     @Override
     public void onConfigure(SQLiteDatabase db) {
@@ -84,6 +84,26 @@ public final class Db extends SQLiteOpenHelper {
         createV8(db);
         createV9(db);
         createV10(db);
+        createV12(db);
+        createV13(db);
+    }
+
+    /**
+     * v13: episódios de cada série na ordem, para o próximo entrar no Continuar Assistindo sem consultar o servidor
+     * (só o que é público: o link é montado na hora), e as séries cujo próximo episódio a pessoa tirou da fileira.
+     */
+    private static void createV13(SQLiteDatabase db) {
+        db.execSQL("CREATE TABLE IF NOT EXISTS eplist (series TEXT NOT NULL, ord INTEGER NOT NULL, sid TEXT NOT NULL, season TEXT, "
+                + "num INTEGER, title TEXT, img TEXT, ext TEXT, PRIMARY KEY (series, ord))");
+        // skey: o episódio terminado quando a pessoa tirou o card. Terminou outro, a série volta.
+        db.execSQL("CREATE TABLE IF NOT EXISTS nextoff (usr TEXT NOT NULL, series TEXT NOT NULL, skey TEXT NOT NULL, PRIMARY KEY (usr, series))");
+    }
+
+    /** v12: episódios conhecidos das séries acompanhadas (NewEps) e parecidos do TMDB por título (Recs). */
+    private static void createV12(SQLiteDatabase db) {
+        // n: quantos episódios achados há no registro (evita ler o JSON das séries sem novidade).
+        db.execSQL("CREATE TABLE IF NOT EXISTS neweps (sid TEXT PRIMARY KEY, acc TEXT, n INTEGER DEFAULT 0, rec TEXT)");
+        db.execSQL("CREATE TABLE IF NOT EXISTS sim (id TEXT PRIMARY KEY, ts INTEGER, miss INTEGER DEFAULT 0, r TEXT)");
     }
 
     /**
@@ -172,6 +192,8 @@ public final class Db extends SQLiteOpenHelper {
         if (oldV < 8) createV8(db);
         if (oldV < 9) createV9(db);
         if (oldV < 10) createV10(db);
+        if (oldV < 12) createV12(db);
+        if (oldV < 13) createV13(db);
         if (oldV < 11) {
             // v11: lista de nomes adultos maior (OnlyFans, Privacy…): remarca as categorias já baixadas.
             try (Cursor c = db.rawQuery("SELECT rowid, name FROM cat", null)) {
@@ -208,12 +230,14 @@ public final class Db extends SQLiteOpenHelper {
         db.delete("item", null, null);
         db.delete("cat", null, null);
         db.delete("prog", null, null);
+        db.delete("eplist", null, null); // volta sozinha (NextEps) ou ao abrir a série
     }
 
     /** Limpar cache: catálogo e capas buscadas. Minha Lista, histórico e capas escolhidas à mão ficam. */
     public void clearCache() {
         clearCatalog();
         getWritableDatabase().delete("art", "COALESCE(manual, 0)=0", null);
+        getWritableDatabase().delete("sim", null, null);
     }
 
     // ---------- leitura ----------
@@ -707,58 +731,248 @@ public final class Db extends SQLiteOpenHelper {
         }
     }
 
-    /** "Continuar Assistindo": filmes e episódios começados e não terminados, mais recentes primeiro. */
-    public List<Media> continueWatching(int limit) {
-        List<Media> out = new ArrayList<>();
-        // Card largo: fundo 16:9 do filme (tabela art) quando existe; a capa em pé fica cortada numa faixa.
-        try (Cursor c = getReadableDatabase().rawQuery("SELECT h.skey, h.kind, h.name, h.sub, h.logo, h.url, h.pos, h.dur, "
-                + "a.backdrop, a.manual, a.poster FROM hist h LEFT JOIN art a ON a.skey=h.skey "
-                + "WHERE h.usr=? AND h.kind IN ('vod','episode') AND h.pos > 30000 AND NOT " + done("h.") + " "
-                + "AND h.skey NOT IN (SELECT skey FROM seen WHERE usr=h.usr) "
-                + (app != null && Prefs.locked(app) ? "AND h.skey NOT IN (SELECT i.skey FROM item i JOIN cat k ON k.kind=i.kind "
-                        + "AND k.cid=i.cid AND k.adult=1) " : "")
-                + "ORDER BY h.ts DESC LIMIT " + limit, new String[] {u()})) {
+    /** Uma linha do Continuar Assistindo. */
+    private static final class Cw {
+        String skey, kind, name, sub, logo, url, backdrop, artPoster;
+        boolean manual, next;
+        long pos, dur, ts;
+    }
+
+    /** O último episódio que a pessoa viu de uma série (começou de verdade ou terminou). */
+    private static final class Last {
+        String series, skey, name, sub;
+        boolean done;
+        long ts;
+    }
+
+    /** O último episódio visto de cada série, da mais recente para a mais antiga. Aberto por menos de 30 s não conta. */
+    private List<Last> lastEpisodes() {
+        List<Last> out = new ArrayList<>();
+        java.util.Set<String> seen = new java.util.HashSet<>();
+        String d = "(" + done("h.") + " OR EXISTS (SELECT 1 FROM seen s WHERE s.usr=h.usr AND s.skey=h.skey))";
+        try (Cursor c = getReadableDatabase().rawQuery("SELECT e.series, h.skey, h.name, h.sub, h.ts, " + d + " FROM hist h "
+                + "JOIN epi e ON e.skey=h.skey WHERE h.usr=? AND h.kind='episode' AND (h.pos > 30000 OR " + d + ") ORDER BY h.ts DESC",
+                new String[] {u()})) {
             while (c.moveToNext()) {
-                Media m = new Media(EPISODE.equals(c.getString(1)) ? Media.EPISODE : Media.MOVIE,
-                        c.getString(0).hashCode(), c.getString(2));
-                m.skey = c.getString(0);
-                m.dbKind = c.getString(1);
-                m.subtitle = c.getString(3);
-                m.poster = c.getString(4);
-                m.url = c.getString(5);
-                long pos = c.getLong(6), dur = c.getLong(7);
-                if (dur > 0) {
-                    m.progress = pos / (float) dur;
-                    m.remainingMin = (int) Math.max(1, (dur - pos) / 60000);
-                }
-                m.resumeMs = pos;
-                m.backdrop = c.getString(8);
-                if (!c.isNull(9) && c.getInt(9) == 1 && c.getString(10) != null) m.poster = c.getString(10); // capa trocada à mão
-                out.add(m);
+                if (!seen.add(c.getString(0))) continue;
+                Last l = new Last();
+                l.series = c.getString(0);
+                l.skey = c.getString(1);
+                l.name = c.getString(2);
+                l.sub = c.getString(3);
+                l.ts = c.getLong(4);
+                l.done = c.getInt(5) == 1;
+                out.add(l);
             }
         }
         return out;
     }
 
+    private boolean nextOff(Last l) {
+        try (Cursor c = getReadableDatabase().rawQuery("SELECT 1 FROM nextoff WHERE usr=? AND series=? AND skey=?",
+                new String[] {u(), l.series, l.skey})) {
+            return c.moveToFirst();
+        }
+    }
+
+    private static final java.util.regex.Pattern EP_NUM = java.util.regex.Pattern.compile("^T(\\d+) · E(\\d+)");
+
+    /** O episódio a ver depois de l (pula os já vistos), ou null: acabou a série, sem a lista de episódios ou série fora do catálogo. */
+    private Cw nextOf(Last l) {
+        SQLiteDatabase db = getReadableDatabase();
+        long ord = -1;
+        String season = null;
+        int num = 0;
+        try (Cursor c = db.rawQuery("SELECT ord, season, num FROM eplist WHERE series=? AND 'x:episode:' || sid = ?", new String[] {l.series, l.skey})) {
+            if (c.moveToFirst()) {
+                ord = c.getLong(0);
+                season = c.getString(1);
+                num = c.getInt(2);
+            }
+        }
+        java.util.regex.Matcher m = EP_NUM.matcher(l.sub == null ? "" : l.sub);
+        if (ord < 0 && m.find()) {
+            // O provedor trocou o arquivo (e o id) do episódio: acha o lugar por temporada e número.
+            try (Cursor c = db.rawQuery("SELECT MAX(ord) FROM eplist WHERE series=? AND season=? AND num=" + Long.parseLong(m.group(2)),
+                    new String[] {l.series, m.group(1)})) {
+                if (c.moveToFirst() && !c.isNull(0)) ord = c.getLong(0);
+            }
+        }
+        if (ord < 0) return null;
+        Media s = visible("x:series:" + l.series);
+        if (s == null) return null;
+        // O mesmo episódio pode vir repetido (dublado e legendado): o repetido não é o próximo.
+        String same = num > 0 ? " AND NOT (l.season=?3 AND l.num=" + num + ")" : "";
+        String[] args = num > 0 ? new String[] {u(), l.series, season} : new String[] {u(), l.series};
+        try (Cursor c = db.rawQuery("SELECT l.sid, l.season, l.num, l.title, l.img, l.ext, h.pos, h.dur FROM eplist l "
+                + "LEFT JOIN hist h ON h.usr=?1 AND h.skey='x:episode:' || l.sid WHERE l.series=?2 AND l.ord>" + ord + same
+                + " AND NOT EXISTS (SELECT 1 FROM seen s WHERE s.usr=?1 AND s.skey='x:episode:' || l.sid)"
+                + " AND (h.skey IS NULL OR NOT " + done("h.") + ") ORDER BY l.ord LIMIT 1", args)) {
+            if (!c.moveToFirst()) return null;
+            Cw w = new Cw();
+            w.next = true;
+            w.skey = "x:episode:" + c.getString(0);
+            w.kind = EPISODE;
+            w.name = l.name == null || l.name.isEmpty() ? s.title : l.name;
+            String t = NewEps.name(c.getString(3), s.title);
+            w.sub = "T" + c.getString(1) + " · E" + c.getInt(2) + (t.isEmpty() ? "" : "  " + t);
+            String img = c.getString(4);
+            w.logo = img != null ? img : s.poster;
+            w.backdrop = img != null ? img : s.backdrop;
+            w.url = Sync.episodeUrl(app, c.getString(0), c.getString(5));
+            if (c.getLong(6) > 30_000) {
+                w.pos = c.getLong(6);
+                w.dur = c.getLong(7);
+            }
+            w.ts = l.ts;
+            return w;
+        }
+    }
+
     /**
-     * Continuar Assistindo para a tela inicial da TV (ContinueProvider): pessoa ativa, mais recentes primeiro.
-     * Cada linha: {skey, kind, name, sub, logo, backdrop, pos, dur, ts}.
+     * Continuar Assistindo da pessoa ativa, mais recentes primeiro: o que ficou pela metade e, nas séries em que o
+     * último episódio foi terminado, o próximo (mesmo nunca iniciado), como no iPad (ios-app/src/lib/continue.js).
+     * O próximo é calculado na hora e não entra no histórico, então não vai para a sincronização.
      */
-    public List<Object[]> continueForHome(int limit) {
-        List<Object[]> out = new ArrayList<>();
-        try (Cursor c = getReadableDatabase().rawQuery("SELECT h.skey, h.kind, h.name, h.sub, COALESCE(a.poster, h.logo), "
-                + "a.backdrop, h.pos, h.dur, h.ts FROM hist h LEFT JOIN art a ON a.skey=h.skey "
+    private List<Cw> continueRows(int limit) {
+        List<Cw> out = new ArrayList<>();
+        java.util.Set<String> moved = new java.util.HashSet<>(); // séries que já passaram do episódio pela metade
+        int found = 0;
+        for (Last l : lastEpisodes()) {
+            if (!l.done || found >= limit) continue;
+            boolean off = nextOff(l);
+            Cw w = off ? null : nextOf(l);
+            if (w != null) {
+                out.add(w);
+                found++;
+            }
+            if (off || w != null) moved.add(l.series);
+        }
+        try (Cursor c = getReadableDatabase().rawQuery("SELECT h.skey, h.kind, h.name, h.sub, h.logo, h.url, h.pos, h.dur, h.ts, "
+                + "a.backdrop, a.manual, a.poster, e.series FROM hist h LEFT JOIN art a ON a.skey=h.skey LEFT JOIN epi e ON e.skey=h.skey "
                 + "WHERE h.usr=? AND h.kind IN ('vod','episode') AND h.pos > 30000 AND NOT " + done("h.") + " "
                 + "AND h.skey NOT IN (SELECT skey FROM seen WHERE usr=h.usr) "
                 + (app != null && Prefs.locked(app) ? "AND h.skey NOT IN (SELECT i.skey FROM item i JOIN cat k ON k.kind=i.kind "
                         + "AND k.cid=i.cid AND k.adult=1) " : "")
-                + "ORDER BY h.ts DESC LIMIT " + limit, new String[] {u()})) {
-            while (c.moveToNext()) {
-                out.add(new Object[] {c.getString(0), c.getString(1), c.getString(2), c.getString(3), c.getString(4),
-                        c.getString(5), c.getLong(6), c.getLong(7), c.getLong(8)});
+                + "ORDER BY h.ts DESC", new String[] {u()})) {
+            for (int n = 0; n < limit && c.moveToNext(); ) {
+                if (!c.isNull(12) && moved.contains(c.getString(12))) continue;
+                Cw w = new Cw();
+                w.skey = c.getString(0);
+                w.kind = c.getString(1);
+                w.name = c.getString(2);
+                w.sub = c.getString(3);
+                w.logo = c.getString(4);
+                w.url = c.getString(5);
+                w.pos = c.getLong(6);
+                w.dur = c.getLong(7);
+                w.ts = c.getLong(8);
+                w.backdrop = c.getString(9);
+                w.manual = !c.isNull(10) && c.getInt(10) == 1;
+                w.artPoster = c.getString(11);
+                out.add(w);
+                n++;
             }
         }
+        java.util.Collections.sort(out, (a, b) -> Long.compare(b.ts, a.ts));
+        return out.size() > limit ? new ArrayList<>(out.subList(0, limit)) : out;
+    }
+
+    private static Media media(Cw w) {
+        Media m = new Media(EPISODE.equals(w.kind) ? Media.EPISODE : Media.MOVIE, w.skey.hashCode(), w.name);
+        m.skey = w.skey;
+        m.dbKind = w.kind;
+        m.subtitle = w.sub;
+        m.poster = w.manual && w.artPoster != null ? w.artPoster : w.logo; // capa trocada à mão
+        m.url = w.url;
+        if (w.dur > 0) {
+            m.progress = w.pos / (float) w.dur;
+            m.remainingMin = (int) Math.max(1, (w.dur - w.pos) / 60000);
+        }
+        m.resumeMs = w.pos;
+        // Card largo: fundo 16:9 do filme (tabela art) quando existe; a capa em pé fica cortada numa faixa.
+        m.backdrop = w.backdrop;
+        m.isNext = w.next;
+        return m;
+    }
+
+    /** "Continuar Assistindo" das telas do app. */
+    public List<Media> continueWatching(int limit) {
+        List<Media> out = new ArrayList<>();
+        for (Cw w : continueRows(limit)) out.add(media(w));
         return out;
+    }
+
+    /**
+     * Continuar Assistindo para a tela inicial da TV (ContinueProvider).
+     * Cada linha: {skey, kind, name, sub, logo, backdrop, pos, dur, ts}.
+     */
+    public List<Object[]> continueForHome(int limit) {
+        List<Object[]> out = new ArrayList<>();
+        for (Cw w : continueRows(limit)) {
+            out.add(new Object[] {w.skey, w.kind, w.name, w.sub, w.artPoster != null ? w.artPoster : w.logo, w.backdrop, w.pos, w.dur, w.ts});
+        }
+        return out;
+    }
+
+    /**
+     * Item clicado na tela inicial da TV, ou null se saiu da lista. A tela inicial pode estar com um card antigo:
+     * se aquele episódio já terminou, devolve o próximo da série.
+     */
+    public Media resumeItem(String skey) {
+        Media h = historyItem(skey);
+        String sid = seriesOf(skey);
+        for (Last l : sid == null ? new ArrayList<Last>() : lastEpisodes()) {
+            if (!l.series.equals(sid) || !l.done) continue;
+            if (h != null && !l.skey.equals(skey)) break;
+            Cw w = nextOf(l);
+            if (w != null) return media(w);
+        }
+        return h;
+    }
+
+    /**
+     * Tira um card do Continuar Assistindo. Se for o próximo episódio, o histórico fica como está e a série só volta
+     * quando outro episódio terminar; se for um pela metade, ele sai do histórico e a série também não volta no lugar.
+     */
+    public void removeContinue(String skey) {
+        String sid = seriesOf(skey);
+        Last l = sid == null ? null : last(sid);
+        Cw n = l == null || !l.done ? null : nextOf(l);
+        if (n == null || !n.skey.equals(skey)) {
+            removeHistory(skey);
+            l = sid == null ? null : last(sid);
+            n = l == null || !l.done ? null : nextOf(l);
+        }
+        if (l != null && l.done && (n != null || !hasEpisodes(sid))) {
+            ContentValues v = new ContentValues();
+            v.put("usr", u());
+            v.put("series", sid);
+            v.put("skey", l.skey);
+            getWritableDatabase().insertWithOnConflict("nextoff", null, v, SQLiteDatabase.CONFLICT_REPLACE);
+        }
+        if (app != null) com.lumen.play.util.ContinueProvider.changed(app);
+    }
+
+    private Last last(String series) {
+        for (Last l : lastEpisodes()) if (l.series.equals(series)) return l;
+        return null;
+    }
+
+    /** Séries com o último episódio terminado e ainda sem a lista de episódios guardada (NextEps busca). */
+    List<String> missingEpisodes() {
+        List<String> out = new ArrayList<>();
+        for (Last l : lastEpisodes()) {
+            if (!l.done || nextOff(l) || visible("x:series:" + l.series) == null) continue;
+            if (!hasEpisodes(l.series)) out.add(l.series);
+        }
+        return out;
+    }
+
+    private boolean hasEpisodes(String series) {
+        try (Cursor c = getReadableDatabase().rawQuery("SELECT 1 FROM eplist WHERE series=? LIMIT 1", new String[] {series})) {
+            return c.moveToFirst();
+        }
     }
 
     /**
@@ -783,6 +997,130 @@ public final class Db extends SQLiteOpenHelper {
             }
         }
         return out;
+    }
+
+    // ---------- novos episódios (NewEps) ----------
+
+    /** Séries acompanhadas: id da série -> pessoas (na Minha Lista delas ou com episódio no histórico). */
+    public java.util.Map<String, java.util.Set<String>> followedSeries() {
+        java.util.Map<String, java.util.Set<String>> out = new java.util.LinkedHashMap<>();
+        try (Cursor c = getReadableDatabase().rawQuery("SELECT usr, substr(skey, 10) FROM fav WHERE skey LIKE 'x:series:%' "
+                + "UNION SELECT h.usr, e.series FROM hist h JOIN epi e ON e.skey=h.skey WHERE h.kind='episode'", null)) {
+            while (c.moveToNext()) {
+                java.util.Set<String> s = out.get(c.getString(1));
+                if (s == null) out.put(c.getString(1), s = new java.util.HashSet<>());
+                s.add(c.getString(0));
+            }
+        }
+        return out;
+    }
+
+    java.util.Map<String, org.json.JSONObject> loadEps(String acc) { return eps(acc, ""); }
+
+    /** Só os registros com episódio novo. */
+    java.util.Map<String, org.json.JSONObject> loadFoundEps(String acc) { return eps(acc, " AND n>0"); }
+
+    private java.util.Map<String, org.json.JSONObject> eps(String acc, String where) {
+        java.util.Map<String, org.json.JSONObject> out = new java.util.HashMap<>();
+        try (Cursor c = getReadableDatabase().rawQuery("SELECT sid, rec FROM neweps WHERE acc=?" + where, new String[] {acc})) {
+            while (c.moveToNext()) {
+                try {
+                    out.put(c.getString(0), new org.json.JSONObject(c.getString(1)));
+                } catch (org.json.JSONException ignored) {
+                    // registro estragado: começa de novo
+                }
+            }
+        }
+        return out;
+    }
+
+    /** rec null apaga. */
+    void saveEps(String sid, String acc, org.json.JSONObject rec) {
+        if (rec == null) {
+            getWritableDatabase().delete("neweps", "sid=?", new String[] {sid});
+            return;
+        }
+        ContentValues v = new ContentValues();
+        v.put("sid", sid);
+        v.put("acc", acc);
+        v.put("n", rec.optJSONArray("found") == null ? 0 : rec.optJSONArray("found").length());
+        v.put("rec", rec.toString());
+        getWritableDatabase().insertWithOnConflict("neweps", null, v, SQLiteDatabase.CONFLICT_REPLACE);
+    }
+
+    /** Item pela chave com a capa e o fundo melhores, ou null se saiu da lista, está oculto ou bloqueado. */
+    public Media visible(String skey) {
+        try (Cursor c = getReadableDatabase().rawQuery("SELECT " + prefixed("i").replace("i.logo", "COALESCE(a.poster, i.logo) AS logo")
+                + ", a.backdrop FROM item i LEFT JOIN art a ON a.skey=i.skey WHERE i.skey=?" + safe("i.") + " LIMIT 1", new String[] {skey})) {
+            if (!c.moveToFirst()) return null;
+            Media m = media(c);
+            m.backdrop = c.getString(10);
+            return m;
+        }
+    }
+
+    // ---------- recomendados (Recs) ----------
+
+    /**
+     * O que diz o gosto da pessoa ativa: {motivo (watched, rate, list), skey do filme/série, valor, quando}.
+     * watched: 1 = visto até o fim, 0 = começado; o episódio conta para a série dele. rate: 1 ou -1.
+     */
+    List<Object[]> tasteRows() {
+        List<Object[]> out = new ArrayList<>();
+        String title = "CASE WHEN %1$s.skey LIKE 'x:episode:%%' THEN 'x:series:' || e.series ELSE %1$s.skey END";
+        String sql = "SELECT 'watched', " + String.format(title, "h") + ", CASE WHEN " + done("h.") + " THEN 1 ELSE 0 END, h.ts "
+                + "FROM hist h LEFT JOIN epi e ON e.skey=h.skey WHERE h.usr=?1 AND h.kind IN ('vod','episode') "
+                + "UNION ALL SELECT 'watched', " + String.format(title, "s") + ", 1, s.ts FROM seen s LEFT JOIN epi e ON e.skey=s.skey WHERE s.usr=?1 "
+                + "UNION ALL SELECT 'rate', skey, val, ts FROM rate WHERE usr=?1 "
+                + "UNION ALL SELECT 'list', skey, 1, ts FROM fav WHERE usr=?1 AND kind IN ('vod','series')";
+        try (Cursor c = getReadableDatabase().rawQuery(sql, new String[] {u()})) {
+            while (c.moveToNext()) {
+                if (c.isNull(1)) continue; // episódio de série desconhecida
+                out.add(new Object[] {c.getString(0), c.getString(1), c.getInt(2), c.getLong(3)});
+            }
+        }
+        return out;
+    }
+
+    /** {nome, tipo, "1" se a categoria é adulta} de um item da lista, ou null. */
+    String[] nameKind(String skey) {
+        try (Cursor c = getReadableDatabase().rawQuery("SELECT i.name, i.kind, k.adult FROM item i LEFT JOIN cat k ON k.kind=i.kind AND k.cid=i.cid "
+                + "WHERE i.skey=? AND i.kind IN ('vod','series') ORDER BY k.adult DESC LIMIT 1", new String[] {skey})) {
+            return c.moveToFirst() ? new String[] {c.getString(0), c.getString(1), c.getString(2)} : null;
+        }
+    }
+
+    /** Todos os filmes e séries visíveis: skey, tipo, nome, nome sem acentos, quando entrou, capa. */
+    Cursor titles() {
+        return getReadableDatabase().rawQuery("SELECT skey, kind, name, norm, added, logo FROM item WHERE kind IN ('vod','series')" + safe("item."), null);
+    }
+
+    String sim(String id) {
+        try (Cursor c = getReadableDatabase().rawQuery("SELECT r FROM sim WHERE id=?", new String[] {id})) {
+            return c.moveToFirst() ? c.getString(0) : null;
+        }
+    }
+
+    /** Títulos consultados depois de "since" (ou de "missSince", os que o TMDB não achou). */
+    java.util.Set<String> freshSims(long since, long missSince) {
+        java.util.Set<String> out = new java.util.HashSet<>();
+        try (Cursor c = getReadableDatabase().rawQuery("SELECT id FROM sim WHERE ts > CASE WHEN miss=1 THEN " + missSince + " ELSE " + since + " END", null)) {
+            while (c.moveToNext()) out.add(c.getString(0));
+        }
+        return out;
+    }
+
+    void saveSim(String id, String json, boolean miss) {
+        ContentValues v = new ContentValues();
+        v.put("id", id);
+        v.put("ts", System.currentTimeMillis());
+        v.put("miss", miss ? 1 : 0);
+        v.put("r", json);
+        getWritableDatabase().insertWithOnConflict("sim", null, v, SQLiteDatabase.CONFLICT_REPLACE);
+    }
+
+    void trimSim(int max) {
+        getWritableDatabase().execSQL("DELETE FROM sim WHERE id NOT IN (SELECT id FROM sim ORDER BY ts DESC LIMIT " + max + ")");
     }
 
     // ---------- ocultos ----------
@@ -850,16 +1188,28 @@ public final class Db extends SQLiteOpenHelper {
         return out;
     }
 
-    /** Guarda de qual série é cada episódio (para o player achar o próximo). */
+    /** Guarda de qual série é cada episódio (para o player achar o próximo) e a ordem deles (Continuar Assistindo). */
     public void putEpisodes(String seriesSid, java.util.List<Media> eps) {
         SQLiteDatabase db = getWritableDatabase();
         db.beginTransaction();
         try {
+            db.delete("eplist", "series=?", new String[] {seriesSid});
+            int ord = 0;
             for (Media e : eps) {
                 ContentValues v = new ContentValues();
                 v.put("skey", e.skey);
                 v.put("series", seriesSid);
                 db.insertWithOnConflict("epi", null, v, SQLiteDatabase.CONFLICT_REPLACE);
+                ContentValues l = new ContentValues();
+                l.put("series", seriesSid);
+                l.put("ord", ord++);
+                l.put("sid", e.sid);
+                l.put("season", e.year);
+                l.put("num", e.number);
+                l.put("title", e.title);
+                l.put("img", e.poster);
+                l.put("ext", e.ext);
+                db.insertWithOnConflict("eplist", null, l, SQLiteDatabase.CONFLICT_REPLACE);
             }
             db.setTransactionSuccessful();
         } finally {
@@ -939,6 +1289,7 @@ public final class Db extends SQLiteOpenHelper {
         getWritableDatabase().delete("rate", "usr=?", new String[] {usr});
         getWritableDatabase().delete("fav", "usr=?", new String[] {usr});
         getWritableDatabase().delete("tomb", "usr=?", new String[] {usr});
+        getWritableDatabase().delete("nextoff", "usr=?", new String[] {usr});
     }
 
     /** Canais vistos por último (mais recente primeiro), para a categoria "Recentes" da TV ao Vivo. */
