@@ -3,7 +3,7 @@ import { Icon, haptic } from '../components/ui.jsx';
 
 /**
  * "Organizar Início": lista das fileiras com alça para arrastar (toque e arraste pela alça).
- * items: [{id, title}]; onSave(ids) grava a nova ordem.
+ * items: [{id, title}]; onSave(ids, ocultas) grava a ordem e as fileiras ocultas.
  */
 export default function Organize({ items, hidden = [], onSave, onClose }) {
   const [list, setList] = useState(items);
@@ -80,7 +80,8 @@ export default function Organize({ items, hidden = [], onSave, onClose }) {
           <button
             className="opt cancel strong"
             onClick={() => {
-              onSave(list.map((x) => x.id), [...off].filter((id) => list.some((x) => x.id === id)));
+              // Mantém ocultas também as fileiras que estão sem conteúdo agora (ex.: Novos Episódios).
+              onSave(list.map((x) => x.id), [...off]);
               haptic('success');
               onClose();
             }}

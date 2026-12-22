@@ -363,6 +363,8 @@ export default function App() {
     const had = isPinned(c);
     update((d) => {
       d.pins = had ? d.pins.filter((p) => pinKey(p) !== pinKey(c)) : [...d.pins, { kind: c.kind, id: c.id, name: c.name }];
+      // Favoritar de novo uma categoria que estava oculta no Início volta a exibi-la.
+      d.homeCollapsed = (d.homeCollapsed || []).filter((x) => x !== 'pin:' + pinKey(c));
       return d;
     });
     haptic(had ? 'light' : 'success');

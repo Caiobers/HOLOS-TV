@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Art, Brand, Card, HeroImage, heroPick, ChannelCard, Collapsible, EmptyCard, Icon, RoundButton, SeeAll, Shelf, dialog } from '../components/ui.jsx';
+import { Art, Brand, Card, HeroImage, heroPick, ChannelCard, EmptyCard, Icon, RoundButton, SeeAll, Shelf, dialog } from '../components/ui.jsx';
 import { byRecent, epName, historyLists, myListKeys, playLive, recentChannels, resume } from '../lib/actions.js';
 import { fmtLeft } from '../lib/store.js';
 import { useRecs } from '../lib/useRecs.js';
@@ -134,13 +134,8 @@ export default function Home({ ctx }) {
 
   // Fileiras do Início: cada uma tem id, título (para "Organizar Início") e render. A ordem é por pessoa.
   const [organize, setOrganize] = useState(false);
+  // As ocultas não aparecem no Início, nem o título: exibir e ocultar é só em "Organizar Início".
   const collapsed = pdata.homeCollapsed || [];
-  const toggleCollapse = (id) =>
-    ctx.update((d) => {
-      const c = d.homeCollapsed || [];
-      d.homeCollapsed = c.includes(id) ? c.filter((x) => x !== id) : [...c, id];
-      return d;
-    });
   const sections = {};
   if (cont.length)
     sections.cont = {
@@ -360,10 +355,10 @@ export default function Home({ ctx }) {
 
       {order.map((id) => {
         const sec = sections[id];
-        return sec ? (
-          <Collapsible key={id} id={id} title={sec.head} off={collapsed.includes(id)} onToggle={toggleCollapse} onTitle={sec.page ? () => ctx.openListPage(sec.page) : undefined}>
+        return sec && !collapsed.includes(id) ? (
+          <Shelf key={id} title={sec.head} onTitle={sec.page ? () => ctx.openListPage(sec.page) : undefined}>
             {sec.body()}
-          </Collapsible>
+          </Shelf>
         ) : null;
       })}
 
