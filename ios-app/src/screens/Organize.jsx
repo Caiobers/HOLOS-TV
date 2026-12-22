@@ -1,5 +1,5 @@
 import React, { useRef, useState } from 'react';
-import { Icon, haptic } from '../components/ui.jsx';
+import { Icon, Overlay, haptic } from '../components/ui.jsx';
 
 /**
  * "Organizar Início": lista das fileiras com alça para arrastar (toque e arraste pela alça).
@@ -49,47 +49,49 @@ export default function Organize({ items, hidden = [], onSave, onClose }) {
   };
 
   return (
-    <div className="sheet-bg" onClick={onClose}>
-      <div className="sheet glass-strong organize" onClick={(e) => e.stopPropagation()}>
-        <div className="grabber" />
-        <div className="opt-head">
-          <h2>Organizar Início</h2>
-          <p className="muted small opt-sub">Arraste pela alça para mudar a ordem. Toque no olho para exibir ou ocultar a fileira.</p>
-        </div>
-        <div className="opt-group org-list" ref={box} onPointerMove={move} onPointerUp={up} onPointerCancel={up}>
-          {list.map((it) => (
-            <div
-              key={it.id}
-              className={'org-row' + (drag && drag.id === it.id ? ' dragging' : '')}
-              style={drag && drag.id === it.id ? { transform: `translateY(${drag.dy}px)` } : undefined}
+    <Overlay>
+      <div className="sheet-bg" onClick={onClose}>
+        <div className="sheet glass-strong organize" onClick={(e) => e.stopPropagation()}>
+          <div className="grabber" />
+          <div className="opt-head">
+            <h2>Organizar Início</h2>
+            <p className="muted small opt-sub">Arraste pela alça para mudar a ordem. Toque no olho para exibir ou ocultar a fileira.</p>
+          </div>
+          <div className="opt-group org-list" ref={box} onPointerMove={move} onPointerUp={up} onPointerCancel={up}>
+            {list.map((it) => (
+              <div
+                key={it.id}
+                className={'org-row' + (drag && drag.id === it.id ? ' dragging' : '')}
+                style={drag && drag.id === it.id ? { transform: `translateY(${drag.dy}px)` } : undefined}
+              >
+                <button className={'org-eye' + (off.has(it.id) ? ' off' : '')} onClick={() => flip(it.id)} aria-label={off.has(it.id) ? 'Exibir' : 'Ocultar'}>
+                  <Icon name={off.has(it.id) ? 'eyeSlash' : 'eye'} size={20} />
+                </button>
+                <span className={'org-title' + (off.has(it.id) ? ' off' : '')}>{it.title}</span>
+                <span className="org-grip" onPointerDown={(e) => down(e, it.id)} aria-label="Arrastar">
+                  <Icon name="reorder" size={20} />
+                </span>
+              </div>
+            ))}
+          </div>
+          <div className="row-gap org-btns">
+            <button className="opt cancel" onClick={() => (onSave([], []), onClose())}>
+              Ordem padrão
+            </button>
+            <button
+              className="opt cancel strong"
+              onClick={() => {
+                // Mantém ocultas também as fileiras que estão sem conteúdo agora (ex.: Novos Episódios).
+                onSave(list.map((x) => x.id), [...off]);
+                haptic('success');
+                onClose();
+              }}
             >
-              <button className={'org-eye' + (off.has(it.id) ? ' off' : '')} onClick={() => flip(it.id)} aria-label={off.has(it.id) ? 'Exibir' : 'Ocultar'}>
-                <Icon name={off.has(it.id) ? 'eyeSlash' : 'eye'} size={20} />
-              </button>
-              <span className={'org-title' + (off.has(it.id) ? ' off' : '')}>{it.title}</span>
-              <span className="org-grip" onPointerDown={(e) => down(e, it.id)} aria-label="Arrastar">
-                <Icon name="reorder" size={20} />
-              </span>
-            </div>
-          ))}
-        </div>
-        <div className="row-gap org-btns">
-          <button className="opt cancel" onClick={() => (onSave([], []), onClose())}>
-            Ordem padrão
-          </button>
-          <button
-            className="opt cancel strong"
-            onClick={() => {
-              // Mantém ocultas também as fileiras que estão sem conteúdo agora (ex.: Novos Episódios).
-              onSave(list.map((x) => x.id), [...off]);
-              haptic('success');
-              onClose();
-            }}
-          >
-            Salvar
-          </button>
+              Salvar
+            </button>
+          </div>
         </div>
       </div>
-    </div>
+    </Overlay>
   );
 }
