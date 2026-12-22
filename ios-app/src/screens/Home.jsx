@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Art, Brand, Card, HeroImage, heroPick, ChannelCard, Collapsible, EmptyCard, Icon, RoundButton, SeeAll, Shelf, dialog } from '../components/ui.jsx';
-import { byRecent, historyLists, myListKeys, playLive, recentChannels, resume } from '../lib/actions.js';
+import { byRecent, epName, historyLists, myListKeys, playLive, recentChannels, resume } from '../lib/actions.js';
 import { fmtLeft } from '../lib/store.js';
 import { useRecs } from '../lib/useRecs.js';
 import { isReleaseCat } from '../lib/xtream.js';
@@ -163,6 +163,46 @@ export default function Home({ ctx }) {
         </>
       ),
     };
+  // Séries acompanhadas com episódio que surgiu depois e ainda não foi visto; a novidade mais recente primeiro.
+  const lastAt = (eps) => Math.max(...eps.map((e) => e.at));
+  const news = Object.entries(ctx.newEps)
+    .map(([id, eps]) => ({ it: cat.byKey.get('series:' + id), eps }))
+    .filter((x) => x.it)
+    .sort((a, b) => lastAt(b.eps) - lastAt(a.eps));
+  const newsMenu = (it, eps) =>
+    ctx.ask(it.name, [
+      { label: 'Ir para Episódios', icon: 'info', onClick: () => ctx.open({ ...ctx.withArt(it), goSeason: eps[0].n }) },
+      {
+        label: eps.length === 1 ? 'Marcar como assistido' : `Marcar os ${eps.length} como assistidos`,
+        icon: 'check',
+        onClick: () => eps.forEach((e) => ctx.markWatched(e.id, true, it.id)),
+      },
+    ]);
+  if (news.length)
+    sections.newEps = {
+      title: 'Novos Episódios',
+      head: 'Novos Episódios',
+      body: () => (
+        <>
+          {news.map(({ it, eps }) => {
+            const e = eps[0];
+            const name = epName(e, it.name);
+            const art = pdata.art['series:' + it.id];
+            return (
+              <Card
+                key={it.id}
+                item={{ ...it, img: e.img || (art && art.wide) || it.backdrop || it.img }}
+                shape="wide"
+                badge="Novo episódio"
+                sub={eps.length === 1 ? `T${e.season}E${e.episode}${name ? ' · ' + name : ''}` : `${eps.length} novos episódios`}
+                onClick={() => ctx.open({ ...ctx.withArt(it), goSeason: e.n })}
+                onLongPress={() => newsMenu(it, eps)}
+              />
+            );
+          })}
+        </>
+      ),
+    };
   sections.mySeries = {
     title: 'Minhas Séries',
     head: "Minhas Séries",
@@ -170,7 +210,7 @@ export default function Home({ ctx }) {
     body: () => (
       <>
         {mySeries.length ? (
-          mySeries.map((s) => <Card key={s.id} item={s} onClick={ctx.open} onLongPress={ctx.listMenu} />)
+          mySeries.map((s) => <Card key={s.id} item={s} badge={ctx.newBadge(s)} onClick={ctx.open} onLongPress={ctx.listMenu} />)
         ) : (
           <EmptyCard title="Adicionar séries" hint="Use + Minha Lista na página do título" onClick={() => ctx.setTab('Séries')} />
         )}
@@ -224,7 +264,7 @@ export default function Home({ ctx }) {
     body: () => (
       <>
         {recentSeries.map((s) => (
-          <Card key={s.id} item={s} onClick={ctx.open} onLongPress={ctx.listMenu} />
+          <Card key={s.id} item={s} badge={ctx.newBadge(s)} onClick={ctx.open} onLongPress={ctx.listMenu} />
         ))}
         <SeeAll title="Ver todas as séries" onClick={() => ctx.openCatalog('series', null)} />
       </>
@@ -240,7 +280,7 @@ export default function Home({ ctx }) {
             p.kind === 'live' ? (
               <ChannelCard key={it.id} ch={it} onClick={(c) => playLive(ctx, c)} onLongPress={recentMenu} />
             ) : (
-              <Card key={it.id} item={it} onClick={ctx.open} onLongPress={ctx.listMenu} />
+              <Card key={it.id} item={it} badge={ctx.newBadge(it)} onClick={ctx.open} onLongPress={ctx.listMenu} />
             ),
           )}
           {p.kind !== 'live' && (

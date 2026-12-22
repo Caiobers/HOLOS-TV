@@ -12,6 +12,7 @@ import * as S from './lib/store.js';
 import { catMaxAge } from './lib/store.js';
 import { idbClear } from './lib/idb.js';
 import { isAdultCat, isAdultTitle, makeApi } from './lib/xtream.js';
+import { checkNewEpisodes, followedSeries, newEpisodesFor } from './lib/newEps.js';
 import { findArt } from './lib/art.js';
 import { saveSubChoice, subsOpts, lookOpts } from './lib/subs.js';
 import { markDel, syncNow, lanState } from './lib/lansync.js';
@@ -292,6 +293,30 @@ export default function App() {
       artRun.current = '';
     };
   }, [api, cat, personId, pdata && pdata.myList.length]);
+
+  // Novos episódios: depois de cada atualização da lista (e ao passar a acompanhar uma série), consulta as
+  // séries da Minha Lista e do Continuar Assistindo, uma de cada vez, em segundo plano.
+  const [epsTick, setEpsTick] = useState(0);
+  const followed = pdata ? followedSeries(pdata).sort().join(',') : '';
+  const catAt = rawCat ? rawCat.at : 0;
+  useEffect(() => {
+    if (!api || !rawCat || !pdataRef.current || !personId) return;
+    let alive = true;
+    const ids = new Set(rawCat.series.map((x) => x.id));
+    checkNewEpisodes({
+      api,
+      account,
+      catAt,
+      people: people.map((p) => ({ id: p.id, data: p.id === personId ? pdataRef.current : S.getPersonData(p.id) })),
+      exists: (id) => ids.has(id),
+      alive: () => alive,
+      onChange: () => alive && setEpsTick((n) => n + 1),
+    });
+    return () => {
+      alive = false;
+    };
+  }, [api, catAt, personId, followed, people.length]);
+  const newEps = useMemo(() => (pdata && account ? newEpisodesFor(account, personId, pdata) : {}), [account, personId, pdata, epsTick]);
 
   const inList = (it) => !!pdata && pdata.myList.some((k) => k === S.itemKey(it));
   const toggleList = (it) => {
@@ -766,6 +791,9 @@ export default function App() {
     lanSync,
     markLive,
     markWatched,
+    newEps,
+    /** Selo da capa: "Novo episódio" para as séries acompanhadas. */
+    newBadge: (it) => (it.type === 'series' && newEps[it.id] ? 'Novo episódio' : null),
     hide,
     unhide,
     isHidden: (h) => !!pdata && pdata.hidden.some((x) => hideKey(x) === hideKey(h)),

@@ -59,6 +59,18 @@ export function loadInfo(api, type, id, onData, onError) {
   };
 }
 
+/** Busca a ficha no servidor e guarda (sem tela): usada na checagem de novos episódios. Ficha vazia não substitui a guardada. */
+export async function refreshInfo(api, type, id) {
+  const key = 'info:' + type + ':' + id;
+  const o = await (type === 'movie' ? api.vodInfo(id) : api.seriesInfo(id));
+  if (!o || typeof o !== 'object') throw new Error('Sem resposta do servidor');
+  if (type === 'series' && !Object.keys(o.episodes || {}).length) return o;
+  mem.set(key, o);
+  await idbSet(key, o).catch(() => {});
+  touch(key);
+  return o;
+}
+
 /** Ficha já carregada nesta abertura do app (sem rede), ou null. */
 export function peekInfo(type, id) {
   return mem.get('info:' + type + ':' + id) || null;

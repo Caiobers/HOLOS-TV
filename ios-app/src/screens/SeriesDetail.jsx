@@ -80,7 +80,7 @@ export default function SeriesDetail({ ctx, item, onClose }) {
 
   const h = ctx.pdata.history['series:' + item.id];
   useEffect(() => {
-    if (seasons.length && season == null) setSeason(h && h.season ? String(h.season) : seasons[0].n);
+    if (seasons.length && season == null) setSeason(item.goSeason && seasons.some((s) => s.n === item.goSeason) ? item.goSeason : h && h.season ? String(h.season) : seasons[0].n);
   }, [seasons]);
 
   const info = (data && data.info) || {};
@@ -101,6 +101,7 @@ export default function SeriesDetail({ ctx, item, onClose }) {
   }, [data, own]);
   const back = (Array.isArray(info.backdrop_path) && info.backdrop_path[0]) || item.backdrop || info.cover;
   const cur = seasons.find((s) => s.n === season);
+  const fresh = new Set((ctx.newEps[item.id] || []).map((e) => e.id));
   const durs = useEpisodeDurations(ctx, cur ? cur.eps : [], ctx.inList(item));
   const r = ctx.pdata.ratings['series:' + item.id] || 0;
 
@@ -210,7 +211,7 @@ export default function SeriesDetail({ ctx, item, onClose }) {
           {cur &&
             cur.eps.map((e) => (
                <EpRow
-                 key={e.id} ctx={ctx} item={item} e={e} durSec={toSec(e.dur) || durs[e.id] || 0}
+                 key={e.id} ctx={ctx} item={item} e={e} isNew={fresh.has(e.id)} durSec={toSec(e.dur) || durs[e.id] || 0}
                  onPlay={(eh) => playEpisode(ctx, sItem, e, eh && !isFinished(eh) ? eh.pos : 0)}
                  dl={isNativeIOS() ? dls[downloadKey('ep', e.id)] || null : undefined}
                  onDownload={() => queueEp(e)}
@@ -225,7 +226,7 @@ export default function SeriesDetail({ ctx, item, onClose }) {
 
 /** Episódio: toque toca; segurar marca ou desmarca como assistido (igual ao Android). À direita, os ícones
  *  de baixar e de assistido: apagado até assistir; assistido fica com contorno e ✓ em amarelo (tocar alterna). */
-function EpRow({ ctx, item, e, onPlay, durSec, dl, onDownload, onMark }) {
+function EpRow({ ctx, item, e, isNew, onPlay, durSec, dl, onDownload, onMark }) {
   const eh = ctx.pdata.history['ep:' + e.id];
   const seen = isFinished(eh);
   const p = eh && eh.dur && !seen ? eh.pos / eh.dur : 0;
@@ -246,7 +247,10 @@ function EpRow({ ctx, item, e, onPlay, durSec, dl, onDownload, onMark }) {
         <div className="ep-title">
           {e.episode}. {e.title.replace(item.name, '').replace(/^[\s\-–:]+/, '') || `Episódio ${e.episode}`}
         </div>
-        <div className="muted small">{fmtDur(durSec || (eh && eh.dur) || 0)}</div>
+        <div className="muted small">
+          {isNew && <span className="ep-new">Novo</span>}
+          {fmtDur(durSec || (eh && eh.dur) || 0)}
+        </div>
         {e.plot && <div className="ep-plot muted small">{e.plot}</div>}
       </div>
       <span className="ep-icons" onClick={stop} onTouchStart={stop} onMouseDown={stop}>
