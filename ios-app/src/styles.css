@@ -1113,34 +1113,80 @@ h2 { font-size: 22px; font-weight: 700; letter-spacing: -0.02em; }
 .badge.new { background: var(--accent); color: #1a1400; border: 0; font-weight: 700; -webkit-backdrop-filter: none; backdrop-filter: none; }
 .ep-new { display: inline-block; margin-right: 8px; padding: 1px 7px; border-radius: 999px; background: var(--accent); color: #1a1400; font-size: 11px; font-weight: 700; vertical-align: 1px; }
 
-/* ---------- iPhone: abas embaixo (classe "phone", src/lib/device.js) ----------
-   Cápsula de vidro flutuante com ícone e nome, como a barra de abas do iOS 26. iPad e TV não mudam. */
+/* ---------- iPhone: navegação embaixo (classe "phone", src/lib/device.js) ----------
+   Cápsula de vidro flutuante só com ícones; na tela de TV, uma segunda pílula em cima alterna Filmes, Séries e
+   TV ao Vivo. iPad e TV não mudam. */
 .phone {
-  --tabbar-h: 62px;
+  --tabbar-h: 60px;
   --tabbar-b: max(12px, calc(var(--sab) - 13px));
   --tabbar-top: calc(var(--tabbar-b) + var(--tabbar-h)); /* do fim da tela até o topo da barra */
+  --seg-h: 0px;
 }
+.phone:has(.seg) { --seg-h: 54px; }
 .phone .nav { height: 50px; padding: 0; }
 .phone .nav::after { /* o conteúdo escurece suave atrás da barra */
   content: ''; position: fixed; left: 0; right: 0; bottom: 0; height: calc(var(--tabbar-top) + 34px); z-index: -1; pointer-events: none;
   background: linear-gradient(transparent, rgba(10, 10, 12, 0.85) 70%);
 }
-.phone .tabs {
-  position: fixed; bottom: var(--tabbar-b); left: 50%; transform: translateX(-50%);
-  width: min(460px, calc(100% - var(--sal) - var(--sar) - 32px)); height: var(--tabbar-h);
-  overflow: hidden; background: rgba(34, 34, 40, 0.66);
-}
-.phone .tab { flex: 1 1 0; min-width: 0; padding: 0; flex-direction: column; justify-content: center; gap: 2px; font-size: 10.5px; letter-spacing: 0; white-space: nowrap; }
-.phone .main { padding-bottom: calc(var(--tabbar-top) + 20px); }
+.phone .nav-scrim { height: calc(var(--sat) + 100px + var(--seg-h)); }
+.phone .tabs { position: fixed; left: 50%; transform: translateX(-50%); overflow: hidden; background: rgba(34, 34, 40, 0.66); }
+.phone .tab { flex: 1 1 0; min-width: 0; min-height: 0; padding: 0; justify-content: center; white-space: nowrap; }
+.phone .dock { bottom: var(--tabbar-b); height: var(--tabbar-h); width: min(420px, calc(100% - var(--sal) - var(--sar) - 40px)); }
+.phone .tab.on .i-home, .phone .tab.on .i-bookmark, .phone .tab.on .i-tvset { fill: currentColor; }
+.phone .seg { top: calc(var(--sat) + 68px); height: 44px; width: min(420px, calc(100% - var(--sal) - var(--sar) - 40px)); }
+.phone .main { padding-top: calc(var(--sat) + 70px + var(--seg-h)); padding-bottom: calc(var(--tabbar-top) + 20px); }
+.phone .main:has(.home) { padding-top: 0; }
+.phone .sticky-search::before { height: calc(var(--sat) + 90px + var(--seg-h) + 100%); }
 .phone .toast, .phone .cast-bar { bottom: calc(var(--tabbar-top) + 12px); }
-.phone .live3 .col { height: max(300px, calc(100vh - var(--sat) - var(--tabbar-top) - 150px)); }
+.phone .live3 .col { height: max(300px, calc(100vh - var(--sat) - var(--seg-h) - var(--tabbar-top) - 150px)); }
 .phone .live3 .col:first-child { height: auto; }
-@media (max-width: 350px) { .phone .tab { font-size: 9.5px; } }
-/* iPhone deitado: barra mais baixa, com o ícone ao lado do nome. */
+/* iPhone deitado: barra mais baixa, e a pílula de cima sobe para a linha do avatar. */
 @media (orientation: landscape) and (max-height: 500px) {
   .phone { --tabbar-h: 46px; }
-  .phone .tabs { width: min(620px, calc(100% - var(--sal) - var(--sar) - 32px)); }
-  .phone .tab { flex: 1 1 auto; flex-direction: row; gap: 6px; font-size: 13px; min-height: 0; }
-  .phone .tab .icon { width: 19px; height: 19px; }
+  .phone:has(.seg) { --seg-h: 0px; }
+  .phone .dock { width: 360px; }
+  .phone .seg { top: calc(var(--sat) + 13px); width: 330px; }
+  .phone:has(.lp-menu) .dock, .phone:has(.lp-menu) .nav::after { opacity: 0; pointer-events: none; } /* o menu de ordem precisa dessa altura */
   .phone .hero-info { padding-bottom: calc(var(--tabbar-top) + 10px); } /* "Assistir" não fica atrás da barra */
 }
+
+/* ---------- Catálogo com categorias no menu lateral (iPhone e iPad) ---------- */
+.ctl-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 44px; margin-top: 4px; }
+.ctl-head h1, .ctl-head .lp-back { min-width: 0; }
+.ctl-head .lp-back span { text-align: left; line-height: 1.1; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.ctl-count { margin: 2px 0 12px; }
+.ctl-bar { align-items: center; }
+.ctl-bar .search-fixed { min-width: 0; }
+/* O título fica acima do desfoque da busca fixa (que cobre tudo até o topo da tela). */
+.ctl-head, .ctl-count, .large-title { position: relative; z-index: 4; }
+.ctl-cats { display: inline-flex; align-items: center; justify-content: center; gap: 8px; flex: none; height: 46px; padding: 0 18px; border-radius: 999px; color: #fff; font-size: 15px; font-weight: 600; transition: transform var(--dur) var(--spring); }
+.ctl-cats:active { transform: scale(0.95); }
+.ctl-bar .lp-sort { height: 46px; white-space: nowrap; }
+.phone .ctl-head h1 { font-size: 28px; }
+/* Tela estreita: categorias e ordem viram botões redondos. */
+@media (max-width: 640px) {
+  .ctl-cats, .ctl-bar .lp-sort { width: 46px; padding: 0; justify-content: center; }
+  .ctl-cats span, .ctl-bar .lp-sort span, .ctl-bar .lp-sort .icon:last-child { display: none; }
+}
+.phone .catalog .grid { grid-template-columns: repeat(auto-fill, minmax(100px, 1fr)); gap: 14px 12px; }
+
+.drawer-bg { position: fixed; inset: 0; z-index: 40; background: rgba(0, 0, 0, 0.5); animation: fade 240ms var(--out); transition: opacity 240ms var(--out); }
+.drawer-bg.out { opacity: 0; }
+.drawer {
+  position: absolute; left: 0; top: 0; bottom: 0; width: calc(min(380px, 88vw) + var(--sal));
+  padding: calc(var(--sat) + 10px) 16px 0 calc(var(--sal) + var(--edge)); display: flex; flex-direction: column; gap: 14px;
+  background: rgba(14, 14, 17, 0.8); border-right: 1px solid var(--rim);
+  -webkit-backdrop-filter: blur(40px) saturate(1.6); backdrop-filter: blur(40px) saturate(1.6);
+  animation: drawer-in 320ms cubic-bezier(0.2, 1, 0.3, 1); transition: transform 240ms var(--out);
+}
+.drawer-bg.out .drawer { transform: translateX(-100%); }
+@keyframes drawer-in { from { transform: translateX(-100%); } to { transform: none; } }
+.drawer-x { width: 50px; height: 50px; border-radius: 50%; display: grid; place-items: center; color: #fff; padding: 0; flex: none; }
+.drawer .search-fixed { flex: none; }
+.drawer .cat-list { flex: 1; min-height: 0; flex-direction: column; overflow: hidden auto; gap: 0; margin-left: -12px; padding-bottom: calc(var(--sab) + 24px); scrollbar-width: none; }
+.drawer .cat { flex: none; align-items: center; white-space: normal; padding: 13px 12px; border-radius: 14px; font-size: 18px; color: rgba(255, 255, 255, 0.78); }
+.drawer .cat.top { font-size: 21px; font-weight: 700; color: #fff; }
+.drawer .cat.top + .cat:not(.top) { margin-top: 25px; position: relative; overflow: visible; }
+.drawer .cat.top + .cat:not(.top)::before { content: ''; position: absolute; left: 12px; right: 0; top: -13px; height: 1px; background: rgba(255, 255, 255, 0.18); }
+.drawer .cat.on { background: rgba(255, 255, 255, 0.14); color: #fff; font-weight: 700; }
+.drawer .cat.on span:not(.cat-name) { color: var(--text2); }

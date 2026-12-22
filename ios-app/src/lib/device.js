@@ -4,4 +4,6 @@
  * tela, para um iPad em janela estreita (Split View) continuar com a barra em cima.
  */
 export const isPhone = /iPhone|iPod/.test(navigator.userAgent);
+/** Categorias em menu lateral retrátil (iPhone e iPad). No Android TV continua a coluna fixa, feita para o controle. */
+export const drawerCats = !/Android/.test(navigator.userAgent);
 if (isPhone) document.documentElement.classList.add('phone');
