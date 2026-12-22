@@ -92,6 +92,8 @@ player/
   Um teclado USB/Bluetooth também digita direto.
 - **Ajustes → Listas**: troque de lista, adicione outra ou remova a atual (pede confirmação).
 - Abas: Busca, Início, Minha Lista, Filmes, Séries, TV ao Vivo e Ajustes.
+- **Próximo episódio**: ao terminar um episódio, o seguinte já entra no Continuar Assistindo (app e tela inicial da TV),
+  mesmo sem ter sido iniciado. Remover esse card não desmarca o que foi visto; a série volta ao terminar outro episódio.
 - **Início**: destaques passando (Minha Lista + recém-chegados em "Lançamentos"), depois Continuar Assistindo,
   Novos Episódios, Minhas Séries, Meus Filmes, Recomendados, Filmes e Séries adicionados recentemente, as **categorias fixadas**,
   o card **+ Adicionar categoria**, Canais Assistidos Recentemente e Outros Canais.

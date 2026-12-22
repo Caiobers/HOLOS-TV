@@ -201,7 +201,7 @@ public final class MainActivity extends Activity implements Screen.Host, NavBar.
         }
         closeOverlay();
         Bg.run(() -> {
-            com.lumen.play.data.Media m = Db.get(this).historyItem(key);
+            com.lumen.play.data.Media m = Db.get(this).resumeItem(key);
             Bg.ui(() -> {
                 if (m == null) {
                     WatchNext.remove(this, key);

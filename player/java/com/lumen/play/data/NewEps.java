@@ -130,6 +130,8 @@ public final class NewEps {
         } finally {
             running.set(false);
         }
+        // Série em dia que ganhou episódio volta para o Continuar Assistindo da tela inicial da TV.
+        if (changed) com.lumen.play.util.ContinueProvider.changed(c);
         return changed;
     }
 

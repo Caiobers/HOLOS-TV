@@ -118,6 +118,7 @@ public final class MyListScreen implements Screen {
                 loading = false;
                 subtitle.setText(who + " · segure OK num título para tirar da lista ou trocar a capa");
                 setShelf("cw", "Continuar Assistindo", cw);
+                com.lumen.play.data.NextEps.refresh(c, this::reload);
                 setShelf("ser", "Séries", ser);
                 setShelf("vod", "Filmes", vod);
                 setShelf("dl", "Baixados", dls);
@@ -138,7 +139,7 @@ public final class MyListScreen implements Screen {
 
     private void setShelf(String key, String name, List<Media> items) {
         StringBuilder sig = new StringBuilder();
-        for (Media m : items) sig.append('|').append(m.skey).append(':').append(Math.round(m.progress * 50)).append(':').append(m.myRate).append(':').append(m.poster).append(':').append(m.subtitle).append(m.isNew);
+        for (Media m : items) sig.append('|').append(m.skey).append(':').append(Math.round(m.progress * 50)).append(':').append(m.myRate).append(':').append(m.poster).append(':').append(m.subtitle).append(m.isNew).append(m.isNext);
         if (sig.toString().equals(signatures.get(key)) && (items.isEmpty() || shelves.containsKey(key))) return;
         signatures.put(key, sig.toString());
         Shelf old = shelves.remove(key);

@@ -99,9 +99,9 @@ public final class Cards {
         }
         card.addView(info, new FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM));
 
-        if (m.progress > 0) {
-            card.addView(progress(c, m.progress, 3), progressLp(14, 9));
-            TextView left = Theme.text(c, "Restam " + duration(m.remainingMin), Theme.T_MICRO, Theme.TEXT2, Theme.MED);
+        if (m.progress > 0) card.addView(progress(c, m.progress, 3), progressLp(14, 9));
+        if (m.progress > 0 || m.isNext) {
+            TextView left = Theme.text(c, m.progress > 0 ? "Restam " + duration(m.remainingMin) : "Próximo episódio", Theme.T_MICRO, Theme.TEXT2, Theme.MED);
             FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(-2, -2, Gravity.TOP | Gravity.END);
             lp.setMargins(0, Theme.dp(10), Theme.dp(10), 0);
             // Discreto: texto menor e vidro bem leve, sem competir com a capa.

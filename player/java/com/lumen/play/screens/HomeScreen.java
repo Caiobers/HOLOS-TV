@@ -336,6 +336,7 @@ public final class HomeScreen implements Screen {
                 } else if (feat.isEmpty() && featured.isEmpty()) {
                     showHeroEmpty();
                 }
+                com.lumen.play.data.NextEps.refresh(c, this::reload);
                 if (!hid.contains("recs")) com.lumen.play.data.Recs.refresh(c, this::reload);
                 if (again) {
                     again = false;
@@ -387,7 +388,7 @@ public final class HomeScreen implements Screen {
     /** kind: 0 continuar, 2 canais (cid = lista para o zapping), 3 filmes, 4 séries. Refaz só se o conteúdo mudou. */
     private void setShelf(String key, String title, List<Media> items, int kind, String cid) {
         StringBuilder sig = new StringBuilder(title);
-        for (Media m : items) sig.append('|').append(m.skey).append(':').append(Math.round(m.progress * 50)).append(':').append(m.myRate).append(':').append(m.poster).append(m.isNew ? ":n" + m.subtitle : "");
+        for (Media m : items) sig.append('|').append(m.skey).append(':').append(Math.round(m.progress * 50)).append(':').append(m.myRate).append(':').append(m.poster).append(m.isNew || m.isNext ? ":n" + m.subtitle : "");
         if (sig.toString().equals(signatures.get(key))) return;
         signatures.put(key, sig.toString());
         Shelf old = shelves.remove(key);

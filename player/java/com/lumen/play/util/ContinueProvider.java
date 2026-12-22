@@ -48,6 +48,12 @@ public final class ContinueProvider extends ContentProvider {
             String skey = (String) r[0], kind = (String) r[1], name = (String) r[2], sub = (String) r[3];
             String poster = (String) r[4], backdrop = (String) r[5];
             boolean ep = Db.EPISODE.equals(kind);
+            if ((Long) r[6] == 0) {
+                // Próximo episódio: sem imagem própria, os cards de dois episódios seguidos seriam iguais para o launcher
+                // (título, 0% e capa) e ele não trocaria o card. O trecho depois do # não vai para o servidor.
+                if (poster != null) poster += "#" + skey;
+                if (backdrop != null) backdrop += "#" + skey;
+            }
             Intent i = new Intent(WatchNext.ACTION_RESUME).setClassName(pkg, pkg + ".MainActivity")
                     .putExtra(WatchNext.EXTRA_KEY, skey).putExtra(WatchNext.EXTRA_USER, usr);
             Object[] row = new Object[cols.length];
@@ -87,13 +93,13 @@ public final class ContinueProvider extends ContentProvider {
 
     @Override public String getType(Uri uri) { return "vnd.android.cursor.dir/vnd.com.lumen.play.continue"; }
     @Override public Uri insert(Uri uri, ContentValues v) { throw new UnsupportedOperationException(); }
-    /** Segurar OK no card da tela inicial: content://com.lumen.play.continue/items/<skey> sai do histórico da pessoa ativa. */
+    /** Segurar OK no card da tela inicial: content://com.lumen.play.continue/items/<skey> sai do Continuar Assistindo da pessoa ativa. */
     @Override
     public int delete(Uri uri, String s, String[] a) {
         android.content.Context c = getContext();
         java.util.List<String> seg = uri.getPathSegments();
         if (c == null || seg.size() != 2 || !"items".equals(seg.get(0))) return 0;
-        Db.get(c).removeHistory(seg.get(1));
+        Db.get(c).removeContinue(seg.get(1));
         return 1;
     }
     @Override public int update(Uri uri, ContentValues v, String s, String[] a) { throw new UnsupportedOperationException(); }
