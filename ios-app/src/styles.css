@@ -1073,7 +1073,7 @@ html.tv .card:focus { box-shadow: 0 0 0 3px #fff, 0 18px 40px rgba(0, 0, 0, 0.6)
 html.tv input:focus, html.tv textarea:focus { transform: none; }
 html.tv .scroll-x, html.tv .row-scroll { padding-block: 14px; margin-block: -10px; scroll-padding-inline: 48px; }
 html.tv ::-webkit-scrollbar { display: none; }
-html.tv .nav-cast { display: none; }
+html.tv .nav-cast, html.tv .detail-cast { display: none; }
 html.tv [tabindex], html.tv button { scroll-margin: 140px 56px 48px; }
 /* Página do título: botão de transmitir ao lado do voltar (o mesmo do topo). */
 .detail-cast { position: fixed; z-index: 5; top: calc(var(--sat) + 14px); right: calc(var(--sar) + var(--edge)); width: 44px; height: 44px; display: grid; place-items: center; }
