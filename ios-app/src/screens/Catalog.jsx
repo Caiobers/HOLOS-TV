@@ -3,7 +3,7 @@ import { Card, Grid, Hold, Icon, LupaField, SearchField, haptic, matchWords } fr
 import CatDrawer from '../components/CatDrawer.jsx';
 import { SORTS, SortMenu, cmp } from './ListPage.jsx';
 import { byRecent } from '../lib/actions.js';
-import { isApple, isPhone } from '../lib/device.js';
+import { isApple } from '../lib/device.js';
 
 const ALL = '__all';
 const MINE = '__mine';
@@ -156,7 +156,7 @@ export default function Catalog({ ctx, kind, target }) {
     <div className="page catalog">
       <div className="ctl-head">
         {sel === ALL ? (
-          <h1>{isPhone ? allLabel : kind === 'movie' ? 'Filmes' : 'Séries'}</h1>
+          <h1>{kind === 'movie' ? 'Filmes' : 'Séries'}</h1>
         ) : (
           <button className="lp-back" onClick={() => (haptic('light'), pick(ALL))} aria-label={`${selName}. Voltar para ${allLabel}`}>
             <Icon name="chevronLeft" size={30} />

@@ -1113,49 +1113,33 @@ h2 { font-size: 22px; font-weight: 700; letter-spacing: -0.02em; }
 .badge.new { background: var(--accent); color: #1a1400; border: 0; font-weight: 700; -webkit-backdrop-filter: none; backdrop-filter: none; }
 .ep-new { display: inline-block; margin-right: 8px; padding: 1px 7px; border-radius: 999px; background: var(--accent); color: #1a1400; font-size: 11px; font-weight: 700; vertical-align: 1px; }
 
-/* ---------- iPhone: navegação embaixo (classe "phone", src/lib/device.js) ----------
-   Cápsula de vidro flutuante só com ícones; na tela de TV, uma segunda pílula em cima alterna Filmes, Séries e
-   TV ao Vivo. iPad e TV não mudam. */
+/* ---------- iPhone: abas embaixo (classe "phone", src/lib/device.js) ----------
+   Cápsula de vidro flutuante só com ícones. iPad e TV não mudam. */
 .phone {
   --tabbar-h: 60px;
   --tabbar-b: max(12px, calc(var(--sab) - 13px));
   --tabbar-top: calc(var(--tabbar-b) + var(--tabbar-h)); /* do fim da tela até o topo da barra */
-  --seg-h: 0px;
 }
-.phone:has(.seg) { --seg-h: 54px; }
 .phone .nav { height: 50px; padding: 0; }
 .phone .nav::after { /* o conteúdo escurece suave atrás da barra */
   content: ''; position: fixed; left: 0; right: 0; bottom: 0; height: calc(var(--tabbar-top) + 34px); z-index: -1; pointer-events: none;
   background: linear-gradient(transparent, rgba(10, 10, 12, 0.85) 70%);
 }
-.phone .nav-scrim { height: calc(var(--sat) + 100px + var(--seg-h)); }
-.phone .tabs { position: fixed; left: 50%; transform: translateX(-50%); overflow: hidden; background: rgba(34, 34, 40, 0.66); }
-.phone .tab { flex: 1 1 0; min-width: 0; min-height: 0; padding: 0; justify-content: center; white-space: nowrap; }
-.phone .dock { bottom: var(--tabbar-b); height: var(--tabbar-h); width: min(420px, calc(100% - var(--sal) - var(--sar) - 40px)); }
-.phone .tab.on .i-home, .phone .tab.on .i-bookmark, .phone .tab.on .i-tvset { fill: currentColor; }
-.phone .nav-title { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); font-size: 18px; letter-spacing: -0.01em; }
-/* Textos soltos; só a aba ativa fica numa cápsula de contorno fino. */
-.phone .seg {
-  top: calc(var(--sat) + 68px); height: 44px; padding: 0; width: min(420px, calc(100% - var(--sal) - var(--sar) - 32px));
-  background: none; border: 0; box-shadow: none; -webkit-backdrop-filter: none; backdrop-filter: none; justify-content: space-between;
+.phone .tabs {
+  position: fixed; bottom: var(--tabbar-b); left: 50%; transform: translateX(-50%);
+  width: min(420px, calc(100% - var(--sal) - var(--sar) - 32px)); height: var(--tabbar-h);
+  overflow: hidden; background: rgba(34, 34, 40, 0.66);
 }
-.phone .seg .tab { flex: 0 0 auto; padding: 0 clamp(12px, 5.4vw, 24px); font-size: clamp(15px, 4.1vw, 17px); }
-.phone .seg .tab-glider { top: 0; bottom: 0; background: none; box-shadow: inset 0 0 0 1.5px rgba(255, 255, 255, 0.62); }
-.phone .main { padding-top: calc(var(--sat) + 70px + var(--seg-h)); padding-bottom: calc(var(--tabbar-top) + 20px); }
-.phone .main:has(.home) { padding-top: 0; }
-.phone .sticky-search::before { height: calc(var(--sat) + 90px + var(--seg-h) + 100%); }
+.phone .tab { flex: 1 1 0; min-width: 0; min-height: 0; padding: 0; justify-content: center; }
+.phone .main { padding-bottom: calc(var(--tabbar-top) + 20px); }
 .phone .toast, .phone .cast-bar { bottom: calc(var(--tabbar-top) + 12px); }
-.phone .live3 .col { height: max(300px, calc(100vh - var(--sat) - var(--seg-h) - var(--tabbar-top) - 150px)); }
+.phone .live3 .col { height: max(300px, calc(100vh - var(--sat) - var(--tabbar-top) - 150px)); }
 .phone .live3 .col:first-child { height: auto; }
-/* iPhone deitado: barra mais baixa, e a pílula de cima sobe para a linha do avatar. */
+/* iPhone deitado: barra mais baixa. */
 @media (orientation: landscape) and (max-height: 500px) {
   .phone { --tabbar-h: 46px; }
-  .phone:has(.seg) { --seg-h: 0px; }
-  .phone .dock { width: 360px; }
-  .phone .seg { top: calc(var(--sat) + 13px); width: 380px; }
-  .phone .nav-title { display: none; }
-  .phone:has(.lp-menu) .dock, .phone:has(.lp-menu) .nav::after { opacity: 0; pointer-events: none; } /* o menu de ordem precisa dessa altura */
   .phone .hero-info { padding-bottom: calc(var(--tabbar-top) + 10px); } /* "Assistir" não fica atrás da barra */
+  .phone:has(.lp-menu) .tabs, .phone:has(.lp-menu) .nav::after { opacity: 0; pointer-events: none; } /* o menu de ordem precisa dessa altura */
 }
 
 /* ---------- Catálogo com categorias no menu lateral (iPhone e iPad) ---------- */
@@ -1198,7 +1182,6 @@ h2 { font-size: 22px; font-weight: 700; letter-spacing: -0.02em; }
 .drawer .cat.top + .cat:not(.top)::before { content: ''; position: absolute; left: 12px; right: 0; top: -13px; height: 1px; background: rgba(255, 255, 255, 0.18); }
 .drawer .cat.on { background: rgba(255, 255, 255, 0.14); color: #fff; font-weight: 700; }
 .drawer .cat.on span:not(.cat-name) { color: var(--text2); }
-@media (max-width: 350px) { .phone .nav-title { left: 58%; font-size: 17px; } }
 
 /* ---------- Ajustes no menu do avatar (iPhone e iPad) ---------- */
 .switcher { max-height: calc(100vh - var(--sat) - 90px); overflow-y: auto; scrollbar-width: none; }
