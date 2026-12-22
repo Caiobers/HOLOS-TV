@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Art, Brand, Card, HeroImage, heroPick, ChannelCard, EmptyCard, Icon, RoundButton, SeeAll, Shelf, dialog } from '../components/ui.jsx';
-import { byRecent, epName, historyLists, myListKeys, playLive, recentChannels, resume } from '../lib/actions.js';
+import { byRecent, epName, myListKeys, playLive, recentChannels, resume } from '../lib/actions.js';
 import { fmtLeft } from '../lib/store.js';
 import { useRecs } from '../lib/useRecs.js';
 import { isReleaseCat } from '../lib/xtream.js';
@@ -93,7 +93,7 @@ export default function Home({ ctx }) {
     },
   };
 
-  const { cont } = historyLists(pdata);
+  const { cont } = ctx;
   const favs = pdata.favs.map((id) => cat.byKey.get('live:' + id)).filter(Boolean);
   const recents = recentChannels(pdata, cat, 20);
   const pins = pdata.pins
@@ -120,7 +120,7 @@ export default function Home({ ctx }) {
     const target = x.type === 'series' ? cat.byKey.get('series:' + x.id) || x : null;
     const opts = [];
     if (target) opts.push({ label: 'Ir para Episódios', icon: 'info', onClick: () => ctx.open(ctx.withArt(target)) });
-    opts.push({ label: 'Remover da lista', icon: 'trash', danger: true, onClick: () => ctx.forget(x.key) });
+    opts.push({ label: 'Remover da lista', icon: 'trash', danger: true, onClick: () => ctx.forgetCont(x) });
     ctx.ask(x.name, opts);
   };
 
@@ -148,8 +148,8 @@ export default function Home({ ctx }) {
               key={x.key}
               item={ctx.wideOf(x)}
               shape="wide"
-              progress={x.dur ? x.pos / x.dur : 0}
-              badge={fmtLeft(x)}
+              progress={x.dur ? x.pos / x.dur : x.next ? null : 0}
+              badge={fmtLeft(x) || (x.next ? 'Próximo episódio' : '')}
               sub={x.epLabel}
               onClick={() => resume(ctx, x)}
               onLongPress={() => contMenu(x)}

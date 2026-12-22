@@ -7,6 +7,8 @@ import { CastControl, CastPicker } from './components/Cast.jsx';
 import { castNow, castTo, initCast, openCastHub, openCastPicker, setCompatOffer, useCast } from './lib/cast.js';
 import { nextEpisodeOf, playEpisode, seasonsOf } from './lib/actions.js';
 import { peekInfo } from './lib/infocache.js';
+import { dismissNext } from './lib/continue.js';
+import { useContinue } from './lib/useContinue.js';
 import { indexCatalog, loadCatalog, cachedCatalog } from './lib/catalog.js';
 import { NativePlayer, VlcPlayer, isNativeIOS, unsupportedOnIOS } from './lib/player.js';
 import * as S from './lib/store.js';
@@ -324,6 +326,8 @@ export default function App() {
   }, [api, catAt, personId, followed, people.length]);
   const newEps = useMemo(() => (pdata && account ? newEpisodesFor(account, personId, pdata) : {}), [account, personId, pdata, epsTick]);
 
+  const cont = useContinue({ api, pdata, cat, tick: epsTick });
+
   const inList = (it) => !!pdata && pdata.myList.some((k) => k === S.itemKey(it));
   const toggleList = (it) => {
     const k = S.itemKey(it);
@@ -416,6 +420,8 @@ export default function App() {
     return d;
   };
   const forget = (key) => update((d) => forgetIn(d, key));
+  /** "Remover da lista" no Continuar Assistindo: o próximo episódio só sai da fileira; o já visto fica no histórico. */
+  const forgetCont = (x) => (x.next ? update((d) => dismissNext(d, x.key)) : forget(x.key));
 
   const saveProgress = useCallback(
     (meta, r) => {
@@ -794,7 +800,9 @@ export default function App() {
     toggleList,
     rate,
     toggleFav,
+    cont,
     forget,
+    forgetCont,
     forgetIn,
     lanSync,
     markLive,

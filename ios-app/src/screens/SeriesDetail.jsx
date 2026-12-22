@@ -3,6 +3,7 @@ import { Art, DetailHero, heroPick, DownloadButton, Icon, Pill, RoundButton, Syn
 import { askDownload, downloadKey, removeDownload, useDownloads } from '../lib/downloads.js';
 import { epName, nextEpisodeOf, playEpisode, seasonsOf } from '../lib/actions.js';
 import { isFinished } from '../lib/store.js';
+import { nextToWatch } from '../lib/continue.js';
 import { loadInfo } from '../lib/infocache.js';
 import { cachedSynopsis, findSynopsis } from '../lib/art.js';
 import { NativePlayer, isNativeIOS } from '../lib/player.js';
@@ -115,8 +116,9 @@ export default function SeriesDetail({ ctx, item, onClose }) {
     });
   const queueEp = (e) => askDownload(ctx.api, epEntry(e));
   const lastEp = h && seasons.flatMap((s) => s.eps).find((e) => e.id === h.epId);
-  // Episódio já assistido: o botão passa para o seguinte.
-  const nextEp = lastEp && isFinished(h) ? nextEpisodeOf(seasons, h.epId) : null;
+  // Episódio já assistido: o botão passa para o próximo não visto, o mesmo do Continuar Assistindo (com todos vistos, o seguinte).
+  const nextEp = lastEp && isFinished(h) ? nextToWatch(seasons, h, ctx.pdata.history, isFinished) || nextEpisodeOf(seasons, h.epId) : null;
+  const nextAt = nextEp ? ctx.pdata.history['ep:' + nextEp.id] : null;
   const resumeEp = nextEp || lastEp;
 
   // Marcar como assistido: com episódios anteriores ainda não vistos, pergunta se marca só este ou todos.
@@ -154,7 +156,7 @@ export default function SeriesDetail({ ctx, item, onClose }) {
             <div className="muted">{[info.releaseDate && info.releaseDate.slice(0, 4), info.genre, seasons.length > 1 && `${seasons.length} temporadas`].filter(Boolean).join(' · ')}</div>
             <div className="t-acts">
               {resumeEp && (
-                <button className="pill primary big play-btn" onClick={() => playEpisode(ctx, sItem, resumeEp, nextEp || isFinished(h) ? 0 : h.pos)}>
+                <button className="pill primary big play-btn" onClick={() => playEpisode(ctx, sItem, resumeEp, nextEp ? (nextAt && !isFinished(nextAt) ? nextAt.pos : 0) : isFinished(h) ? 0 : h.pos)}>
                   <Icon name="play" size={18} /> {nextEp ? 'Assistir' : 'Continuar'} T{resumeEp.season}E{resumeEp.episode}
                 </button>
               )}

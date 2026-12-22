@@ -1,15 +1,15 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import ListPage from './ListPage.jsx';
 import { Brand, Card, Collapsible, Icon, Shelf, dialog } from '../components/ui.jsx';
-import { historyLists, myListKeys, playEpisode, playMovie, resume, seasonsOf } from '../lib/actions.js';
+import { finishedList, myListKeys, playEpisode, playMovie, resume, seasonsOf } from '../lib/actions.js';
 import { storedInfo } from '../lib/infocache.js';
 import { fmtBytes, queueDownload, removeDownload, useDownloads } from '../lib/downloads.js';
 import { fmtLeft, isFinished } from '../lib/store.js';
 
 /** Minha Lista: Continuar Assistindo, Séries, Filmes e Já assistidos (filme visto até o fim ou avaliado; série com todos os episódios vistos). */
 export default function MyList({ ctx }) {
-  const { cat, pdata } = ctx;
-  const { cont, done } = historyLists(pdata);
+  const { cat, pdata, cont } = ctx;
+  const done = finishedList(pdata);
   const mine = myListKeys(pdata).map((k) => cat.byKey.get(k)).filter(Boolean).map(ctx.withArt);
   const ser = mine.filter((x) => x.type === 'series');
   const vod = mine.filter((x) => x.type === 'movie');
@@ -149,15 +149,15 @@ export default function MyList({ ctx }) {
               key={x.key}
               item={ctx.wideOf(x)}
               shape="wide"
-              progress={x.dur ? x.pos / x.dur : 0}
-              badge={fmtLeft(x)}
+              progress={x.dur ? x.pos / x.dur : x.next ? null : 0}
+              badge={fmtLeft(x) || (x.next ? 'Próximo episódio' : '')}
               sub={x.epLabel}
               onClick={() => resume(ctx, x)}
               onLongPress={() => {
                 const target = x.type === 'series' ? cat.byKey.get('series:' + x.id) || x : null;
                 const opts = [];
                 if (target) opts.push({ label: 'Ir para Episódios', icon: 'info', onClick: () => ctx.open(ctx.withArt(target)) });
-                opts.push({ label: 'Remover da lista', icon: 'trash', danger: true, onClick: () => ctx.forget(x.key) });
+                opts.push({ label: 'Remover da lista', icon: 'trash', danger: true, onClick: () => ctx.forgetCont(x) });
                 ctx.ask(x.name, opts);
               }}
             />

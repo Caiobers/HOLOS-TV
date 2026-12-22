@@ -321,7 +321,7 @@ function Timer({ ctx }) {
       </Fold>
       <Fold title="Marcar como assistido" sub={prefs.seenPct ? `Com ${prefs.seenPct}% visto` : 'Só no fim'}>
         <p className="muted small">
-          Depois de ver essa parte do filme ou episódio, ele fica marcado como assistido e sai do Continuar Assistindo. Segurar o dedo num
+          Depois de ver essa parte do filme ou episódio, ele fica marcado como assistido e sai do Continuar Assistindo; numa série, o próximo episódio entra no lugar. Segurar o dedo num
           episódio também marca ou desmarca.
         </p>
         <div className="row-gap wrap">
