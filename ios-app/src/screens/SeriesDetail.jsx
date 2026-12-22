@@ -94,6 +94,8 @@ export default function SeriesDetail({ ctx, item, onClose }) {
       tmdbKey: ctx.prefs.tmdbKey || '',
       tmdbId: info.tmdb || info.tmdb_id || item.tmdb || '',
       year: (info.releaseDate || info.release_date || '').slice(0, 4),
+      seasons: seasons.length,
+      imgs: [].concat(info.backdrop_path || [], info.cover || [], item.img || []),
     }).then((t) => alive && t && setSyn(t));
     return () => {
       alive = false;

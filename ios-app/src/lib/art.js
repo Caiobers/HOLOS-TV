@@ -53,6 +53,27 @@ const scorer = (q, year) => {
   };
 };
 
+/** Mesmo arquivo de imagem no TMDB, em qualquer tamanho ("/abc.jpg"). */
+const tmdbFile = (u) => (String(u || '').match(/\/([^/?]+\.(?:jpg|png|webp))$/i) || [])[1] || '';
+
+/**
+ * Resultados da busca do TMDB, o mais provável primeiro. Há títulos com o mesmo nome (Suits, americana e
+ * coreana): vale o nome em português ou o original, a imagem que o servidor já usa decide e, no empate,
+ * fica o mais votado.
+ */
+export function rankTmdb(results, q, year = '', imgs = []) {
+  const score = scorer(q, year);
+  const files = new Set(imgs.map(tmdbFile).filter(Boolean));
+  return (results || [])
+    .map((x) => {
+      const date = x.release_date || x.first_air_date;
+      const name = Math.max(score(x.title || x.name || '', ''), score(x.original_title || x.original_name || '', ''));
+      const same = [x.backdrop_path, x.poster_path].some((p) => p && files.has(tmdbFile(p)));
+      return { x, name, s: name + (year && (date || '').startsWith(year) ? 2 : 0) + (same ? 10 : 0) };
+    })
+    .sort((a, b) => b.s - a.s || (b.x.vote_count || 0) - (a.x.vote_count || 0));
+}
+
 /** Catálogo da Apple: vários resultados (pôster 600×900 para filmes, 600×600 para séries). */
 async function appleList(q, type, year) {
   const score = scorer(q, year);
@@ -122,20 +143,19 @@ async function wikiList(q, type, year) {
 /** TMDB (só com a chave pessoal em Ajustes): pôster w780 e fundo original. */
 async function tmdbList(q, type, year, key) {
   if (!key) return [];
-  const score = scorer(q, year);
   const kind = type === 'movie' ? 'movie' : 'tv';
   const j = await getJson(
     `https://api.themoviedb.org/3/search/${kind}?api_key=${encodeURIComponent(key)}&language=pt-BR&query=${encodeURIComponent(q)}${year ? `&${type === 'movie' ? 'year' : 'first_air_date_year'}=${year}` : ''}`,
   );
-  return ((j && j.results) || [])
-    .filter((x) => x.poster_path)
+  return rankTmdb(j && j.results, q, year)
+    .filter(({ x }) => x.poster_path)
     .slice(0, 10)
-    .map((x) => ({
+    .map(({ x, s }) => ({
       img: 'https://image.tmdb.org/t/p/w780' + x.poster_path,
       wide: x.backdrop_path ? 'https://image.tmdb.org/t/p/original' + x.backdrop_path : '',
       title: x.title || x.name || '',
       src: 'TMDB',
-      score: score(x.title || x.name || '', x.release_date || x.first_air_date) + 0.5,
+      score: s + 0.5,
     }));
 }
 
@@ -233,7 +253,10 @@ export async function findArt(api, key, name, tmdbKey = '', { order = ART_SOURCE
  * Sinopse em português pelo TMDB quando o servidor não manda (comum nas séries). Precisa da chave em Ajustes.
  * Guarda no aparelho (holos.syn, até 400 títulos); "" também fica guardado por 3 dias para não perguntar sempre.
  */
-const SYN_KEY = 'holos.syn';
+const SYN_KEY = 'holos.syn2'; // 2: a primeira versão podia guardar a sinopse de outro título com o mesmo nome
+try {
+  localStorage.removeItem('holos.syn');
+} catch {}
 const readSyn = () => {
   try {
     return JSON.parse(localStorage.getItem(SYN_KEY) || '{}') || {};
@@ -245,7 +268,7 @@ export function cachedSynopsis(key) {
   const e = readSyn()[key];
   return e && e.t ? e.t : '';
 }
-export async function findSynopsis(key, name, type, { tmdbKey = '', tmdbId = '', year = '' } = {}) {
+export async function findSynopsis(key, name, type, { tmdbKey = '', tmdbId = '', year = '', seasons = 0, imgs = [] } = {}) {
   const all = readSyn();
   const hit = all[key];
   if (hit && (hit.t || Date.now() - hit.at < 3 * 864e5)) return hit.t || '';
@@ -253,30 +276,36 @@ export async function findSynopsis(key, name, type, { tmdbKey = '', tmdbId = '',
   const kind = type === 'movie' ? 'movie' : 'tv';
   const k = encodeURIComponent(tmdbKey);
   let text = '';
+  // Resumo pelo id: em português ou, sem ele, no original (inglês).
+  const overview = async (tid, langs = ['pt-BR', 'en-US']) => {
+    for (const lang of langs) {
+      const j = await getJson(`https://api.themoviedb.org/3/${kind}/${tid}?api_key=${k}&language=${lang}`);
+      if (j && j.overview) return j.overview;
+    }
+    return '';
+  };
   let id = String(tmdbId || '').replace(/\D/g, '');
-  if (id && id !== '0') {
-    const j = await getJson(`https://api.themoviedb.org/3/${kind}/${id}?api_key=${k}&language=pt-BR`);
-    text = (j && j.overview) || '';
-  }
+  if (id && id !== '0') text = await overview(id);
   if (!text) {
     const q = cleanName(name);
     const y = year || (String(name).match(/\((\d{4})\)/) || [])[1] || '';
     const j = await getJson(
       `https://api.themoviedb.org/3/search/${kind}?api_key=${k}&language=pt-BR&query=${encodeURIComponent(q)}${y ? `&${kind === 'movie' ? 'year' : 'first_air_date_year'}=${y}` : ''}`,
     );
-    const res = ((j && j.results) || []).slice(0, 10);
-    const score = scorer(q, y);
-    const best = res
-      .map((x) => ({ x, s: score(x.title || x.name || '', x.release_date || x.first_air_date) }))
-      .sort((a, b) => b.s - a.s)[0];
-    if (best && score(best.x.title || best.x.name || '', '') >= 1) {
-      text = best.x.overview || '';
-      // Sem resumo em português: tenta o original (inglês) pelo id.
-      if (!text && best.x.id) {
-        const e = await getJson(`https://api.themoviedb.org/3/${kind}/${best.x.id}?api_key=${k}&language=en-US`);
-        text = (e && e.overview) || '';
+    let ranked = rankTmdb(j && j.results, q, y, imgs).filter((r) => r.name >= 1);
+    // Séries com o mesmo nome: descarta a que tem menos temporadas do que o servidor mostra.
+    const tied = ranked.filter((r) => r.s === ranked[0].s).slice(0, 4);
+    if (kind === 'tv' && seasons > 1 && tied.length > 1) {
+      for (const r of tied) {
+        const d = await getJson(`https://api.themoviedb.org/3/tv/${r.x.id}?api_key=${k}&language=pt-BR`);
+        if (d && d.number_of_seasons >= seasons) {
+          ranked = [r];
+          break;
+        }
       }
     }
+    const best = ranked[0];
+    if (best) text = best.x.overview || (best.x.id ? await overview(best.x.id, ['en-US']) : '');
   }
   const fresh = readSyn();
   fresh[key] = { t: text, at: Date.now() };

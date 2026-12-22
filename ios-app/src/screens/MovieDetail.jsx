@@ -36,7 +36,7 @@ export default function MovieDetail({ ctx, item, onClose }) {
   useEffect(() => {
     if (!info || own) return;
     let alive = true;
-    findSynopsis('movie:' + item.id, info.name || item.name, 'movie', { tmdbKey: ctx.prefs.tmdbKey || '', tmdbId: info.tmdb_id || info.tmdb || '', year }).then((t) => alive && t && setSyn(t));
+    findSynopsis('movie:' + item.id, info.name || item.name, 'movie', { tmdbKey: ctx.prefs.tmdbKey || '', tmdbId: info.tmdb_id || info.tmdb || '', year, imgs: [].concat(info.backdrop_path || [], info.movie_image || [], item.img || []) }).then((t) => alive && t && setSyn(t));
     return () => {
       alive = false;
     };

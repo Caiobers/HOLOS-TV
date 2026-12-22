@@ -89,8 +89,11 @@ export function Hold({ onLong, onClick, children, ...rest }) {
 /**
  * Imagem grande do destaque/página do título. Com `poster` (capa em pé escolhida em Trocar capa, sem imagem
  * larga), mostra a capa nítida à direita sobre ela mesma ampliada e desfocada, como no app TV da Apple.
+ * fit: a área tem o formato da imagem larga; se o servidor mandar uma capa em pé no lugar, usa esse mesmo modo.
  */
-export function HeroImage({ src, poster, name, className = '' }) {
+export function HeroImage({ src, poster, name, className = '', fit = false }) {
+  const [upright, setUpright] = useState('');
+  if (!poster && src && upright === src) poster = src;
   if (poster)
     return (
       <div className={'art hero-poster ' + className}>
@@ -99,14 +102,14 @@ export function HeroImage({ src, poster, name, className = '' }) {
       </div>
     );
   if (!src) return <div className={'art hero-wait ' + className} />;
-  return <SharpHero key={src} src={src} name={name} className={className} />;
+  return <SharpHero key={src} src={src} name={name} className={className} onUpright={fit ? () => setUpright(src) : undefined} />;
 }
 
 /**
  * Capa larga em duas etapas: a versão média (quase sempre já no cache, aparece na hora) e por cima a
  * original do TMDB, que pesa alguns MB e aparece com um fade quando termina de chegar.
  */
-function SharpHero({ src, name, className }) {
+function SharpHero({ src, name, className, onUpright }) {
   const low = sharper(src, true, false);
   const high = sharper(src, true, true);
   const [ok, setOk] = useState(false);
@@ -114,7 +117,7 @@ function SharpHero({ src, name, className }) {
   if (bad) return <Art src={src} name={name} className={className} showName={false} wide />;
   return (
     <div className={'art hero-sharp ' + className}>
-      <img src={low} alt="" decoding="async" onError={() => setBad(true)} />
+      <img src={low} alt="" decoding="async" onLoad={(e) => onUpright && e.target.naturalHeight > e.target.naturalWidth && onUpright()} onError={() => setBad(true)} />
       {high !== low && <img className={'hs-high' + (ok ? ' on' : '')} src={high} alt={name || ''} decoding="async" onLoad={() => setOk(true)} />}
     </div>
   );
@@ -137,7 +140,7 @@ export function DetailHero({ src, poster, name, onClose, cast }) {
   return (
     <>
       <div className="detail-hero">
-        <HeroImage src={src} poster={poster} name={name} />
+        <HeroImage src={src} poster={poster} name={name} fit={isPhone} />
         <div className="hero-fade" />
       </div>
       <button className="round-glass detail-close" onClick={onClose} aria-label="Voltar">

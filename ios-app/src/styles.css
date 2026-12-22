@@ -1212,3 +1212,12 @@ h2 { font-size: 22px; font-weight: 700; letter-spacing: -0.02em; }
   .ep-text { justify-content: center; }
 }
 @media (max-height: 500px) { .detail-body { padding-top: calc(var(--sat) + 76px) !important; } }
+
+/* ---------- iPhone em pé, página do título: a área da imagem tem o formato dela (16:9), sem corte nos lados ---------- */
+@media (orientation: portrait) {
+  .phone .detail-hero { top: var(--sat); height: 56.25vw; } /* abaixo da barra de status, para nada ficar atrás dela */
+  .phone .detail-hero .hero-fade { background: linear-gradient(0deg, var(--bg) 0%, rgba(10, 10, 12, 0.55) 16%, transparent 42%); }
+  .phone .detail-hero .hero-poster .hp-img { top: 48%; height: 84%; right: 50%; transform: translate(50%, -50%); border-radius: 12px; }
+  .phone .detail-close, .phone .detail-cast { top: calc(var(--sat) + 10px); }
+  .phone .detail-body { padding-top: calc(var(--sat) + 56.25vw - 6px) !important; }
+}
