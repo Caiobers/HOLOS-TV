@@ -13,11 +13,13 @@ import java.util.Set;
 public final class HomeLayout {
     private HomeLayout() {}
 
-    public static final String[] DEFAULT = {"cw", "myser", "myvod", "vod", "ser", "cats", "other", "ch"};
+    public static final String[] DEFAULT = {"cw", "news", "myser", "myvod", "recs", "vod", "ser", "cats", "other", "ch"};
 
     public static String label(String key) {
         switch (key) {
             case "cw": return "Continuar Assistindo";
+            case "news": return "Novos Episódios";
+            case "recs": return "Recomendados";
             case "myser": return "Minhas Séries";
             case "myvod": return "Meus Filmes";
             case "vod": return "Filmes Adicionados Recentemente";
@@ -35,7 +37,10 @@ public final class HomeLayout {
         String s = sp(c).getString("order_" + Users.active(c), null);
         List<String> out = new ArrayList<>();
         if (s != null) for (String k : s.split(",")) if (Arrays.asList(DEFAULT).contains(k) && !out.contains(k)) out.add(k);
-        for (String k : DEFAULT) if (!out.contains(k)) out.add(k); // fileira nova entra no fim
+        // Fileira nova (de uma versão mais recente do app): entra logo depois da vizinha dela na ordem padrão.
+        for (int i = 0; i < DEFAULT.length; i++) {
+            if (!out.contains(DEFAULT[i])) out.add(i == 0 ? 0 : out.indexOf(DEFAULT[i - 1]) + 1, DEFAULT[i]);
+        }
         return out;
     }
 

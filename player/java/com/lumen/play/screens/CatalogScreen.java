@@ -371,6 +371,9 @@ public final class CatalogScreen implements Screen {
         cats.setSelection(sel);
     }
 
+    /** Séries com episódio novo para a pessoa ativa (selo na capa). */
+    private Set<String> newSids = new HashSet<>();
+
     private String label() { return Db.SERIES.equals(kind) ? "séries" : "filmes"; }
 
     private void load() {
@@ -399,11 +402,13 @@ public final class CatalogScreen implements Screen {
                 while (cu.moveToNext()) f.add(cu.getString(Db.C_KEY));
             }
             int total = db.count(kind);
+            final Set<String> ns = Db.SERIES.equals(kind) ? com.lumen.play.data.NewEps.forActive(c).keySet() : new HashSet<>();
             Bg.ui(() -> {
                 favCats.clear();
                 favCats.addAll(fc);
                 favs.clear();
                 favs.addAll(f);
+                newSids = ns;
                 showEmpty(total == 0);
                 if (total == 0) {
                     catSearch.setAll(list, 2);
@@ -585,6 +590,10 @@ public final class CatalogScreen implements Screen {
             boolean fav = favs.contains(cu.getString(Db.C_KEY));
             String r = cu.getString(Db.C_RATING);
             String badge = fav ? "✓" : (r != null && !r.isEmpty() && !"0".equals(r) ? "★ " + shortRating(r) : null);
+            boolean isNew = newSids.contains(cu.getString(Db.C_SID));
+            if (isNew) badge = "Novo episódio";
+            h.badge.setTextColor(isNew ? Theme.ON_ACCENT : Theme.TEXT);
+            h.badge.setBackground(isNew ? Theme.round(Theme.CURRENT, Theme.R_PILL) : Theme.glass(0xB3101014, Theme.RIM, Theme.R_PILL));
             h.badge.setText(badge == null ? "" : badge);
             h.badge.setVisibility(badge == null ? View.GONE : View.VISIBLE);
         }
@@ -640,11 +649,25 @@ public final class CatalogScreen implements Screen {
     @Override
     public void onShow() {
         if (!loaded) load();
+        else onNewEpisodes(); // viu um episódio novo: o selo sai
     }
 
     @Override public void onHide() {}
 
     @Override public void onCatalogChanged() { load(); }
+
+    @Override
+    public void onNewEpisodes() {
+        if (!loaded || !Db.SERIES.equals(kind)) return;
+        Bg.run(() -> {
+            Set<String> ns = com.lumen.play.data.NewEps.forActive(c).keySet();
+            Bg.ui(() -> {
+                if (ns.equals(newSids)) return;
+                newSids = ns;
+                gridAdapter.notifyDataSetChanged();
+            });
+        });
+    }
 
     @Override
     public void onSyncProgress(String status, boolean running) {

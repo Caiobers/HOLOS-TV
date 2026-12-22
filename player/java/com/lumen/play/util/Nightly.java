@@ -73,6 +73,7 @@ public final class Nightly {
                 try {
                     Sync.run(c, msg -> {});
                     Sync.guide(c, msg -> {});
+                    com.lumen.play.data.NewEps.check(c);
                     Sync.refreshMyListArt(c); // capas da Minha Lista sempre com o link mais novo, em alta
                 } catch (Exception e) {
                     retry = true; // sem rede/servidor fora: o sistema tenta de novo mais tarde

@@ -530,7 +530,7 @@ public final class PlayerActivity extends Activity {
 
     private void bindInfo(Media m) {
         keysHint.setText(liveMode ? "OK  Favoritar, áudio e legendas      ↑ ↓  Trocar canal      ←  Lista      →  Canal anterior"
-                : "↑  Progresso      ↓  Áudio e legendas      OK  Pausar      ← →  Voltar / avançar");
+                : vodHint());
         liveTag.setVisibility(liveMode ? View.VISIBLE : View.GONE);
         infoNum.setText(liveMode && m.number > 0 ? "Canal " + m.number : "");
         infoTitle.setText(m.title);
@@ -618,6 +618,14 @@ public final class PlayerActivity extends Activity {
                     finish();
                 }
             }
+        }
+
+        @Override
+        public void onPlayWhenReadyChanged(boolean play, int reason) {
+            if (liveMode || isInPictureInPictureMode()) return;
+            keysHint.setText(vodHint());
+            // Ao pausar, os controles aparecem e ficam até a pessoa esconder; ao continuar, voltam a sumir sozinhos.
+            if (!play || infoVisible()) showInfo();
         }
 
         @Override
@@ -1409,7 +1417,21 @@ public final class PlayerActivity extends Activity {
     /** Barra de progresso fixa (↑ nos filmes/episódios): não some sozinha até apertar ↑ de novo ou Voltar. */
     private boolean infoPinned;
 
+    /** Filme ou episódio pausado: os controles não somem sozinhos; ↑, Voltar ou um toque escondem e ↑ ou outro toque mostram. */
+    private boolean vodPaused() { return !liveMode && player != null && !player.getPlayWhenReady(); }
+
+    private String vodHint() {
+        return vodPaused() ? "↑  Esconder      ↓  Áudio e legendas      OK  Continuar      ← →  Voltar / avançar"
+                : "↑  Progresso      ↓  Áudio e legendas      OK  Pausar      ← →  Voltar / avançar";
+    }
+
     private void toggleProgress() {
+        if (vodPaused()) {
+            infoPinned = false;
+            if (infoVisible()) hideInfo();
+            else showInfo();
+            return;
+        }
         if (infoPinned && infoVisible()) {
             infoPinned = false;
             hideInfo();
@@ -1422,7 +1444,7 @@ public final class PlayerActivity extends Activity {
     private void showInfo() {
         infoBar.animate().alpha(1f).translationY(0).setDuration(Theme.DUR).setInterpolator(Theme.OUT).start();
         infoBar.removeCallbacks(hideInfoTask);
-        if (!infoPinned) infoBar.postDelayed(hideInfoTask, HIDE_MS);
+        if (!infoPinned && !vodPaused()) infoBar.postDelayed(hideInfoTask, HIDE_MS);
     }
 
     private void hideInfo() {
