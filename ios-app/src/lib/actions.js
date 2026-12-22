@@ -81,13 +81,12 @@ export function resume(ctx, h) {
     return playEpisode(ctx, h, { id: h.epId, title: h.epTitle, season: h.season, episode: h.episode, ext: h.ext }, h.pos);
 }
 
-export function historyLists(pdata) {
-  const all = Object.entries(pdata.history)
-    .filter(([k]) => !k.startsWith('ep:') && !k.startsWith('live:'))
+/** Títulos terminados, do mais recente para o mais antigo (o Continuar Assistindo fica em continue.js). */
+export const finishedList = (pdata) =>
+  Object.entries(pdata.history)
+    .filter(([k, h]) => !k.startsWith('ep:') && !k.startsWith('live:') && isFinished(h))
     .map(([, v]) => v)
     .sort((a, b) => b.at - a.at);
-  return { cont: all.filter((h) => !isFinished(h)), done: all.filter((h) => isFinished(h)) };
-}
 
 /** Canais vistos por último (mais recente primeiro). */
 export function recentChannels(pdata, cat, limit = 30) {

@@ -5,6 +5,7 @@ import { AUDIO_LANGS, SUB_COLORS, SUB_SIZES } from '../lib/subs.js';
 import { NativePlayer, VlcPlayer, capabilities, isNativeIOS } from '../lib/player.js';
 import { COLORS, REFRESH_CHOICES, fmtAgo, isFinished, newPerson } from '../lib/store.js';
 import { playLive, resume } from '../lib/actions.js';
+import { deviceName } from '../lib/device.js';
 import { findTvs, forgetTv, lanState, pairFinish, pairStart, setAuto, setPersonMap, tvUserFor, useLanSync } from '../lib/lansync.js';
 
 function Row({ label, hint, children }) {
@@ -321,7 +322,7 @@ function Timer({ ctx }) {
       </Fold>
       <Fold title="Marcar como assistido" sub={prefs.seenPct ? `Com ${prefs.seenPct}% visto` : 'Só no fim'}>
         <p className="muted small">
-          Depois de ver essa parte do filme ou episódio, ele fica marcado como assistido e sai do Continuar Assistindo. Segurar o dedo num
+          Depois de ver essa parte do filme ou episódio, ele fica marcado como assistido e sai do Continuar Assistindo; numa série, o próximo episódio entra no lugar. Segurar o dedo num
           episódio também marca ou desmarca.
         </p>
         <div className="row-gap wrap">
@@ -853,7 +854,7 @@ function LanSyncPanel({ ctx }) {
     ]);
   return (
     <>
-      <Panel eyebrow="Sincronizar" title="iPad e TV juntos">
+      <Panel eyebrow="Sincronizar" title={`${deviceName} e TV juntos`}>
         <p className="muted small">
           Minha Lista, Já assistidos, onde parou em cada título, joinhas e canais favoritos de cada pessoa ficam iguais aqui e no Holos TV da TV.
           Acontece sozinho quando os dois estão abertos na mesma rede Wi-Fi, só com TVs pareadas e com a mesma conta.

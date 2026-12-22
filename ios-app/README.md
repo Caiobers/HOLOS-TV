@@ -8,6 +8,7 @@ Aqui é React + Vite + Capacitor 9, com a mesma cara "Apple TV + Liquid Glass" e
 - "Quem está assistindo?" com Caio e Luana (cada pessoa com Minha Lista, Continuar Assistindo, Já Assistidos, joinhas e canais favoritos).
 - Abas: Início, Minha Lista, Filmes, Séries, TV ao Vivo; Ajustes na engrenagem (cada aba tem a própria busca).
 - Início com destaque (Top Shelf) e fileiras; TV ao Vivo com categorias, guia agora/depois e favoritos; páginas de filme e de série (temporadas/episódios).
+- Continuar Assistindo: ao terminar um episódio, o próximo não visto entra no lugar, calculado na hora pela ficha da série e sem gravar nada no histórico (`src/lib/continue.js`).
 - Novos Episódios: a cada atualização da lista, consulta as séries da Minha Lista e do Continuar Assistindo e avisa (selo na capa e fileira no Início, por pessoa) quando surge episódio (`src/lib/newEps.js`).
 - Player nativo AVPlayer (Swift, `ios/App/App/CapacitorView.swift`) com Picture-in-Picture, AirPlay e retomada de onde parou.
 - Player web de reserva com hls.js e mpegts.js (Ajustes > Reprodução > Player > Web).
