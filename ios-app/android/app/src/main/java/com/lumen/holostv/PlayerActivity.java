@@ -43,6 +43,7 @@ import java.util.Map;
  * Player em tela cheia do Holos TV Pro (Media3/ExoPlayer), no lugar do VLC/AVPlayer do iPad.
  * Abre HLS, MPEG-TS ao vivo, MP4 e MKV. Controle remoto: OK pausa, ←/→ voltam/avançam 10 s,
  * ↑/↓ mostram os controles (áudio e legendas na engrenagem), Voltar fecha e guarda o ponto.
+ * Pausado, os controles ficam na tela até o Voltar escondê-los; OK ou ↑/↓ trazem de volta sem dar play.
  * O resultado (position/duration em segundos, ended, noNext) volta para o JS como no iPad.
  */
 @OptIn(markerClass = UnstableApi.class)
@@ -54,12 +55,15 @@ public class PlayerActivity extends Activity {
     /** Fecha o player aberto (VlcPlayer.stop). */
     static volatile PlayerActivity current;
 
+    /** Tocando, os controles somem sozinhos depois disto; pausado, só quando a pessoa esconde (como no iPad). */
+    private static final int HIDE_MS = 4000;
+
     private ExoPlayer player;
     private PlayerView view;
     private TextView title, spinner, upNext;
     private final Handler ui = new Handler(Looper.getMainLooper());
     private String url, ua, upNextText, audioLang;
-    private boolean live, dohTried, triedHls, ended, upShown, upDismissed;
+    private boolean live, dohTried, triedHls, ended, upShown, upDismissed, controls;
     private int retries, upNextSec;
     private double startAt;
     private DefaultHttpDataSource.Factory http;
@@ -87,7 +91,7 @@ public class PlayerActivity extends Activity {
         view.setShowPreviousButton(false);
         view.setShowFastForwardButton(!live);
         view.setShowRewindButton(!live);
-        view.setControllerShowTimeoutMs(4000);
+        view.setControllerShowTimeoutMs(HIDE_MS);
         view.setControllerAutoShow(false);
         root.addView(view, new FrameLayout.LayoutParams(-1, -1));
 
@@ -125,8 +129,10 @@ public class PlayerActivity extends Activity {
         root.addView(upNext, ulp);
         setContentView(root);
 
-        view.setControllerVisibilityListener((PlayerView.ControllerVisibilityListener) vis ->
-                title.setVisibility(vis == View.VISIBLE || player == null || !player.isPlaying() ? View.VISIBLE : View.GONE));
+        view.setControllerVisibilityListener((PlayerView.ControllerVisibilityListener) vis -> {
+            controls = vis == View.VISIBLE;
+            updateTitle();
+        });
 
         DefaultLoadControl load = new DefaultLoadControl.Builder()
                 .setBufferDurationsMs(12000, 30000, 1500, 3000).build();
@@ -145,6 +151,12 @@ public class PlayerActivity extends Activity {
         player.prepare();
         player.setPlayWhenReady(true);
         ui.postDelayed(tick, 1000);
+    }
+
+    /** O título acompanha os controles; sem eles, só aparece enquanto o vídeo carrega (nunca por estar pausado). */
+    private void updateTitle() {
+        boolean loading = player == null || (player.getPlayWhenReady() && !player.isPlaying());
+        title.setVisibility(controls || loading ? View.VISIBLE : View.GONE);
     }
 
     private int dp(int v) { return Math.round(v * getResources().getDisplayMetrics().density); }
@@ -221,7 +233,13 @@ public class PlayerActivity extends Activity {
         }
 
         @Override public void onIsPlayingChanged(boolean playing) {
-            title.setVisibility(playing && !view.isControllerFullyVisible() ? View.GONE : View.VISIBLE);
+            updateTitle();
+        }
+
+        @Override public void onPlayWhenReadyChanged(boolean play, int reason) {
+            view.setControllerShowTimeoutMs(play ? HIDE_MS : 0);
+            if (!play && upNext.getVisibility() != View.VISIBLE) view.showController();
+            updateTitle();
         }
 
         @Override public void onPlayerError(PlaybackException e) {
@@ -325,6 +343,10 @@ public class PlayerActivity extends Activity {
             switch (k) {
                 case KeyEvent.KEYCODE_DPAD_CENTER:
                 case KeyEvent.KEYCODE_ENTER:
+                    // Pausado e com a tela limpa: o OK só traz os controles; com eles na tela, dá play.
+                    if (player.getPlayWhenReady()) player.setPlayWhenReady(false);
+                    view.showController();
+                    return true;
                 case KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE:
                     player.setPlayWhenReady(!player.getPlayWhenReady());
                     view.showController();

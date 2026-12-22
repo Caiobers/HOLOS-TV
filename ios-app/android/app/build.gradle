@@ -31,6 +31,14 @@ android {
             keyPassword "android"
         }
     }
+    testOptions { unitTests {
+        includeAndroidResources = true
+        // Espelho oficial do Maven Central no Google (na nuvem, o repo1 redireciona para um host bloqueado).
+        all {
+            systemProperty 'robolectric.dependency.repo.id', 'central-google'
+            systemProperty 'robolectric.dependency.repo.url', 'https://maven-central.storage-download.googleapis.com/maven2'
+        }
+    } }
     buildTypes {
         release {
             signingConfig signingConfigs.pro
@@ -51,6 +59,7 @@ dependencies {
     implementation "androidx.media3:media3-exoplayer-hls:1.11.1"
     implementation "androidx.media3:media3-ui:1.11.1"
     testImplementation "junit:junit:$junitVersion"
+    testImplementation("org.robolectric:robolectric:4.16") { exclude group: "org.robolectric", module: "nativeruntime-dist-compat" }
     androidTestImplementation "androidx.test.ext:junit:$androidxJunitVersion"
     androidTestImplementation "androidx.test.espresso:espresso-core:$androidxEspressoCoreVersion"
 }

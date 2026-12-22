@@ -229,6 +229,8 @@ function onKeyUp(e) {
 
 /** Quando abre uma camada nova (alerta, folha, detalhes), o foco vai para dentro dela. */
 let lastLayer = null;
+// Último item focado em cada camada: ao fechar a página do título, o controle volta para a capa de onde saiu.
+const lastFocus = new WeakMap();
 function followLayer() {
   const l = layer();
   if (l !== lastLayer) {
@@ -236,6 +238,8 @@ function followLayer() {
     const ae = document.activeElement;
     if (!ae || ae === document.body || !l.contains(ae)) {
       requestAnimationFrame(() => {
+        const was = lastFocus.get(l);
+        if (was && l.contains(was) && visible(was)) return focusEl(was);
         const prefer = l.querySelector('.detail .play-btn, .alert-btns button.strong, .alert-btns button[type="submit"], .opt-list button, .sheet button');
         focusEl(prefer && visible(prefer) ? prefer : firstIn(l));
       });
@@ -264,6 +268,8 @@ export function setupTV() {
     (e) => {
       const el = e.target;
       if (!(el instanceof HTMLElement)) return;
+      const l = layer();
+      if (l.contains(el)) lastFocus.set(l, el);
       const r = el.getBoundingClientRect();
       el.classList.toggle('tv-big', r.width > 640 || r.height > 400);
     },
