@@ -1,3 +1,4 @@
+import { deviceName } from './device.js';
 import { useSyncExternalStore } from 'react';
 import { VlcPlayer, isNativeIOS } from './player.js';
 import { dialog } from '../components/ui.jsx';
@@ -182,7 +183,7 @@ export async function askDownload(api, entries) {
   if (odd.length) {
     const ext = (odd[0].ext || '').toUpperCase();
     const pick = await dialog.choose('Em qual formato baixar?', {
-      sub: `${list.length > 1 ? 'Estes episódios estão' : 'Este título está'} em ${ext}, que toca no iPad mas não vai por AirPlay nem Google Cast.`,
+      sub: `${list.length > 1 ? 'Estes episódios estão' : 'Este título está'} em ${ext}, que toca no ${deviceName} mas não vai por AirPlay nem Google Cast.`,
       options: [
         { label: `Formato original (${ext})`, value: 'orig' },
         { label: 'Compatível com transmissão (MP4)', value: 'compat' },

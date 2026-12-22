@@ -10,3 +10,5 @@ export const isPhone = /iPhone|iPod/.test(navigator.userAgent);
  */
 export const isApple = !/Android/.test(navigator.userAgent);
 if (isPhone) document.documentElement.classList.add('phone');
+/** Nome do aparelho nos textos ("some do iPhone"). */
+export const deviceName = isPhone ? 'iPhone' : 'iPad';

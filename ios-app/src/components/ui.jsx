@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { sharper } from '../lib/store.js';
 import { NativePlayer, isNativeIOS } from '../lib/player.js';
-import { isApple, isPhone } from '../lib/device.js';
+import { deviceName, isApple, isPhone } from '../lib/device.js';
 
 // Mesma barra do Android: sem Busca e sem relógio; Ajustes fica no menu do avatar (no Android TV, na engrenagem).
 export const TABS = ['Início', 'Minha Lista', 'Filmes', 'Séries', 'TV ao Vivo'];
@@ -160,7 +160,7 @@ export function DetailHero({ src, poster, name, onClose, cast }) {
  * Baixar para ver offline: seta (baixar), anel de progresso (baixando; toque cancela) ou seta cheia
  * (baixado; toque apaga). d = entrada de lib/downloads.js ou null.
  */
-export function DownloadButton({ d, onStart, onRemove, small = false, label = 'Baixar' }) {
+export function DownloadButton({ d, onStart, onRemove, small = false, label = 'Baixar', what = 'o download' }) {
   const st = d ? d.status : 'none';
   const pct = d && d.progress ? Math.max(0.03, d.progress) : 0.03;
   const busy = st === 'downloading' || st === 'queued' || st === 'converting';
@@ -170,10 +170,10 @@ export function DownloadButton({ d, onStart, onRemove, small = false, label = 'B
     e.stopPropagation();
     haptic();
     if (st === 'done') {
-      if (await dialog.confirm('Apagar o download?', { sub: 'O título continua no catálogo; só o arquivo some do iPad.', ok: 'Apagar', danger: true })) onRemove();
+      if (await dialog.confirm(`Apagar ${what}?`, { sub: `Continua no catálogo; só o que foi baixado some do ${deviceName}.`, ok: 'Apagar', danger: true })) onRemove();
     } else if (busy) {
-      if (st === 'converting') await dialog.confirm('Convertendo para transmissão', { sub: 'O iPad está deixando o vídeo compatível com AirPlay e Google Cast. Deixe o app aberto até terminar.', ok: 'OK' });
-      else if (await dialog.confirm('Cancelar o download?', { ok: 'Cancelar download', danger: true })) onRemove();
+      if (st === 'converting') await dialog.confirm('Convertendo para transmissão', { sub: `O ${deviceName} está deixando o vídeo compatível com AirPlay e Google Cast. Deixe o app aberto até terminar.`, ok: 'OK' });
+      else if (await dialog.confirm(`Cancelar ${what}?`, { ok: 'Cancelar download', danger: true })) onRemove();
     } else onStart();
   };
   const title = st === 'done' ? 'Baixado' : st === 'queued' ? 'Na fila' : st === 'downloading' ? `Baixando ${Math.round((d.progress || 0) * 100)}%` : st === 'converting' ? `Convertendo para transmissão ${Math.round((d.progress || 0) * 100)}%` : st === 'paused' ? 'Pausado: toque para continuar' : st === 'error' ? 'Falhou: toque para tentar de novo' : label;
@@ -202,6 +202,38 @@ export function RoundButton({ icon, on, label, onClick }) {
     <button className={'round-glass action' + (on ? ' on' : '')} onClick={onClick} aria-label={label} title={label}>
       <Icon name={icon} size={22} />
     </button>
+  );
+}
+
+/** Ação com o nome embaixo do ícone (página do título). No iPad o nome some e fica só o botão redondo. */
+export function TitleAction({ label, children }) {
+  return (
+    <div className="t-act">
+      {children}
+      <span className="t-act-l" aria-hidden="true">
+        {label}
+      </span>
+    </div>
+  );
+}
+
+/** Sinopse em 3 linhas; tocar mostra o resto (e recolhe). */
+export function Synopsis({ text }) {
+  const [open, setOpen] = useState(false);
+  const [long, setLong] = useState(false);
+  const ref = useRef(null);
+  useEffect(() => {
+    const el = ref.current;
+    if (el && !open) setLong(el.scrollHeight > el.clientHeight + 2);
+  }, [text]);
+  if (!text) return null;
+  return (
+    <div className="syn" onClick={() => long && setOpen(!open)}>
+      <p ref={ref} className={'synopsis' + (open ? '' : ' clamp')}>
+        {text}
+      </p>
+      {long && <button className="syn-more">{open ? 'Mostrar menos' : 'Ler mais'}</button>}
+    </div>
   );
 }
 
@@ -452,9 +484,8 @@ const ICONS = {
   ),
   tv: (
     <>
-      <rect x="3" y="4.5" width="18" height="12.5" rx="2.5" />
-      <path d="M8.5 20.5h7M12 17v3.5" />
-      <path d="M8.5 13.5a4.5 4.5 0 0 1 7 0M10.3 11.4a2 2 0 0 1 3.4 0" />
+      <rect x="3" y="5" width="18" height="12" rx="2.6" />
+      <path d="M8 20.3h8" />
     </>
   ),
   cast: (

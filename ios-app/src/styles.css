@@ -1056,7 +1056,7 @@ h2 { font-size: 22px; font-weight: 700; letter-spacing: -0.02em; }
 .hist-pages .pill { display: inline-flex; align-items: center; gap: 4px; }
 .hist-pages .pill:disabled { opacity: 0.35; }
 /* Página do título: botão de transmitir ao lado do voltar (o mesmo do topo). */
-.detail-cast { position: fixed; z-index: 5; top: calc(var(--sat) + 14px); left: calc(var(--sal) + var(--edge) + 56px); width: 44px; height: 44px; display: grid; place-items: center; }
+.detail-cast { position: fixed; z-index: 5; top: calc(var(--sat) + 14px); right: calc(var(--sar) + var(--edge)); width: 44px; height: 44px; display: grid; place-items: center; }
 .detail-cast.on { background: #fff; color: #0a0a0c; }
 
 /* Ajustes: subseções recolhíveis (dropdown) */
@@ -1187,3 +1187,28 @@ h2 { font-size: 22px; font-weight: 700; letter-spacing: -0.02em; }
 .switcher { max-height: calc(100vh - var(--sat) - 90px); overflow-y: auto; scrollbar-width: none; }
 .switcher-sep { flex: none; height: 1px; margin: 8px 10px; background: rgba(255, 255, 255, 0.12); }
 .switcher-gear { width: 40px; height: 40px; border-radius: 50%; display: grid; place-items: center; flex: none; background: rgba(255, 255, 255, 0.1); color: rgba(255, 255, 255, 0.85); }
+
+/* ---------- Página do título: Assistir, ações, sinopse e temporadas ---------- */
+.t-acts { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; margin-top: 4px; }
+.t-act-l { display: none; }
+.synopsis { margin: 4px 0 0; }
+.synopsis.clamp { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.syn-more { padding: 4px 0; font-size: 15px; font-weight: 600; color: #fff; }
+.ep-text { flex: 1; }
+.season-row { width: 100%; display: flex; align-items: center; gap: 12px; }
+.season-row .scroll-x { flex: 0 1 auto; min-width: 0; padding-bottom: 0; }
+/* iPhone (e iPad em janela estreita): Assistir na largura toda, ações com nome embaixo e, por fim, a sinopse. */
+@media (max-width: 640px) {
+  .detail-body { padding-top: max(calc(var(--sat) + 76px), calc(min(72vh, 680px) - 200px)) !important; }
+  .t-acts { gap: 16px 0; }
+  .t-acts .play-btn { flex: 1 0 100%; justify-content: center; }
+  .t-act { flex: 1 0 22%; min-width: 0; display: flex; flex-direction: column; align-items: center; gap: 6px; }
+  .t-act-l { display: block; font-size: 12px; color: var(--text2); white-space: nowrap; }
+  .t-act .round-glass { width: 46px; height: 46px; }
+  .detail-info, .detail-top { width: 100%; }
+  .ep-thumb { width: 124px; align-self: center; }
+  .ep-icons { gap: 6px; margin-left: 0; }
+  .ep-icons .dl-btn.small, .ep-seen { width: 36px; height: 36px; }
+  .ep-text { justify-content: center; }
+}
+@media (max-height: 500px) { .detail-body { padding-top: calc(var(--sat) + 76px) !important; } }

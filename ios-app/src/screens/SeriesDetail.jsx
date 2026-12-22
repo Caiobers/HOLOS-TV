@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Art, DetailHero, heroPick, DownloadButton, Icon, Pill, RoundButton, dialog, haptic, useLongPress } from '../components/ui.jsx';
+import { Art, DetailHero, heroPick, DownloadButton, Icon, Pill, RoundButton, Synopsis, TitleAction, dialog, haptic, useLongPress } from '../components/ui.jsx';
 import { askDownload, downloadKey, removeDownload, useDownloads } from '../lib/downloads.js';
-import { nextEpisodeOf, playEpisode, seasonsOf } from '../lib/actions.js';
+import { epName, nextEpisodeOf, playEpisode, seasonsOf } from '../lib/actions.js';
 import { isFinished } from '../lib/store.js';
 import { loadInfo } from '../lib/infocache.js';
 import { cachedSynopsis, findSynopsis } from '../lib/art.js';
@@ -149,9 +149,8 @@ export default function SeriesDetail({ ctx, item, onClose }) {
           <div className="detail-info">
             <div className="eyebrow">Série</div>
             <h1>{item.name}</h1>
-            <div className="muted">{[info.releaseDate && info.releaseDate.slice(0, 4), info.genre].filter(Boolean).join(' · ')}</div>
-            <p className="synopsis">{data ? own || syn || 'Sem sinopse.' : err || 'Carregando…'}</p>
-            <div className="row-gap wrap">
+            <div className="muted">{[info.releaseDate && info.releaseDate.slice(0, 4), info.genre, seasons.length > 1 && `${seasons.length} temporadas`].filter(Boolean).join(' · ')}</div>
+            <div className="t-acts">
               {resumeEp && (
                 <button className="pill primary big play-btn" onClick={() => playEpisode(ctx, sItem, resumeEp, nextEp || isFinished(h) ? 0 : h.pos)}>
                   <Icon name="play" size={18} /> {nextEp ? 'Assistir' : 'Continuar'} T{resumeEp.season}E{resumeEp.episode}
@@ -162,49 +161,29 @@ export default function SeriesDetail({ ctx, item, onClose }) {
                   <Icon name="play" size={18} /> Assistir T{seasons[0].eps[0].season}E{seasons[0].eps[0].episode}
                 </button>
               )}
-              <RoundButton icon={ctx.inList(item) ? 'check' : 'plus'} on={ctx.inList(item)} label="Minha Lista" onClick={() => ctx.toggleList(item)} />
-              {isNativeIOS() && (resumeEp || (seasons[0] && seasons[0].eps[0])) && (
-                <RoundButton
-                  icon="tv"
-                  label="Transmitir para a TV"
-                  onClick={() =>
-                    resumeEp
-                      ? playEpisode(ctx, sItem, resumeEp, nextEp || isFinished(h) ? 0 : h.pos, { cast: true })
-                      : playEpisode(ctx, sItem, seasons[0].eps[0], 0, { cast: true })
-                  }
-                />
-              )}
-              <RoundButton icon="thumbUp" on={r === 1} label="Gostei" onClick={() => ctx.rate(item, 1)} />
-              <RoundButton icon="thumbDown" on={r === -1} label="Não gostei" onClick={() => ctx.rate(item, -1)} />
+              <TitleAction label="Minha Lista">
+                <RoundButton icon={ctx.inList(item) ? 'check' : 'plus'} on={ctx.inList(item)} label="Minha Lista" onClick={() => ctx.toggleList(item)} />
+              </TitleAction>
+              <TitleAction label="Gostei">
+                <RoundButton icon="thumbUp" on={r === 1} label="Gostei" onClick={() => ctx.rate(item, 1)} />
+              </TitleAction>
+              <TitleAction label="Não gostei">
+                <RoundButton icon="thumbDown" on={r === -1} label="Não gostei" onClick={() => ctx.rate(item, -1)} />
+              </TitleAction>
             </div>
+            <Synopsis text={data ? own || syn : err || 'Carregando…'} />
           </div>
         </div>
         {seasons.length > 0 && (
-          <div className="row-gap scroll-x">
-            {seasons.map((s) => (
-              <Pill key={s.n} on={s.n === season} onClick={() => setSeason(s.n)}>
-                Temporada {s.n}
-              </Pill>
-            ))}
-          </div>
-        )}
-        {isNativeIOS() && cur && cur.eps.length > 0 && (
-          <div className="season-bar">
-            {(() => {
-              const keys = cur.eps.map((e) => downloadKey('ep', e.id));
-              const done = keys.filter((k) => dls[k] && dls[k].status === 'done').length;
-              const busy = keys.filter((k) => dls[k] && (dls[k].status === 'downloading' || dls[k].status === 'queued')).length;
-              return (
-                <>
-                  <button className="pill" onClick={() => askDownload(ctx.api, cur.eps.map(epEntry))} disabled={done === keys.length}>
-                    <Icon name="download" size={17} /> {done === keys.length ? `Temporada ${cur.n} baixada` : `Baixar temporada ${cur.n}`}
-                  </button>
-                  <span className="muted small">
-                    {[done ? `${done} de ${keys.length} baixados` : '', busy ? `${busy} na fila` : ''].filter(Boolean).join(' · ')}
-                  </span>
-                </>
-              );
-            })()}
+          <div className="season-row">
+            <div className="row-gap scroll-x">
+              {seasons.map((s) => (
+                <Pill key={s.n} on={s.n === season} onClick={() => setSeason(s.n)}>
+                  Temporada {s.n}
+                </Pill>
+              ))}
+            </div>
+            {isNativeIOS() && cur && cur.eps.length > 0 && <SeasonDownload n={cur.n} eps={cur.eps} dls={dls} onStart={() => askDownload(ctx.api, cur.eps.map(epEntry))} />}
           </div>
         )}
         <div className="eps">
@@ -224,6 +203,32 @@ export default function SeriesDetail({ ctx, item, onClose }) {
   );
 }
 
+/** Baixar a temporada inteira: botão redondo igual ao dos episódios, sempre com confirmação. */
+function SeasonDownload({ n, eps, dls, onStart }) {
+  const list = eps.map((e) => dls[downloadKey('ep', e.id)]).filter(Boolean);
+  const done = list.filter((d) => d.status === 'done');
+  const busy = list.filter((d) => ['downloading', 'queued', 'converting'].includes(d.status));
+  const all = done.length === eps.length;
+  const d = all
+    ? { status: 'done' }
+    : busy.length
+      ? { status: 'downloading', progress: (done.length + busy.reduce((t, x) => t + (x.status === 'downloading' ? x.progress || 0 : 0), 0)) / eps.length }
+      : null;
+  const left = eps.length - done.length;
+  const start = async () => {
+    const ok = await dialog.confirm(`Baixar a temporada ${n} inteira?`, {
+      sub: done.length ? `Faltam ${left} de ${eps.length} episódios.` : eps.length === 1 ? 'É 1 episódio.' : `São ${eps.length} episódios.`,
+      ok: 'Baixar',
+    });
+    if (ok) onStart();
+  };
+  // Baixada inteira: apaga tudo. Baixando: cancela só o que falta.
+  const remove = () => (all ? done : busy).forEach((x) => removeDownload(x.key));
+  return (
+    <DownloadButton small d={d} label={`Baixar temporada ${n}`} what={all ? `a temporada ${n} baixada` : `o download da temporada ${n}`} onStart={start} onRemove={remove} />
+  );
+}
+
 /** Episódio: toque toca; segurar marca ou desmarca como assistido (igual ao Android). À direita, os ícones
  *  de baixar e de assistido: apagado até assistir; assistido fica com contorno e ✓ em amarelo (tocar alterna). */
 function EpRow({ ctx, item, e, isNew, onPlay, durSec, dl, onDownload, onMark }) {
@@ -231,6 +236,8 @@ function EpRow({ ctx, item, e, isNew, onPlay, durSec, dl, onDownload, onMark }) 
   const seen = isFinished(eh);
   const p = eh && eh.dur && !seen ? eh.pos / eh.dur : 0;
   const toggle = () => onMark(!seen);
+  // Muitos servidores mandam só "S01 E01" como título: não repete o código, mostra "Episódio 1".
+  const epTitle = epName(e, item.name).replace(/^(s|t)\d+\s*[ex]\d+[\s\-–:]*/i, '');
   const lp = useLongPress(toggle);
   const stop = (ev) => ev.stopPropagation();
   return (
@@ -245,7 +252,7 @@ function EpRow({ ctx, item, e, isNew, onPlay, durSec, dl, onDownload, onMark }) 
       </div>
       <div className="ep-text">
         <div className="ep-title">
-          {e.episode}. {e.title.replace(item.name, '').replace(/^[\s\-–:]+/, '') || `Episódio ${e.episode}`}
+          {epTitle ? `${e.episode}. ${epTitle}` : `Episódio ${e.episode}`}
         </div>
         <div className="muted small">
           {isNew && <span className="ep-new">Novo</span>}

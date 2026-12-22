@@ -147,7 +147,7 @@ function Preview({ ctx, ch, paused, onFull }) {
           </button>
           {isNativeIOS() && (
             <button className="pill icon-only" onClick={() => playLive(ctx, ch, { cast: true })} aria-label="Transmitir" title="Transmitir">
-              <Icon name="tv" size={18} />
+              <Icon name="cast" size={18} />
             </button>
           )}
         </div>
