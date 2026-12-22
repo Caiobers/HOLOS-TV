@@ -134,6 +134,18 @@ public final class MainActivity extends Activity implements Screen.Host, NavBar.
     public void refreshAll() {
         refreshNavUser();
         for (Screen s : screens) if (s != null) s.onCatalogChanged();
+        checkNewEpisodes();
+    }
+
+    /** Novos episódios das séries acompanhadas, em segundo plano (só consulta as que faltam desde a última atualização). */
+    private void checkNewEpisodes() {
+        final android.content.Context app = getApplicationContext();
+        Bg.thread(() -> {
+            if (!com.lumen.play.data.NewEps.check(app)) return;
+            Bg.ui(() -> {
+                for (Screen s : screens) if (s != null) s.onNewEpisodes();
+            });
+        });
     }
 
     /** "Quem está assistindo?" Trocar de pessoa recarrega favoritos, Minha Lista e Continuar Assistindo. */
@@ -343,7 +355,10 @@ public final class MainActivity extends Activity implements Screen.Host, NavBar.
                             + db.count(Db.SERIES) + " séries.");
                 }
                 for (Screen s : screens) if (s != null) s.onCatalogChanged();
-                if (fe == null) refreshGuide(true);
+                if (fe == null) {
+                    refreshGuide(true);
+                    checkNewEpisodes();
+                }
             });
         });
     }
@@ -576,6 +591,7 @@ public final class MainActivity extends Activity implements Screen.Host, NavBar.
         if (o instanceof WhoScreen) stage.postDelayed(this::checkExpiry, 1200);
         // A tela de baixo relê o que pode ter mudado (Minha Lista, joinhas, categorias do Início).
         if (current != null && !(o instanceof PinScreen) && !(o instanceof WhoScreen)) current.onShow();
+        if (o instanceof SeriesScreen) checkNewEpisodes(); // pode ter entrado na Minha Lista
         return true;
     }
 
@@ -845,7 +861,12 @@ public final class MainActivity extends Activity implements Screen.Host, NavBar.
         if (current != null) current.onShow();
         if (overlay != null) overlay.onShow();
         stage.postDelayed(this::checkExpiry, 2500);
+        stage.removeCallbacks(newEpsLater);
+        stage.postDelayed(newEpsLater, 4000);
     }
+
+    /** Pouco depois de abrir ou de voltar do player, sem disputar com o carregamento da tela. */
+    private final Runnable newEpsLater = this::checkNewEpisodes;
 
     /** Assinatura vence em até 7 dias (ou já venceu): avisa uma vez por dia, sem atrapalhar outra janela aberta. */
     private void checkExpiry() {

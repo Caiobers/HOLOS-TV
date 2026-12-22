@@ -642,8 +642,7 @@ public final class Sync {
 
     /** Episódios de uma série, na ordem (get_series_info). Também completa sinopse/arte da série. */
     public static java.util.List<Media> seriesInfo(Context c, Media s) throws IOException {
-        java.util.List<Media> out = new java.util.ArrayList<>();
-        if (s.sid == null) return out;
+        if (s.sid == null) return new java.util.ArrayList<>();
         org.json.JSONObject o;
         try {
             o = json(c, api(c, "get_series_info") + "&series_id=" + Uri.encode(s.sid));
@@ -655,6 +654,16 @@ public final class Sync {
         applyManualArt(c, s);
         logInfo("series", s, o.optJSONObject("info"));
         if (s.synopsis == null) s.synopsis = fallbackSynopsis(c, s, true, first(o.optJSONObject("info"), "tmdb_id"));
+        return episodes(c, s.sid, o);
+    }
+
+    /** Só os episódios de uma série, sem sinopse nem arte (checagem de novos episódios). */
+    static java.util.List<Media> episodes(Context c, String sid) throws IOException {
+        return episodes(c, sid, json(c, api(c, "get_series_info") + "&series_id=" + Uri.encode(sid)));
+    }
+
+    private static java.util.List<Media> episodes(Context c, String sid, org.json.JSONObject o) {
+        java.util.List<Media> out = new java.util.ArrayList<>();
         org.json.JSONObject eps = o.optJSONObject("episodes");
         if (eps == null) return out;
         java.util.List<String> seasons = new java.util.ArrayList<>();
@@ -690,7 +699,7 @@ public final class Sync {
                 out.add(m);
             }
         }
-        if (!out.isEmpty()) Db.get(c).putEpisodes(s.sid, out); // o player acha o próximo episódio por aqui
+        if (!out.isEmpty()) Db.get(c).putEpisodes(sid, out); // o player acha o próximo episódio por aqui
         return out;
     }
 

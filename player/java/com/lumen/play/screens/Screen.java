@@ -74,6 +74,9 @@ public interface Screen {
     /** Texto falado na busca por voz. true = a tela usou (busca dentro dela); false = vai para a busca geral. */
     default boolean onVoice(String text) { return false; }
 
+    /** A checagem achou (ou retirou) episódios novos. */
+    default void onNewEpisodes() {}
+
     /** O guia de programação (XMLTV) foi atualizado. */
     default void onGuideChanged() {}
 

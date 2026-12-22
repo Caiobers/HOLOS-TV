@@ -120,6 +120,8 @@ public final class Theme {
 
     /** Amarelo da categoria aberta (só o texto, sem contorno, quando o seletor está em outra coluna). */
     public static final int CURRENT = 0xFFFFD60A;
+    /** Texto sobre o amarelo. */
+    public static final int ON_ACCENT = 0xFF1A1400;
 
     /**
      * Seletor de lista que só aparece com a lista em foco: o contorno fica apenas onde o seletor do controle está,

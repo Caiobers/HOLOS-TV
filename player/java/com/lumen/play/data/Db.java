@@ -58,7 +58,7 @@ public final class Db extends SQLiteOpenHelper {
         instProfile = null;
     }
 
-    private Db(Context c, String name) { super(c, name, null, 11); }
+    private Db(Context c, String name) { super(c, name, null, 12); }
 
     @Override
     public void onConfigure(SQLiteDatabase db) {
@@ -84,6 +84,14 @@ public final class Db extends SQLiteOpenHelper {
         createV8(db);
         createV9(db);
         createV10(db);
+        createV12(db);
+    }
+
+    /** v12: episódios conhecidos das séries acompanhadas (NewEps) e parecidos do TMDB por título (Recs). */
+    private static void createV12(SQLiteDatabase db) {
+        // n: quantos episódios achados há no registro (evita ler o JSON das séries sem novidade).
+        db.execSQL("CREATE TABLE IF NOT EXISTS neweps (sid TEXT PRIMARY KEY, acc TEXT, n INTEGER DEFAULT 0, rec TEXT)");
+        db.execSQL("CREATE TABLE IF NOT EXISTS sim (id TEXT PRIMARY KEY, ts INTEGER, miss INTEGER DEFAULT 0, r TEXT)");
     }
 
     /**
@@ -172,6 +180,7 @@ public final class Db extends SQLiteOpenHelper {
         if (oldV < 8) createV8(db);
         if (oldV < 9) createV9(db);
         if (oldV < 10) createV10(db);
+        if (oldV < 12) createV12(db);
         if (oldV < 11) {
             // v11: lista de nomes adultos maior (OnlyFans, Privacy…): remarca as categorias já baixadas.
             try (Cursor c = db.rawQuery("SELECT rowid, name FROM cat", null)) {
@@ -214,6 +223,7 @@ public final class Db extends SQLiteOpenHelper {
     public void clearCache() {
         clearCatalog();
         getWritableDatabase().delete("art", "COALESCE(manual, 0)=0", null);
+        getWritableDatabase().delete("sim", null, null);
     }
 
     // ---------- leitura ----------
@@ -783,6 +793,130 @@ public final class Db extends SQLiteOpenHelper {
             }
         }
         return out;
+    }
+
+    // ---------- novos episódios (NewEps) ----------
+
+    /** Séries acompanhadas: id da série -> pessoas (na Minha Lista delas ou com episódio no histórico). */
+    public java.util.Map<String, java.util.Set<String>> followedSeries() {
+        java.util.Map<String, java.util.Set<String>> out = new java.util.LinkedHashMap<>();
+        try (Cursor c = getReadableDatabase().rawQuery("SELECT usr, substr(skey, 10) FROM fav WHERE skey LIKE 'x:series:%' "
+                + "UNION SELECT h.usr, e.series FROM hist h JOIN epi e ON e.skey=h.skey WHERE h.kind='episode'", null)) {
+            while (c.moveToNext()) {
+                java.util.Set<String> s = out.get(c.getString(1));
+                if (s == null) out.put(c.getString(1), s = new java.util.HashSet<>());
+                s.add(c.getString(0));
+            }
+        }
+        return out;
+    }
+
+    java.util.Map<String, org.json.JSONObject> loadEps(String acc) { return eps(acc, ""); }
+
+    /** Só os registros com episódio novo. */
+    java.util.Map<String, org.json.JSONObject> loadFoundEps(String acc) { return eps(acc, " AND n>0"); }
+
+    private java.util.Map<String, org.json.JSONObject> eps(String acc, String where) {
+        java.util.Map<String, org.json.JSONObject> out = new java.util.HashMap<>();
+        try (Cursor c = getReadableDatabase().rawQuery("SELECT sid, rec FROM neweps WHERE acc=?" + where, new String[] {acc})) {
+            while (c.moveToNext()) {
+                try {
+                    out.put(c.getString(0), new org.json.JSONObject(c.getString(1)));
+                } catch (org.json.JSONException ignored) {
+                    // registro estragado: começa de novo
+                }
+            }
+        }
+        return out;
+    }
+
+    /** rec null apaga. */
+    void saveEps(String sid, String acc, org.json.JSONObject rec) {
+        if (rec == null) {
+            getWritableDatabase().delete("neweps", "sid=?", new String[] {sid});
+            return;
+        }
+        ContentValues v = new ContentValues();
+        v.put("sid", sid);
+        v.put("acc", acc);
+        v.put("n", rec.optJSONArray("found") == null ? 0 : rec.optJSONArray("found").length());
+        v.put("rec", rec.toString());
+        getWritableDatabase().insertWithOnConflict("neweps", null, v, SQLiteDatabase.CONFLICT_REPLACE);
+    }
+
+    /** Item pela chave com a capa e o fundo melhores, ou null se saiu da lista, está oculto ou bloqueado. */
+    public Media visible(String skey) {
+        try (Cursor c = getReadableDatabase().rawQuery("SELECT " + prefixed("i").replace("i.logo", "COALESCE(a.poster, i.logo) AS logo")
+                + ", a.backdrop FROM item i LEFT JOIN art a ON a.skey=i.skey WHERE i.skey=?" + safe("i.") + " LIMIT 1", new String[] {skey})) {
+            if (!c.moveToFirst()) return null;
+            Media m = media(c);
+            m.backdrop = c.getString(10);
+            return m;
+        }
+    }
+
+    // ---------- recomendados (Recs) ----------
+
+    /**
+     * O que diz o gosto da pessoa ativa: {motivo (watched, rate, list), skey do filme/série, valor, quando}.
+     * watched: 1 = visto até o fim, 0 = começado; o episódio conta para a série dele. rate: 1 ou -1.
+     */
+    List<Object[]> tasteRows() {
+        List<Object[]> out = new ArrayList<>();
+        String title = "CASE WHEN %1$s.skey LIKE 'x:episode:%%' THEN 'x:series:' || e.series ELSE %1$s.skey END";
+        String sql = "SELECT 'watched', " + String.format(title, "h") + ", CASE WHEN " + done("h.") + " THEN 1 ELSE 0 END, h.ts "
+                + "FROM hist h LEFT JOIN epi e ON e.skey=h.skey WHERE h.usr=?1 AND h.kind IN ('vod','episode') "
+                + "UNION ALL SELECT 'watched', " + String.format(title, "s") + ", 1, s.ts FROM seen s LEFT JOIN epi e ON e.skey=s.skey WHERE s.usr=?1 "
+                + "UNION ALL SELECT 'rate', skey, val, ts FROM rate WHERE usr=?1 "
+                + "UNION ALL SELECT 'list', skey, 1, ts FROM fav WHERE usr=?1 AND kind IN ('vod','series')";
+        try (Cursor c = getReadableDatabase().rawQuery(sql, new String[] {u()})) {
+            while (c.moveToNext()) {
+                if (c.isNull(1)) continue; // episódio de série desconhecida
+                out.add(new Object[] {c.getString(0), c.getString(1), c.getInt(2), c.getLong(3)});
+            }
+        }
+        return out;
+    }
+
+    /** {nome, tipo, "1" se a categoria é adulta} de um item da lista, ou null. */
+    String[] nameKind(String skey) {
+        try (Cursor c = getReadableDatabase().rawQuery("SELECT i.name, i.kind, k.adult FROM item i LEFT JOIN cat k ON k.kind=i.kind AND k.cid=i.cid "
+                + "WHERE i.skey=? AND i.kind IN ('vod','series') ORDER BY k.adult DESC LIMIT 1", new String[] {skey})) {
+            return c.moveToFirst() ? new String[] {c.getString(0), c.getString(1), c.getString(2)} : null;
+        }
+    }
+
+    /** Todos os filmes e séries visíveis: skey, tipo, nome, nome sem acentos, quando entrou, capa. */
+    Cursor titles() {
+        return getReadableDatabase().rawQuery("SELECT skey, kind, name, norm, added, logo FROM item WHERE kind IN ('vod','series')" + safe("item."), null);
+    }
+
+    String sim(String id) {
+        try (Cursor c = getReadableDatabase().rawQuery("SELECT r FROM sim WHERE id=?", new String[] {id})) {
+            return c.moveToFirst() ? c.getString(0) : null;
+        }
+    }
+
+    /** Títulos consultados depois de "since" (ou de "missSince", os que o TMDB não achou). */
+    java.util.Set<String> freshSims(long since, long missSince) {
+        java.util.Set<String> out = new java.util.HashSet<>();
+        try (Cursor c = getReadableDatabase().rawQuery("SELECT id FROM sim WHERE ts > CASE WHEN miss=1 THEN " + missSince + " ELSE " + since + " END", null)) {
+            while (c.moveToNext()) out.add(c.getString(0));
+        }
+        return out;
+    }
+
+    void saveSim(String id, String json, boolean miss) {
+        ContentValues v = new ContentValues();
+        v.put("id", id);
+        v.put("ts", System.currentTimeMillis());
+        v.put("miss", miss ? 1 : 0);
+        v.put("r", json);
+        getWritableDatabase().insertWithOnConflict("sim", null, v, SQLiteDatabase.CONFLICT_REPLACE);
+    }
+
+    void trimSim(int max) {
+        getWritableDatabase().execSQL("DELETE FROM sim WHERE id NOT IN (SELECT id FROM sim ORDER BY ts DESC LIMIT " + max + ")");
     }
 
     // ---------- ocultos ----------
