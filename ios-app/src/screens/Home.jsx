@@ -2,13 +2,14 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { Art, Brand, Card, HeroImage, heroPick, ChannelCard, Collapsible, EmptyCard, Icon, RoundButton, SeeAll, Shelf, dialog } from '../components/ui.jsx';
 import { byRecent, historyLists, myListKeys, playLive, recentChannels, resume } from '../lib/actions.js';
 import { fmtLeft } from '../lib/store.js';
+import { useRecs } from '../lib/useRecs.js';
 import { isReleaseCat } from '../lib/xtream.js';
 import CategoryPicker from './CategoryPicker.jsx';
 import Organize from './Organize.jsx';
 
 /**
  * Início, na ordem do Holos TV do Android (HomeScreen.java): destaque (Minha Lista + Lançamentos),
- * Continuar Assistindo, Minhas Séries, Meus Filmes, adicionados recentemente, categorias fixadas (★),
+ * Continuar Assistindo, Minhas Séries, Meus Filmes, Recomendados para a pessoa, adicionados recentemente, categorias fixadas (★),
  * Adicionar categoria, Canais Favoritos e Canais Assistidos Recentemente.
  */
 // Arte do destaque: a mesma de alta resolução da página do título (get_vod_info / get_series_info).
@@ -39,6 +40,7 @@ export default function Home({ ctx }) {
   const mine = myListKeys(pdata).map((k) => cat.byKey.get(k)).filter(Boolean).map(ctx.withArt);
   const myMovies = mine.filter((x) => x.type === 'movie');
   const mySeries = mine.filter((x) => x.type === 'series');
+  const recs = useRecs(ctx);
   const removeList = async (it) => (await dialog.confirm(`Remover ${it.name} da Minha Lista?`, { ok: 'Remover', danger: true })) && ctx.toggleList(it);
 
   const hero = useMemo(() => {
@@ -189,6 +191,21 @@ export default function Home({ ctx }) {
       </>
     ),
   };
+  if (recs.items.length || recs.needsKey)
+    sections.recs = {
+      title: `Recomendados para ${ctx.person.name}`,
+      head: `Recomendados para ${ctx.person.name}`,
+      body: () =>
+        recs.needsKey ? (
+          <EmptyCard title="Ligar recomendações" hint="Adicione a chave do TMDB em Ajustes › Servidor › Capa dos títulos" onClick={() => ctx.setTab('Ajustes')} />
+        ) : (
+          <>
+            {recs.items.map((it) => (
+              <Card key={it.type + it.id} item={it} onClick={ctx.open} onLongPress={ctx.listMenu} />
+            ))}
+          </>
+        ),
+    };
   sections.recentMovies = {
     title: 'Filmes Adicionados Recentemente',
     head: "Filmes Adicionados Recentemente",

@@ -3,7 +3,7 @@
  * se o provedor não tiver pôster, procura no catálogo da Apple (iTunes Search, sem chave) pelo nome
  * e ano, em 600×900. Usado pela atualização automática e pelo botão em Ajustes.
  */
-const norm = (s) =>
+export const norm = (s) =>
   (s || '')
     .normalize('NFD')
     .replace(/[̀-ͯ]/g, '')
@@ -27,7 +27,7 @@ const yearOf = (name) => {
   return m ? m[0] : '';
 };
 
-const getJson = async (url, ms = 9000) => {
+export const getJson = async (url, ms = 9000) => {
   const c = new AbortController();
   const t = setTimeout(() => c.abort(), ms);
   try {

@@ -216,7 +216,7 @@ function ArtRefresh({ ctx }) {
   };
   const setKey = async () => {
     const v = await dialog.prompt('Chave do TMDB', {
-      sub: 'Opcional. Crie grátis em themoviedb.org › Configurações › API e cole a "Chave da API" (v3). Com ela, as capas e fundos vêm do TMDB em alta.',
+      sub: 'Opcional. Crie grátis em themoviedb.org › Configurações › API e cole a "Chave da API" (v3). Com ela, as capas e fundos vêm do TMDB em alta e o Início ganha a fileira de recomendados.',
       value: key,
       placeholder: 'Chave da API (v3)',
       maxLength: 64,
@@ -232,7 +232,7 @@ function ArtRefresh({ ctx }) {
         <Pill onClick={() => !busy && run()}>{busy ? `Atualizando ${busy}…` : 'Atualizar capas'}</Pill>
       </Row>
       <ArtOrder ctx={ctx} />
-      <Row label="Chave do TMDB (opcional)" hint={key ? 'Ligada: capas e fundos em alta do TMDB.' : 'Melhora muito as capas. É grátis e fica só neste aparelho.'}>
+      <Row label="Chave do TMDB (opcional)" hint={key ? 'Ligada: capas e fundos em alta e recomendados no Início.' : 'Melhora muito as capas e liga os recomendados no Início. É grátis e fica só neste aparelho.'}>
         <Pill onClick={setKey}>{key ? 'Trocar chave' : 'Adicionar chave'}</Pill>
       </Row>
     </>
