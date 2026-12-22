@@ -1221,3 +1221,15 @@ h2 { font-size: 22px; font-weight: 700; letter-spacing: -0.02em; }
   .phone .detail-close, .phone .detail-cast { top: calc(var(--sat) + 10px); }
   .phone .detail-body { padding-top: calc(var(--sat) + 56.25vw - 6px) !important; }
 }
+
+/* ---------- iPhone em pé, destaque do Início: igual à página do título, imagem 16:9 inteira ---------- */
+@media (orientation: portrait) {
+  /* Altura fixa: ao trocar de destaque as fileiras não pulam; um título de duas linhas sobe sobre o degradê. */
+  .phone .hero { height: calc(var(--sat) + 56.25vw + 172px); min-height: 0; }
+  .phone .hero-bg { inset: var(--sat) 0 auto !important; height: 56.25vw; }
+  .phone .hero-bg.hero-poster .hp-img { top: 48%; height: 84%; right: 50%; transform: translate(50%, -50%); border-radius: 12px; }
+  .phone .hero-bg { -webkit-mask-image: linear-gradient(0deg, transparent 0%, rgba(0, 0, 0, 0.45) 20%, #000 48%); mask-image: linear-gradient(0deg, transparent 0%, rgba(0, 0, 0, 0.45) 20%, #000 48%); }
+  .phone .hero-shade { display: none; } /* a própria imagem some no fundo animado, sem emenda */
+  .phone .hero-title { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; line-height: 1.08; padding-bottom: 2px; margin-bottom: 18px; }
+  .phone:has(.home) .nav-scrim { height: calc(var(--sat) + 8px); background: linear-gradient(rgba(10, 10, 12, 0.94) 78%, transparent); } /* não escurece a imagem atrás dos botões */
+}

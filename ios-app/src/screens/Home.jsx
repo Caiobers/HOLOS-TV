@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { Art, Brand, Card, HeroImage, heroPick, ChannelCard, EmptyCard, Icon, RoundButton, SeeAll, Shelf, dialog } from '../components/ui.jsx';
 import { byRecent, epName, myListKeys, playLive, recentChannels, resume } from '../lib/actions.js';
 import { fmtLeft } from '../lib/store.js';
+import { isPhone } from '../lib/device.js';
 import { useRecs } from '../lib/useRecs.js';
 import { isReleaseCat } from '../lib/xtream.js';
 import CategoryPicker from './CategoryPicker.jsx';
@@ -333,7 +334,7 @@ export default function Home({ ctx }) {
     <div className="page home">
       {h && (
         <section className="hero" {...heroTouch}>
-          <HeroImage key={h.type + h.id} {...hPick} name={h.name} className="hero-bg" />
+          <HeroImage key={h.type + h.id} {...hPick} name={h.name} className="hero-bg" fit={isPhone} />
           <div className="hero-shade" />
           <div className="hero-info">
             <div className="eyebrow">{eyebrow}</div>
