@@ -1055,6 +1055,26 @@ h2 { font-size: 22px; font-weight: 700; letter-spacing: -0.02em; }
 .hist-pages { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 14px; }
 .hist-pages .pill { display: inline-flex; align-items: center; gap: 4px; }
 .hist-pages .pill:disabled { opacity: 0.35; }
+
+/* ===== Holos TV Pro (Android TV, controle remoto): foco no estilo tvOS ===== */
+html.tv { cursor: none; }
+html.tv *:focus { outline: none; }
+html.tv :focus-visible, html.tv [tabindex]:focus, html.tv button:focus, html.tv input:focus {
+  outline: none;
+  box-shadow: 0 0 0 3px rgba(255, 255, 255, 0.92), 0 14px 36px rgba(0, 0, 0, 0.55);
+  transform: scale(1.07);
+  transition: transform 220ms var(--spring), box-shadow 220ms var(--out);
+  position: relative;
+  z-index: 3;
+}
+html.tv .tv-big:focus { transform: none; box-shadow: 0 0 0 3px rgba(255, 255, 255, 0.85); }
+html.tv [tabindex="0"]:focus { border-radius: 16px; }
+html.tv .card:focus { box-shadow: 0 0 0 3px #fff, 0 18px 40px rgba(0, 0, 0, 0.6); }
+html.tv input:focus, html.tv textarea:focus { transform: none; }
+html.tv .scroll-x, html.tv .row-scroll { padding-block: 14px; margin-block: -10px; scroll-padding-inline: 48px; }
+html.tv ::-webkit-scrollbar { display: none; }
+html.tv .nav-cast { display: none; }
+html.tv [tabindex], html.tv button { scroll-margin: 140px 56px 48px; }
 /* Página do título: botão de transmitir ao lado do voltar (o mesmo do topo). */
 .detail-cast { position: fixed; z-index: 5; top: calc(var(--sat) + 14px); right: calc(var(--sar) + var(--edge)); width: 44px; height: 44px; display: grid; place-items: center; }
 .detail-cast.on { background: #fff; color: #0a0a0c; }

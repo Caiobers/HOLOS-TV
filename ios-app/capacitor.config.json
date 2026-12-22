@@ -9,6 +9,14 @@
     "scrollEnabled": false
   },
   "plugins": {
-    "CapacitorHttp": { "enabled": true }
+    "CapacitorHttp": {
+      "enabled": true
+    }
+  },
+  "android": {
+    "allowMixedContent": true,
+    "backgroundColor": "#0A0A0C",
+    "captureInput": false,
+    "webContentsDebuggingEnabled": false
   }
 }
