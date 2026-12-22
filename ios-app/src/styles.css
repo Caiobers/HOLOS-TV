@@ -1133,7 +1133,14 @@ h2 { font-size: 22px; font-weight: 700; letter-spacing: -0.02em; }
 .phone .tab { flex: 1 1 0; min-width: 0; min-height: 0; padding: 0; justify-content: center; white-space: nowrap; }
 .phone .dock { bottom: var(--tabbar-b); height: var(--tabbar-h); width: min(420px, calc(100% - var(--sal) - var(--sar) - 40px)); }
 .phone .tab.on .i-home, .phone .tab.on .i-bookmark, .phone .tab.on .i-tvset { fill: currentColor; }
-.phone .seg { top: calc(var(--sat) + 68px); height: 44px; width: min(420px, calc(100% - var(--sal) - var(--sar) - 40px)); }
+.phone .nav-title { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); font-size: 18px; letter-spacing: -0.01em; }
+/* Textos soltos; só a aba ativa fica numa cápsula de contorno fino. */
+.phone .seg {
+  top: calc(var(--sat) + 68px); height: 44px; padding: 0; width: min(420px, calc(100% - var(--sal) - var(--sar) - 32px));
+  background: none; border: 0; box-shadow: none; -webkit-backdrop-filter: none; backdrop-filter: none; justify-content: space-between;
+}
+.phone .seg .tab { flex: 0 0 auto; padding: 0 clamp(12px, 5.4vw, 24px); font-size: clamp(15px, 4.1vw, 17px); }
+.phone .seg .tab-glider { top: 0; bottom: 0; background: none; box-shadow: inset 0 0 0 1.5px rgba(255, 255, 255, 0.62); }
 .phone .main { padding-top: calc(var(--sat) + 70px + var(--seg-h)); padding-bottom: calc(var(--tabbar-top) + 20px); }
 .phone .main:has(.home) { padding-top: 0; }
 .phone .sticky-search::before { height: calc(var(--sat) + 90px + var(--seg-h) + 100%); }
@@ -1145,7 +1152,8 @@ h2 { font-size: 22px; font-weight: 700; letter-spacing: -0.02em; }
   .phone { --tabbar-h: 46px; }
   .phone:has(.seg) { --seg-h: 0px; }
   .phone .dock { width: 360px; }
-  .phone .seg { top: calc(var(--sat) + 13px); width: 330px; }
+  .phone .seg { top: calc(var(--sat) + 13px); width: 380px; }
+  .phone .nav-title { display: none; }
   .phone:has(.lp-menu) .dock, .phone:has(.lp-menu) .nav::after { opacity: 0; pointer-events: none; } /* o menu de ordem precisa dessa altura */
   .phone .hero-info { padding-bottom: calc(var(--tabbar-top) + 10px); } /* "Assistir" não fica atrás da barra */
 }
@@ -1190,3 +1198,4 @@ h2 { font-size: 22px; font-weight: 700; letter-spacing: -0.02em; }
 .drawer .cat.top + .cat:not(.top)::before { content: ''; position: absolute; left: 12px; right: 0; top: -13px; height: 1px; background: rgba(255, 255, 255, 0.18); }
 .drawer .cat.on { background: rgba(255, 255, 255, 0.14); color: #fff; font-weight: 700; }
 .drawer .cat.on span:not(.cat-name) { color: var(--text2); }
+@media (max-width: 350px) { .phone .nav-title { left: 58%; font-size: 17px; } }

@@ -5,8 +5,9 @@ import { isPhone } from '../lib/device.js';
 
 // Mesma barra do Android: sem Busca e sem relógio; Ajustes é a engrenagem no canto direito.
 export const TABS = ['Início', 'Minha Lista', 'Filmes', 'Séries', 'TV ao Vivo'];
-/** iPhone: barra de baixo só com ícones. "TV" abre uma tela com a barra Filmes / Séries / TV ao Vivo em cima. */
+/** iPhone: barra de baixo só com ícones. O de TV abre "Assistir", com Filmes / Séries / Canais ao Vivo em cima. */
 const TV_TABS = ['Filmes', 'Séries', 'TV ao Vivo'];
+const TV_LABELS = { 'TV ao Vivo': 'Canais ao Vivo' };
 const PHONE_TABS = ['Início', 'Minha Lista', 'TV', 'Busca'];
 const PHONE_ICONS = { Início: 'home', 'Minha Lista': 'bookmark', TV: 'tvset', Busca: 'search' };
 
@@ -826,7 +827,7 @@ function NavMe({ person, onAvatar, onSwipe, onHold }) {
 }
 
 /** Pílula de abas: a "gota" de vidro desliza até a aba ativa (com mola), como a barra de abas do iOS 26. */
-function GlideTabs({ tabs, active, onTab, className = '', icons }) {
+function GlideTabs({ tabs, active, onTab, className = '', icons, labels = {} }) {
   const ref = useRef(null);
   const [glide, setGlide] = useState(null);
   useEffect(() => {
@@ -847,10 +848,10 @@ function GlideTabs({ tabs, active, onTab, className = '', icons }) {
           key={t}
           className={'tab' + (t === active ? ' on' : '')}
           onClick={() => (t !== active && haptic(), onTab(t))}
-          aria-label={icons ? t : undefined}
+          aria-label={icons ? labels[t] || t : undefined}
           aria-current={t === active ? 'page' : undefined}
         >
-          {icons ? <Icon name={icons[t]} size={27} className={'i-' + icons[t]} /> : t}
+          {icons ? <Icon name={icons[t]} size={27} className={'i-' + icons[t]} /> : labels[t] || t}
         </button>
       ))}
     </nav>
@@ -878,8 +879,13 @@ export function NavBar({ tab, onTab, person, onAvatar, onSwipe, onHold, cast }) 
       )}
       {isPhone ? (
         <>
-          {inTv && <GlideTabs tabs={TV_TABS} active={tab} onTab={onTab} className="seg" />}
-          <GlideTabs tabs={PHONE_TABS} active={inTv ? 'TV' : tab} onTab={(t) => onTab(t === 'TV' ? lastTv.current : t)} className="dock" icons={PHONE_ICONS} />
+          {inTv && (
+            <>
+              <h1 className="nav-title">Assistir</h1>
+              <GlideTabs tabs={TV_TABS} active={tab} onTab={onTab} className="seg" labels={TV_LABELS} />
+            </>
+          )}
+          <GlideTabs tabs={PHONE_TABS} active={inTv ? 'TV' : tab} onTab={(t) => onTab(t === 'TV' ? lastTv.current : t)} className="dock" icons={PHONE_ICONS} labels={{ TV: 'Assistir' }} />
         </>
       ) : (
         <GlideTabs tabs={TABS} active={tab} onTab={onTab} />
