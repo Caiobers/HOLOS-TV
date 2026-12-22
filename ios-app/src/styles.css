@@ -732,7 +732,7 @@ h2 { font-size: 22px; font-weight: 700; letter-spacing: -0.02em; }
 .home-edit { display: flex; justify-content: center; padding: 18px 0 30px; }
 .home-edit .pill { gap: 8px; }
 .organize { max-height: 86vh; }
-.org-list { overflow-y: auto; max-height: 60vh; touch-action: none; }
+.org-list { overflow-y: auto; max-height: 60vh; } /* rola pelo nome; só a alça (.org-grip) segura o toque para arrastar */
 .org-row { height: 56px; display: flex; align-items: center; justify-content: space-between; padding: 0 8px 0 18px; font-size: 17px; background: transparent; position: relative; }
 .org-row + .org-row { box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.1); }
 .org-row.dragging { z-index: 2; background: rgba(60, 60, 68, 0.95); border-radius: 14px; box-shadow: 0 12px 30px rgba(0, 0, 0, 0.5); transform-origin: center; }

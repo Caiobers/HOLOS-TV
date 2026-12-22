@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { sharper } from '../lib/store.js';
 import { NativePlayer, isNativeIOS } from '../lib/player.js';
 import { deviceName, isApple, isPhone } from '../lib/device.js';
@@ -960,19 +961,27 @@ export function Spinner({ label }) {
   );
 }
 
+/**
+ * Janela aberta de dentro de uma tela. Vai para o <body>: o .main tem z-index próprio (1), então lá dentro
+ * a janela ficaria por baixo das barras (.nav, 20), seja qual for o z-index dela.
+ */
+export const Overlay = ({ children }) => createPortal(children, document.body);
+
 export function Sheet({ title, onClose, children }) {
   return (
-    <div className="sheet-bg" onClick={onClose}>
-      <div className="sheet glass-strong" onClick={(e) => e.stopPropagation()}>
-        <div className="sheet-head">
-          <h2>{title}</h2>
-          <button className="x" onClick={onClose} aria-label="Fechar">
-            <Icon name="xmark" size={14} />
-          </button>
+    <Overlay>
+      <div className="sheet-bg" onClick={onClose}>
+        <div className="sheet glass-strong" onClick={(e) => e.stopPropagation()}>
+          <div className="sheet-head">
+            <h2>{title}</h2>
+            <button className="x" onClick={onClose} aria-label="Fechar">
+              <Icon name="xmark" size={14} />
+            </button>
+          </div>
+          {children}
         </div>
-        {children}
       </div>
-    </div>
+    </Overlay>
   );
 }
 

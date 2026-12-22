@@ -1,6 +1,6 @@
 import { ART_SOURCES, findArt } from '../lib/art.js';
 import React, { useEffect, useState } from 'react';
-import { Avatar, Brand, Icon, Pill, Spinner, dialog, haptic, pickPhoto } from '../components/ui.jsx';
+import { Avatar, Brand, Icon, Overlay, Pill, Spinner, dialog, haptic, pickPhoto } from '../components/ui.jsx';
 import { AUDIO_LANGS, SUB_COLORS, SUB_SIZES } from '../lib/subs.js';
 import { NativePlayer, VlcPlayer, capabilities, isNativeIOS } from '../lib/player.js';
 import { COLORS, REFRESH_CHOICES, fmtAgo, isFinished, newPerson } from '../lib/store.js';
@@ -904,43 +904,45 @@ function LanSyncPanel({ ctx }) {
         {pairMsg && <p className="small">{pairMsg}</p>}
       </Panel>
       {finder && (
-        <div className="cast-hub-bg" onClick={() => setFinder(false)}>
-          <div className="cast-hub glass-strong" onClick={(e) => e.stopPropagation()}>
-            <div className="cast-hub-head">
-              <span className="cast-hub-ic">
-                <Icon name="tv" size={22} />
-              </span>
-              <b>Parear com uma TV</b>
-            </div>
-            <div className="cast-hub-list">
-              {(found || []).map((tv) => (
-                <button key={tv.tvId} className="cast-row hub" onClick={() => pair(tv)}>
-                  <span className="cast-ic holos"><img src="holos-icon.png" alt="" /></span>
-                  <span className="cast-t">
-                    <b>{tv.name}</b>
-                    <span>{tv.paired ? 'Já pareada · parear de novo' : 'Toque e digite o código da TV'}</span>
-                  </span>
+        <Overlay>
+          <div className="cast-hub-bg" onClick={() => setFinder(false)}>
+            <div className="cast-hub glass-strong" onClick={(e) => e.stopPropagation()}>
+              <div className="cast-hub-head">
+                <span className="cast-hub-ic">
+                  <Icon name="tv" size={22} />
+                </span>
+                <b>Parear com uma TV</b>
+              </div>
+              <div className="cast-hub-list">
+                {(found || []).map((tv) => (
+                  <button key={tv.tvId} className="cast-row hub" onClick={() => pair(tv)}>
+                    <span className="cast-ic holos"><img src="holos-icon.png" alt="" /></span>
+                    <span className="cast-t">
+                      <b>{tv.name}</b>
+                      <span>{tv.paired ? 'Já pareada · parear de novo' : 'Toque e digite o código da TV'}</span>
+                    </span>
+                  </button>
+                ))}
+                {(busy || !found || !found.length) && (
+                  <div className="cast-empty small">
+                    {busy ? (
+                      <>
+                        <Spinner /> <span>Procurando TVs com o Holos TV aberto…</span>
+                      </>
+                    ) : (
+                      <span>Nenhuma TV encontrada. Abra o Holos TV na TV (fora do vídeo), no mesmo Wi-Fi, e procure de novo.</span>
+                    )}
+                  </div>
+                )}
+              </div>
+              {!busy && (
+                <button className="opt strong cast-local" onClick={search}>
+                  Procurar de novo
                 </button>
-              ))}
-              {(busy || !found || !found.length) && (
-                <div className="cast-empty small">
-                  {busy ? (
-                    <>
-                      <Spinner /> <span>Procurando TVs com o Holos TV aberto…</span>
-                    </>
-                  ) : (
-                    <span>Nenhuma TV encontrada. Abra o Holos TV na TV (fora do vídeo), no mesmo Wi-Fi, e procure de novo.</span>
-                  )}
-                </div>
               )}
             </div>
-            {!busy && (
-              <button className="opt strong cast-local" onClick={search}>
-                Procurar de novo
-              </button>
-            )}
           </div>
-        </div>
+        </Overlay>
       )}
     </>
   );
