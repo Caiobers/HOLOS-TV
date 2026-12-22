@@ -1,9 +1,12 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { sharper } from '../lib/store.js';
 import { NativePlayer, isNativeIOS } from '../lib/player.js';
+import { isPhone } from '../lib/device.js';
 
 // Mesma barra do Android: sem Busca e sem relógio; Ajustes é a engrenagem no canto direito.
 export const TABS = ['Início', 'Minha Lista', 'Filmes', 'Séries', 'TV ao Vivo'];
+/** Ícones das abas na barra de baixo do iPhone (no iPad e na TV a barra de cima só tem texto). */
+const TAB_ICONS = { Início: 'home', 'Minha Lista': 'bookmark', Filmes: 'film', Séries: 'series', 'TV ao Vivo': 'antenna' };
 
 /** Gradiente determinístico por nome (o mesmo efeito "aurora" dos cards sem arte do Android). */
 export function hueOf(s) {
@@ -374,6 +377,26 @@ export function ChannelCard({ ch, onClick, onLongPress }) {
 
 /* ---------- Ícones de linha (estilo SF Symbols) ---------- */
 const ICONS = {
+  home: <path d="M4 10.8L12 4l8 6.8V19a1.2 1.2 0 0 1-1.2 1.2H14.6v-5.4H9.4v5.4H5.2A1.2 1.2 0 0 1 4 19z" strokeLinejoin="round" />,
+  bookmark: <path d="M6.5 5.4A1.9 1.9 0 0 1 8.4 3.5h7.2a1.9 1.9 0 0 1 1.9 1.9v15L12 16.2l-5.5 4.2z" strokeLinejoin="round" />,
+  film: (
+    <>
+      <rect x="3" y="4.5" width="18" height="15" rx="2.6" />
+      <path d="M7.5 4.5v15M16.5 4.5v15M7.5 12h9M3 9.5h4.5M3 14.5h4.5M16.5 9.5H21M16.5 14.5H21" />
+    </>
+  ),
+  series: (
+    <>
+      <rect x="3" y="9" width="18" height="11.5" rx="2.6" />
+      <path d="M5.5 6.2h13M8 3.5h8" />
+    </>
+  ),
+  antenna: (
+    <>
+      <circle cx="12" cy="12" r="1.9" fill="currentColor" stroke="none" />
+      <path d="M8.3 15.7a5.2 5.2 0 0 1 0-7.4M15.7 8.3a5.2 5.2 0 0 1 0 7.4M5.3 18.7a9.5 9.5 0 0 1 0-13.4M18.7 5.3a9.5 9.5 0 0 1 0 13.4" />
+    </>
+  ),
   more: (
     <>
       <circle cx="5.5" cy="12" r="1.6" fill="currentColor" stroke="none" />
@@ -826,7 +849,7 @@ export function NavBar({ tab, onTab, person, onAvatar, onSwipe, onHold, cast }) 
     if (!el) return setGlide(null);
     const place = () => setGlide({ x: el.offsetLeft, w: el.offsetWidth });
     place();
-    el.scrollIntoView({ inline: 'center', block: 'nearest', behavior: 'smooth' });
+    if (!isPhone) el.scrollIntoView({ inline: 'center', block: 'nearest', behavior: 'smooth' });
     window.addEventListener('resize', place);
     return () => window.removeEventListener('resize', place);
   }, [tab]);
@@ -849,7 +872,14 @@ export function NavBar({ tab, onTab, person, onAvatar, onSwipe, onHold, cast }) 
         {glide && <span className="tab-glider" style={{ transform: `translateX(${glide.x}px)`, width: glide.w }} />}
         {TABS.map((t) => (
           <button key={t} className={'tab' + (t === tab ? ' on' : '')} onClick={() => (t !== tab && haptic(), onTab(t))}>
-            {t}
+            {isPhone ? (
+              <>
+                <Icon name={TAB_ICONS[t]} size={24} />
+                <span>{t}</span>
+              </>
+            ) : (
+              t
+            )}
           </button>
         ))}
       </nav>

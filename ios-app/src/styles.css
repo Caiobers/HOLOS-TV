@@ -1112,3 +1112,35 @@ h2 { font-size: 22px; font-weight: 700; letter-spacing: -0.02em; }
 /* Novos episódios: selo na capa e etiqueta na lista de episódios */
 .badge.new { background: var(--accent); color: #1a1400; border: 0; font-weight: 700; -webkit-backdrop-filter: none; backdrop-filter: none; }
 .ep-new { display: inline-block; margin-right: 8px; padding: 1px 7px; border-radius: 999px; background: var(--accent); color: #1a1400; font-size: 11px; font-weight: 700; vertical-align: 1px; }
+
+/* ---------- iPhone: abas embaixo (classe "phone", src/lib/device.js) ----------
+   Cápsula de vidro flutuante com ícone e nome, como a barra de abas do iOS 26. iPad e TV não mudam. */
+.phone {
+  --tabbar-h: 62px;
+  --tabbar-b: max(12px, calc(var(--sab) - 13px));
+  --tabbar-top: calc(var(--tabbar-b) + var(--tabbar-h)); /* do fim da tela até o topo da barra */
+}
+.phone .nav { height: 50px; padding: 0; }
+.phone .nav::after { /* o conteúdo escurece suave atrás da barra */
+  content: ''; position: fixed; left: 0; right: 0; bottom: 0; height: calc(var(--tabbar-top) + 34px); z-index: -1; pointer-events: none;
+  background: linear-gradient(transparent, rgba(10, 10, 12, 0.85) 70%);
+}
+.phone .tabs {
+  position: fixed; bottom: var(--tabbar-b); left: 50%; transform: translateX(-50%);
+  width: min(460px, calc(100% - var(--sal) - var(--sar) - 32px)); height: var(--tabbar-h);
+  overflow: hidden; background: rgba(34, 34, 40, 0.66);
+}
+.phone .tab { flex: 1 1 0; min-width: 0; padding: 0; flex-direction: column; justify-content: center; gap: 2px; font-size: 10.5px; letter-spacing: 0; white-space: nowrap; }
+.phone .main { padding-bottom: calc(var(--tabbar-top) + 20px); }
+.phone .toast, .phone .cast-bar { bottom: calc(var(--tabbar-top) + 12px); }
+.phone .live3 .col { height: max(300px, calc(100vh - var(--sat) - var(--tabbar-top) - 150px)); }
+.phone .live3 .col:first-child { height: auto; }
+@media (max-width: 350px) { .phone .tab { font-size: 9.5px; } }
+/* iPhone deitado: barra mais baixa, com o ícone ao lado do nome. */
+@media (orientation: landscape) and (max-height: 500px) {
+  .phone { --tabbar-h: 46px; }
+  .phone .tabs { width: min(620px, calc(100% - var(--sal) - var(--sar) - 32px)); }
+  .phone .tab { flex: 1 1 auto; flex-direction: row; gap: 6px; font-size: 13px; min-height: 0; }
+  .phone .tab .icon { width: 19px; height: 19px; }
+  .phone .hero-info { padding-bottom: calc(var(--tabbar-top) + 10px); } /* "Assistir" não fica atrás da barra */
+}
