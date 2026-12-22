@@ -1199,3 +1199,8 @@ h2 { font-size: 22px; font-weight: 700; letter-spacing: -0.02em; }
 .drawer .cat.on { background: rgba(255, 255, 255, 0.14); color: #fff; font-weight: 700; }
 .drawer .cat.on span:not(.cat-name) { color: var(--text2); }
 @media (max-width: 350px) { .phone .nav-title { left: 58%; font-size: 17px; } }
+
+/* ---------- Ajustes no menu do avatar (iPhone e iPad) ---------- */
+.switcher { max-height: calc(100vh - var(--sat) - 90px); overflow-y: auto; scrollbar-width: none; }
+.switcher-sep { flex: none; height: 1px; margin: 8px 10px; background: rgba(255, 255, 255, 0.12); }
+.switcher-gear { width: 40px; height: 40px; border-radius: 50%; display: grid; place-items: center; flex: none; background: rgba(255, 255, 255, 0.1); color: rgba(255, 255, 255, 0.85); }

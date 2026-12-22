@@ -1,9 +1,9 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { sharper } from '../lib/store.js';
 import { NativePlayer, isNativeIOS } from '../lib/player.js';
-import { isPhone } from '../lib/device.js';
+import { isApple, isPhone } from '../lib/device.js';
 
-// Mesma barra do Android: sem Busca e sem relógio; Ajustes é a engrenagem no canto direito.
+// Mesma barra do Android: sem Busca e sem relógio; Ajustes fica no menu do avatar (no Android TV, na engrenagem).
 export const TABS = ['Início', 'Minha Lista', 'Filmes', 'Séries', 'TV ao Vivo'];
 /** iPhone: barra de baixo só com ícones. O de TV abre "Assistir", com Filmes / Séries / Canais ao Vivo em cima. */
 const TV_TABS = ['Filmes', 'Séries', 'TV ao Vivo'];
@@ -275,7 +275,7 @@ export function Avatar({ p, className = 'avatar' }) {
 }
 
 /** Cartão para trocar de perfil (abre pelo avatar no canto superior esquerdo). */
-export function PersonSwitcher({ people, current, onPick, onClose }) {
+export function PersonSwitcher({ people, current, onPick, onClose, onSettings, inSettings }) {
   return (
     <div className="switcher-bg" onClick={onClose}>
       <div className="switcher glass-strong" onClick={(e) => e.stopPropagation()} role="dialog" aria-label="Trocar de perfil">
@@ -287,6 +287,17 @@ export function PersonSwitcher({ people, current, onPick, onClose }) {
             {p.id === current && <Icon name="check" size={18} />}
           </button>
         ))}
+        {onSettings && (
+          <>
+            <div className="switcher-sep" />
+            <button className={'switcher-row' + (inSettings ? ' on' : '')} onClick={() => (haptic(), onSettings())}>
+              <span className="switcher-gear">
+                <GearIcon />
+              </span>
+              <span className="switcher-name">Ajustes</span>
+            </button>
+          </>
+        )}
       </div>
     </div>
   );
@@ -805,7 +816,7 @@ function NavMe({ person, onAvatar, onSwipe, onHold }) {
       onPointerMove={move}
       onPointerUp={up}
       onPointerCancel={up}
-      aria-label={`Perfil: ${person.name}. Toque para trocar de perfil, deslize para cima ou para baixo, ou segure para voltar a Quem está assistindo`}
+      aria-label={`Perfil: ${person.name}. Toque para trocar de perfil${isApple ? ' ou abrir os Ajustes' : ''}, deslize para cima ou para baixo, ou segure para voltar a Quem está assistindo`}
     >
       <span className="me-wheel">
         {roll && (
@@ -896,9 +907,11 @@ export function NavBar({ tab, onTab, person, onAvatar, onSwipe, onHold, cast }) 
             <Icon name="search" size={21} />
           </button>
         )}
-        <button className={'gear glass' + (tab === 'Ajustes' ? ' on' : '')} onClick={() => onTab('Ajustes')} aria-label="Ajustes">
-          <GearIcon />
-        </button>
+        {!isApple && (
+          <button className={'gear glass' + (tab === 'Ajustes' ? ' on' : '')} onClick={() => onTab('Ajustes')} aria-label="Ajustes">
+            <GearIcon />
+          </button>
+        )}
       </div>
     </header>
   );

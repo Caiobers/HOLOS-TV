@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { DialogHost, NavBar, Options, PersonSwitcher, Spinner, dialog, haptic } from './components/ui.jsx';
-import { drawerCats, isPhone } from './lib/device.js';
+import { isApple, isPhone } from './lib/device.js';
 import WebPlayer from './components/WebPlayer.jsx';
 import ArtPicker from './components/ArtPicker.jsx';
 import { CastControl, CastPicker } from './components/Cast.jsx';
@@ -76,7 +76,7 @@ export default function App() {
   const cat = useMemo(() => (rawCat ? indexCatalog(rawCat, locked, isAdultCat, hidden || [], isAdultTitle) : null), [rawCat, locked, hidden]);
   const [options, setOptions] = useState(null);
   const [switcher, setSwitcher] = useState(false);
-  const [setKey, setSetKey] = useState(0); // engrenagem: sempre volta ao mosaico de Ajustes
+  const [setKey, setSetKey] = useState(0); // abrir Ajustes sempre volta ao mosaico de Ajustes
   const [artFor, setArtFor] = useState(null); // "Trocar capa"
   const [catTarget, setCatTarget] = useState({ movie: null, series: null }); // "Ver todos" do Início
 
@@ -907,7 +907,7 @@ export default function App() {
   } else {
     body = (
       <>
-        {tab !== 'Início' && !(tab === 'Minha Lista' && listPage) && !(drawerCats && (tab === 'Filmes' || tab === 'Séries')) && !(isPhone && tab === 'TV ao Vivo') && <h1 className="large-title page">{tab === 'Busca' ? 'Buscar' : tab}</h1>}
+        {tab !== 'Início' && !(tab === 'Minha Lista' && listPage) && !(isApple && (tab === 'Filmes' || tab === 'Séries')) && !(isPhone && tab === 'TV ao Vivo') && <h1 className="large-title page">{tab === 'Busca' ? 'Buscar' : tab}</h1>}
         {tab === 'Início' && <Home ctx={ctx} />}
         {tab === 'Minha Lista' && <MyList ctx={ctx} />}
         {tab === 'Filmes' && <Catalog ctx={ctx} kind="movie" key="movie" target={catTarget.movie} />}
@@ -919,10 +919,16 @@ export default function App() {
     );
   }
 
+  const goTab = (t) => {
+    if (t === 'Ajustes') setSetKey((n) => n + 1);
+    if (t === 'Minha Lista') setListPage(null);
+    setTab(t);
+  };
+
   return (
     <div className="app">
       <div className="ambient" />
-      <NavBar tab={tab} onTab={(t) => (t === 'Ajustes' && setSetKey((n) => n + 1), t === 'Minha Lista' && setListPage(null), setTab(t))} person={person}
+      <NavBar tab={tab} onTab={goTab} person={person}
         onAvatar={() => setSwitcher(true)}
         onHold={() => {
           setSwitcher(false);
@@ -973,6 +979,8 @@ export default function App() {
           people={people}
           current={personId}
           onClose={() => setSwitcher(false)}
+          inSettings={tab === 'Ajustes'}
+          onSettings={isApple ? () => (setSwitcher(false), goTab('Ajustes')) : null}
           onPick={(id) => {
             setSwitcher(false);
             if (id !== personId) {
