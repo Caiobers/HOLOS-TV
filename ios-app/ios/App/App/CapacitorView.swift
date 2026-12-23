@@ -2,6 +2,7 @@ import SwiftUI
 import Capacitor
 import AVKit
 import AVFoundation
+import HolosVlcPlugin
 
 public struct CapacitorView: UIViewControllerRepresentable {
     public func makeUIViewController(context: Context) -> CAPBridgeViewController {
@@ -558,9 +559,15 @@ public class NativePlayerPlugin: CAPPlugin, CAPBridgedPlugin, AVPlayerViewContro
     }
 }
 
-/// Só para saber quando o usuário fechou o player.
+/// Avisa quando o usuário fechou o player e soma o gesto de brilho na metade esquerda.
 class HolosPlayerViewController: AVPlayerViewController {
     var onClose: (() -> Void)?
+    private var brightness: BrightnessGesture?
+
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        brightness = BrightnessGesture(in: view)
+    }
 
     override func viewDidDisappear(_ animated: Bool) {
         super.viewDidDisappear(animated)
