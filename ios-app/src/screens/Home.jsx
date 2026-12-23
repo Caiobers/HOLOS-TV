@@ -94,6 +94,21 @@ export default function Home({ ctx }) {
     },
   };
 
+  // iPhone: no topo da página nada escurece a imagem do destaque; depois que ela passa, as fileiras somem
+  // sob a barra como nas outras abas (html.home-rows, em styles.css).
+  useEffect(() => {
+    const m = document.querySelector('.main');
+    if (!isPhone || !m) return;
+    const root = document.documentElement.classList;
+    const on = () => root.toggle('home-rows', m.scrollTop > 110);
+    on();
+    m.addEventListener('scroll', on, { passive: true });
+    return () => {
+      m.removeEventListener('scroll', on);
+      root.remove('home-rows');
+    };
+  }, []);
+
   const { cont } = ctx;
   const favs = pdata.favs.map((id) => cat.byKey.get('live:' + id)).filter(Boolean);
   const recents = recentChannels(pdata, cat, 20);
@@ -116,13 +131,7 @@ export default function Home({ ctx }) {
   const hPick = h ? heroPick(pdata.art[h.type + ':' + h.id], heroArt.get(h.type + ':' + h.id) || h.backdrop, h.img) : null;
   const eyebrow = h && (ctx.inList(h) ? 'De Minha Lista' : h.type === 'series' ? 'Série em destaque' : 'Adicionado recentemente');
 
-  const favMenu = (c) =>
-    dialog.confirm(`Remover ${c.name} dos favoritos?`, { ok: 'Remover', danger: true }).then((ok) => ok && ctx.toggleFav(c));
-  const recentMenu = (c) =>
-    ctx.ask(c.name, [
-      { label: 'Remover do Histórico', onClick: () => ctx.forget('live:' + c.id) },
-      { label: pdata.favs.includes(c.id) ? 'Remover dos Favoritos' : 'Favoritar', onClick: () => ctx.toggleFav(c) },
-    ]);
+  const recentMenu = (c) => ctx.channelMenu(c, { recent: true });
 
   // Fileiras do Início: cada uma tem id, título (para "Organizar Início") e render. A ordem é por pessoa.
   const [organize, setOrganize] = useState(false);
@@ -259,13 +268,14 @@ export default function Home({ ctx }) {
   };
   for (const p of pins) {
     sections[`pin:${p.kind}:${p.id}`] = {
-      title: `★ ${p.name}`,
+      title: p.name,
+      star: true,
       head: <><Icon name="starFill" size={18} className="star-ico" /> {p.name}</>,
       body: () => (
         <>
           {p.items.map((it) =>
             p.kind === 'live' ? (
-              <ChannelCard key={it.id} ch={it} onClick={(c) => playLive(ctx, c)} onLongPress={recentMenu} />
+              <ChannelCard key={it.id} ch={it} onClick={(c) => playLive(ctx, c)} onLongPress={ctx.channelMenu} />
             ) : (
               <Card key={it.id} item={it} badge={ctx.newBadge(it)} onClick={ctx.open} onLongPress={ctx.listMenu} />
             ),
@@ -293,7 +303,7 @@ export default function Home({ ctx }) {
       body: () => (
         <>
           {favs.map((c) => (
-            <ChannelCard key={c.id} ch={c} onClick={(x) => playLive(ctx, x)} onLongPress={favMenu} />
+            <ChannelCard key={c.id} ch={c} onClick={(x) => playLive(ctx, x)} onLongPress={ctx.channelMenu} />
           ))}
         </>
       ),
@@ -362,7 +372,7 @@ export default function Home({ ctx }) {
 
       {organize && (
         <Organize
-          items={order.filter((id) => sections[id]).map((id) => ({ id, title: sections[id].title }))}
+          items={order.filter((id) => sections[id]).map((id) => ({ id, title: sections[id].title, star: sections[id].star }))}
           hidden={collapsed}
           onSave={(ids, off) => ctx.update((d) => ((d.homeOrder = ids), (d.homeCollapsed = off), d))}
           onClose={() => setOrganize(false)}

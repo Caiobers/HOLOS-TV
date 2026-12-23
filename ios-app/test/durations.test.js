@@ -92,7 +92,7 @@ test('outra conta começa do zero', () => {
 
 test('soma da temporada só com o tempo de todos', () => {
   const eps = [ep('1'), ep('2')];
-  assert.equal(seasonSummary(eps, () => 2700), '2 episódios · 1h30');
+  assert.equal(seasonSummary(eps, () => 2700), '2 episódios · 1h 30 min');
   assert.equal(seasonSummary(eps, (e) => (e.id === '1' ? 2700 : 0)), '2 episódios');
   assert.equal(seasonSummary([ep('1')], () => 2700), '1 episódio · 45 min');
 });

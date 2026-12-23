@@ -1,10 +1,11 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import ListPage from './ListPage.jsx';
 import { Brand, Card, Collapsible, Icon, Shelf, dialog } from '../components/ui.jsx';
 import { finishedList, myListKeys, playEpisode, playMovie, resume, seasonsOf } from '../lib/actions.js';
 import { storedInfo } from '../lib/infocache.js';
 import { fmtBytes, queueDownload, removeDownload, useDownloads } from '../lib/downloads.js';
 import { fmtLeft, isFinished } from '../lib/store.js';
+import { deviceName } from '../lib/device.js';
 
 /** Minha Lista: Continuar Assistindo, Séries, Filmes e Já assistidos (filme visto até o fim ou avaliado; série com todos os episódios vistos). */
 export default function MyList({ ctx }) {
@@ -65,7 +66,7 @@ export default function MyList({ ctx }) {
   const playDl = async (d) => {
     if (d.status === 'paused' || d.status === 'error') return queueDownload(ctx.api, { ...d, status: undefined });
     if (d.status === 'converting')
-      return dialog.confirm('Convertendo para transmissão', { sub: 'O iPad está deixando o vídeo compatível com AirPlay e Google Cast. Deixe o app aberto até terminar.', ok: 'OK' });
+      return dialog.confirm('Convertendo para transmissão', { sub: `O ${deviceName} está deixando o vídeo compatível com AirPlay e Google Cast. Deixe o app aberto até terminar.`, ok: 'OK' });
     if (d.status !== 'done') {
       if (await dialog.confirm(`Cancelar o download de ${d.name}?`, { ok: 'Cancelar download', danger: true })) removeDownload(d.key);
       return;
@@ -82,8 +83,10 @@ export default function MyList({ ctx }) {
       h && !isFinished(h) ? h.pos : 0,
     );
   };
-  const removeDl = async (d) => (await dialog.confirm(`Apagar o download de ${d.name}?`, { sub: 'O arquivo sai deste iPad.', ok: 'Apagar', danger: true })) && removeDownload(d.key);
+  const removeDl = async (d) => (await dialog.confirm(`Apagar o download de ${d.name}?`, { sub: `O arquivo sai deste ${deviceName}.`, ok: 'Apagar', danger: true })) && removeDownload(d.key);
   const page = ctx.listPage;
+  const back = useRef(false); // voltou de uma subpágina: a lista entra pela esquerda
+  if (page) back.current = true;
   const setPage = ctx.setListPage;
   const sorts = pdata.listSort || {};
   const setSort = (id, v) =>
@@ -141,7 +144,7 @@ export default function MyList({ ctx }) {
     );
 
   return (
-    <div className="page">
+    <div className={'page' + (back.current ? ' page-back' : '')}>
       {cont.length > 0 && (
         <Shelf title="Continuar Assistindo">
           {cont.map((x) => (

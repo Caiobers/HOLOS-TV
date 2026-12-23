@@ -1,6 +1,8 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { armCast, castControl, castStop, castTo, closeCastPicker, disarmCast, showCastControl, useCast } from '../lib/cast.js';
-import { Icon, Spinner, haptic } from './ui.jsx';
+import { Icon, SheetHead, Spinner, haptic } from './ui.jsx';
+import { deviceName } from '../lib/device.js';
+import { Leaving } from '../lib/leave.jsx';
 
 const clock = (s) => {
   s = Math.max(0, Math.floor(s || 0));
@@ -52,13 +54,9 @@ export function CastPicker({ ctx }) {
     </button>
   );
   return (
-    <div className="sheet-bg" onClick={closeCastPicker}>
+    <Leaving className="sheet-bg" onClick={closeCastPicker}>
       <div className="sheet glass-strong cast-sheet" onClick={(e) => e.stopPropagation()}>
-        <div className="grabber" />
-        <div className="opt-head">
-          <h2>Transmitir para</h2>
-          <p className="muted small opt-sub">{picker.title}</p>
-        </div>
+        <SheetHead title="Transmitir para" sub={picker.title} />
         {holos.length > 0 && (
           <>
             <div className="set-sub">Holos TV nas suas TVs</div>
@@ -80,7 +78,7 @@ export function CastPicker({ ctx }) {
             ) : (
               <span>
                 Nenhuma TV encontrada. A TV precisa estar no mesmo Wi-Fi. Para aparecer como Holos TV, o app precisa estar aberto nela. Se o
-                iPad perguntou sobre a "Rede local", permita em Ajustes do iPad › Holos TV.
+                {deviceName} perguntou sobre a "Rede local", permita em Ajustes do {deviceName} › Holos TV.
               </span>
             )}
           </div>
@@ -93,10 +91,10 @@ export function CastPicker({ ctx }) {
             if (picker.local) picker.local();
           }}
         >
-          Continuar no iPad
+          Continuar no {deviceName}
         </button>
       </div>
-    </div>
+    </Leaving>
   );
 }
 
@@ -133,7 +131,7 @@ function CastHub({ ctx, devices, target, active, session, waited }) {
     );
   };
   return (
-    <div className="cast-hub-bg" onClick={closeCastPicker}>
+    <Leaving className="cast-hub-bg" onClick={closeCastPicker}>
       <div className="cast-hub glass-strong" onClick={(e) => e.stopPropagation()}>
         <div className="cast-hub-head">
           <span className="cast-hub-ic">
@@ -147,7 +145,7 @@ function CastHub({ ctx, devices, target, active, session, waited }) {
               <Icon name="pip" size={20} />
             </span>
             <span className="cast-t">
-              <b>Este iPad</b>
+              <b>Este {deviceName}</b>
               <span>Assistir aqui</span>
             </span>
             {!target && <Icon name="check" size={20} />}
@@ -171,7 +169,7 @@ function CastHub({ ctx, devices, target, active, session, waited }) {
           </button>
         )}
       </div>
-    </div>
+    </Leaving>
   );
 }
 
@@ -207,7 +205,7 @@ export function CastControl() {
 
   if (!full)
     return (
-      <div className="cast-bar glass-strong" onClick={() => showCastControl(true)}>
+      <Leaving key="bar" className="cast-bar glass-strong" onClick={() => showCastControl(true)}>
         {session.poster ? <img className="cast-bar-img" src={session.poster} alt="" /> : <span className="cast-bar-img" />}
         <div className="cast-bar-t">
           <b>{session.title}</b>
@@ -219,11 +217,11 @@ export function CastControl() {
         <button className="cast-bar-btn" onClick={(e) => (e.stopPropagation(), stop())} aria-label="Parar na TV">
           <Icon name="xmark" size={18} />
         </button>
-      </div>
+      </Leaving>
     );
 
   return (
-    <div className="sheet-bg" onClick={() => showCastControl(false)}>
+    <Leaving key="full" className="sheet-bg" onClick={() => showCastControl(false)}>
       <div className="sheet glass-strong cast-card" onClick={(e) => e.stopPropagation()}>
         <div className="grabber" />
         {(session.img || session.poster) && (
@@ -301,6 +299,6 @@ export function CastControl() {
           </button>
         </div>
       </div>
-    </div>
+    </Leaving>
   );
 }

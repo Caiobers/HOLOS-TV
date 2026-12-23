@@ -385,6 +385,7 @@ public class NativePlayerPlugin: CAPPlugin, CAPBridgedPlugin, AVPlayerViewContro
             message: "Sem resposta em 5 minutos, o vídeo fecha.",
             preferredStyle: .alert
         )
+        alert.view.tintColor = UIColor(red: 0.95, green: 0.84, blue: 0.54, alpha: 1) // --accent-soft
         alert.addAction(UIAlertAction(title: "Continuar assistindo", style: .default) { [weak self] _ in
             self?.idleCloseTimer?.invalidate()
             self?.idleCloseTimer = nil

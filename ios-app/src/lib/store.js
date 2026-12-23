@@ -1,5 +1,7 @@
 // Estado local: conta Xtream, pessoas (Caio/Luana) e, por pessoa, Minha Lista, histórico
 // (Continuar Assistindo / Já assistidos), joinhas e canais favoritos. Espelha Users/Db do Android.
+import { fmtDur } from './durations.js';
+
 const K = 'holos.';
 
 const read = (k, def) => {
@@ -80,8 +82,7 @@ export function sharper(url, wide = false, hq = false) {
 
 export function fmtLeft(h) {
   if (!h || !h.dur) return '';
-  const m = Math.max(1, Math.round((h.dur - h.pos) / 60));
-  return m >= 60 ? `Restam ${Math.floor(m / 60)}h${String(m % 60).padStart(2, '0')}min` : `Restam ${m} min`;
+  return `Restam ${fmtDur(Math.max(60, h.dur - h.pos))}`;
 }
 
 export function fmtAgo(t) {

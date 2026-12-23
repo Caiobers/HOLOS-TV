@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { sharper } from '../lib/store.js';
 import { NativePlayer, isNativeIOS } from '../lib/player.js';
+import { Leaving } from '../lib/leave.jsx';
 import { deviceName, isApple, isPhone } from '../lib/device.js';
 
 // Mesma barra do Android: sem Busca e sem relógio; Ajustes fica no menu do avatar (no Android TV, na engrenagem).
@@ -310,7 +311,7 @@ export function Avatar({ p, className = 'avatar' }) {
 /** Cartão para trocar de perfil (abre pelo avatar no canto superior esquerdo). */
 export function PersonSwitcher({ people, current, onPick, onClose, onSettings, inSettings }) {
   return (
-    <div className="switcher-bg" onClick={onClose}>
+    <Leaving className="switcher-bg" onClick={onClose}>
       <div className="switcher glass-strong" onClick={(e) => e.stopPropagation()} role="dialog" aria-label="Trocar de perfil">
         <div className="switcher-title">Quem está assistindo?</div>
         {people.map((p) => (
@@ -332,7 +333,7 @@ export function PersonSwitcher({ people, current, onPick, onClose, onSettings, i
           </>
         )}
       </div>
-    </div>
+    </Leaving>
   );
 }
 
@@ -394,6 +395,7 @@ export function ChannelCard({ ch, onClick, onLongPress }) {
     long.current = false;
     t.current = setTimeout(() => {
       long.current = true;
+      haptic('medium');
       onLongPress && onLongPress(ch);
     }, 550);
   };
@@ -426,6 +428,7 @@ export function ChannelCard({ ch, onClick, onLongPress }) {
 const ICONS = {
   home: <path d="M4 10.8L12 4l8 6.8V19a1.2 1.2 0 0 1-1.2 1.2H14.6v-5.4H9.4v5.4H5.2A1.2 1.2 0 0 1 4 19z" strokeLinejoin="round" />,
   bookmark: <path d="M6.5 5.4A1.9 1.9 0 0 1 8.4 3.5h7.2a1.9 1.9 0 0 1 1.9 1.9v15L12 16.2l-5.5 4.2z" strokeLinejoin="round" />,
+  expand: <path d="M14 4h6v6M10 20H4v-6M20 4l-7 7M4 20l7-7" strokeLinejoin="round" />,
   menu: <path d="M4 7h16M4 12h16M4 17h16" />,
   film: (
     <>
@@ -584,7 +587,7 @@ export function DialogHost() {
   };
   const cancel = () => done(d.kind === 'confirm' ? false : null);
   return (
-    <div className="alert-bg" onClick={cancel}>
+    <Leaving className="alert-bg" onClick={cancel}>
       <form
         className="alert glass-strong"
         onClick={(e) => e.stopPropagation()}
@@ -660,7 +663,7 @@ export function DialogHost() {
         </div>
         )}
       </form>
-    </div>
+    </Leaving>
   );
 }
 
@@ -670,7 +673,7 @@ export function DialogHost() {
  */
 export function Options({ title, sub, options, onClose, noCancel, preview }) {
   return (
-    <div className="sheet-bg" onClick={() => onClose()}>
+    <Leaving className="sheet-bg" onClick={() => onClose()}>
       <div className={'sheet glass-strong options' + (preview ? ' with-preview' : '')} onClick={(e) => e.stopPropagation()}>
         <div className="grabber" />
         {preview && (
@@ -703,7 +706,7 @@ export function Options({ title, sub, options, onClose, noCancel, preview }) {
           </button>
         )}
       </div>
-    </div>
+    </Leaving>
   );
 }
 
@@ -952,6 +955,16 @@ export function Pill({ children, on, onClick, primary }) {
   );
 }
 
+/** Ligar/desligar: uma pílula só. Ligado: branca, com ✓. Desligado: apagada e fosca. */
+export function Toggle({ on, onChange, label }) {
+  return (
+    <button className={'pill toggle' + (on ? ' on' : ' off')} role="switch" aria-checked={!!on} aria-label={label} onClick={() => (haptic('light'), onChange(!on))}>
+      {on && <Icon name="check" size={16} />}
+      {on ? 'Ligado' : 'Desligado'}
+    </button>
+  );
+}
+
 export function Spinner({ label }) {
   return (
     <div className="spin-wrap">
@@ -967,20 +980,28 @@ export function Spinner({ label }) {
  */
 export const Overlay = ({ children }) => createPortal(children, document.body);
 
-export function Sheet({ title, onClose, children }) {
+/** Cabeçalho das janelas que sobem de baixo: alça, título no centro e uma linha de explicação. */
+export function SheetHead({ title, sub }) {
+  return (
+    <>
+      <div className="grabber" />
+      <div className="opt-head">
+        <h2>{title}</h2>
+        {sub && <p className="muted small opt-sub">{sub}</p>}
+      </div>
+    </>
+  );
+}
+
+export function Sheet({ title, sub, className = '', onClose, children }) {
   return (
     <Overlay>
-      <div className="sheet-bg" onClick={onClose}>
-        <div className="sheet glass-strong" onClick={(e) => e.stopPropagation()}>
-          <div className="sheet-head">
-            <h2>{title}</h2>
-            <button className="x" onClick={onClose} aria-label="Fechar">
-              <Icon name="xmark" size={14} />
-            </button>
-          </div>
+      <Leaving className="sheet-bg" onClick={onClose}>
+        <div className={'sheet glass-strong ' + className} onClick={(e) => e.stopPropagation()}>
+          <SheetHead title={title} sub={sub} />
           {children}
         </div>
-      </div>
+      </Leaving>
     </Overlay>
   );
 }
@@ -1052,7 +1073,7 @@ export function SearchField({ value, onChange, placeholder, autoFocus }) {
       <input value={value} placeholder={placeholder} onChange={(e) => onChange(e.target.value)} autoCorrect="off" enterKeyHint="search" autoFocus={autoFocus} />
       {value && (
         <button className="x" onClick={() => onChange('')} aria-label="Limpar">
-          ✕
+          <Icon name="xmark" size={14} />
         </button>
       )}
     </div>

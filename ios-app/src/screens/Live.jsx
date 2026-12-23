@@ -134,19 +134,19 @@ function Preview({ ctx, ch, paused, onFull }) {
           </div>
         )}
         {err && <div className="prev-msg">Prévia indisponível. Toque para abrir em tela cheia.</div>}
-        <div className="prev-full">⤢ Tela cheia</div>
+        <div className="prev-full"><Icon name="expand" size={13} /> Tela cheia</div>
       </div>
       <div className="prev-info">
         <div className="prev-head">
           {ch.num > 0 && <span className="num">{ch.num}</span>}
           <h2>{ch.name}</h2>
           <button
-            className={'pill icon-only' + (fav ? ' on' : '')}
+            className="pill icon-only"
             onClick={() => ctx.toggleFav(ch)}
             aria-label={fav ? 'Remover dos favoritos' : 'Favoritar'}
             title={fav ? 'Remover dos favoritos' : 'Favoritar'}
           >
-            <Icon name={fav ? 'starFill' : 'star'} size={18} className={fav ? 'star-ico' : ''} />
+            <Icon name={fav ? 'starFill' : 'star'} size={18} />
           </button>
           {isNativeIOS() && (
             <button className="pill icon-only" onClick={() => playLive(ctx, ch, { cast: true })} aria-label="Transmitir" title="Transmitir">
@@ -231,25 +231,13 @@ export default function Live({ ctx }) {
     if (off || (ch && ch.id === c.id)) return full(c);
     choose(c);
   };
-  const menu = (c) => {
-    const fav = favSet.has(c.id);
-    ctx.ask(c.name, [
-      { label: fav ? 'Remover dos favoritos' : 'Favoritar', onClick: () => ctx.toggleFav(c) },
-      {
-        label: 'Ocultar canal',
-        danger: true,
-        onClick: () => {
-          ctx.hide({ kind: 'live', type: 'item', id: c.id, name: c.name });
-          if (ch && ch.id === c.id) setChosen(null);
-        },
-      },
-    ]);
-  };
+  const menu = (c) => ctx.channelMenu(c, { onHide: () => ch && ch.id === c.id && setChosen(null) });
   const catMenu = (c) =>
     ctx.ask(c.name, [
-      { label: ctx.isPinned({ kind: 'live', id: c.id }) ? 'Tirar do Início' : 'Fixar no Início', onClick: () => ctx.togglePin({ kind: 'live', id: c.id, name: c.name }) },
+      { label: ctx.isPinned({ kind: 'live', id: c.id }) ? 'Desfavoritar categoria' : 'Favoritar categoria (aparece no Início)', icon: 'star', onClick: () => ctx.togglePin({ kind: 'live', id: c.id, name: c.name }) },
       {
         label: 'Ocultar categoria',
+        icon: 'eyeSlash',
         danger: true,
         onClick: () => {
           ctx.hide({ kind: 'live', type: 'cat', id: c.id, name: c.name });

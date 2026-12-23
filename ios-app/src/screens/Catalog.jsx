@@ -115,7 +115,7 @@ export default function Catalog({ ctx, kind, target }) {
   };
   const star = sel !== ALL && sel !== MINE && (
     <button className="pill pin-btn" onClick={() => ctx.togglePin({ kind, id: sel, name: selName })} aria-label="Favoritar categoria">
-      <Icon name={ctx.isPinned({ kind, id: sel }) ? 'starFill' : 'star'} size={20} className={ctx.isPinned({ kind, id: sel }) ? 'star-ico' : ''} />
+      <Icon name={ctx.isPinned({ kind, id: sel }) ? 'starFill' : 'star'} size={20} />
     </button>
   );
   const search = <SearchField value={tq} onChange={setTq} placeholder={`Buscar em ${selName}`} />;

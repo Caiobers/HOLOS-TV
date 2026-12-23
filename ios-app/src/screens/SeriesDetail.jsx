@@ -8,10 +8,12 @@ import { loadInfo } from '../lib/infocache.js';
 import { cachedSynopsis, findSynopsis } from '../lib/art.js';
 import { isNativeIOS } from '../lib/player.js';
 import { fmtDur, seasonSummary, toSec } from '../lib/durations.js';
+import { Leaving, useLeave } from '../lib/leave.jsx';
 import { useEpTimes, useFocusTimes } from '../lib/epTimes.js';
 
 /** Página da série: temporadas e episódios (get_series_info), com progresso por episódio. */
 export default function SeriesDetail({ ctx, item, onClose }) {
+  const leave = useLeave();
   const [data, setData] = useState(null);
   const [err, setErr] = useState('');
   const [season, setSeason] = useState(null);
@@ -101,7 +103,7 @@ export default function SeriesDetail({ ctx, item, onClose }) {
   };
 
   return (
-    <div className="detail">
+    <div className="detail" ref={leave}>
       <DetailHero {...heroPick(ctx.pdata.art['series:' + item.id], back, item.img, { loading: !data && !err, detail: true })} name={item.name} onClose={onClose} cast={ctx.castButton} />
       <div className="detail-body col">
         <div className="detail-top">
@@ -138,7 +140,7 @@ export default function SeriesDetail({ ctx, item, onClose }) {
           <div className="season-row">
             <SeasonPicker seasons={seasons} season={season} onPick={setSeason} durOf={durOf} seen={(e) => isFinished(ctx.pdata.history['ep:' + e.id])} />
             {isNativeIOS() && cur && cur.eps.length > 0 && <SeasonDownload n={cur.n} eps={cur.eps} dls={dls} onStart={() => askDownload(ctx.api, cur.eps.map(epEntry))} />}
-            {cur && <span className="season-sum">{seasonSummary(cur.eps, durOf)}</span>}
+            {cur && <span className="season-sum">{seasonSummary(cur.eps, durOf).split(' · ').map((x) => <span key={x}>{x}</span>)}</span>}
           </div>
         )}
         <div className="eps">
@@ -190,7 +192,7 @@ function SeasonPicker({ seasons, season, onPick, durOf, seen }) {
       {open && (
         <>
           <div className="sp-out" onClick={() => setOpen(false)} />
-          <div className="sp-menu" role="menu" ref={menu}>
+          <Leaving className="sp-menu" role="menu" menuRef={menu}>
             {seasons.map((s) => {
               const n = s.eps.filter(seen).length;
               const all = n > 0 && n === s.eps.length;
@@ -215,7 +217,7 @@ function SeasonPicker({ seasons, season, onPick, durOf, seen }) {
                 </button>
               );
             })}
-          </div>
+          </Leaving>
         </>
       )}
     </div>

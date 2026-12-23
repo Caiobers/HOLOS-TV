@@ -15,13 +15,14 @@ export const toSec = (d) => {
   const p = String(d).split(':').map(Number);
   return (p.length === 3 ? p[0] * 3600 + p[1] * 60 + p[2] : p.length === 2 ? p[0] * 60 + p[1] : 0) || 0;
 };
+/** "48 min", "1h 20 min", "2h": o mesmo formato no app todo. */
 export const fmtDur = (sec) => {
   const m = Math.round(sec / 60);
   if (!m) return '';
-  return m >= 60 ? `${Math.floor(m / 60)}h${String(m % 60).padStart(2, '0')}` : `${m} min`;
+  return [m >= 60 && `${Math.floor(m / 60)}h`, m % 60 && `${m % 60} min`].filter(Boolean).join(' ');
 };
 
-/** "10 episódios · 8h02". Sem o tempo de todos, só a quantidade: uma soma parcial enganaria. */
+/** "10 episódios · 8h 2 min". Sem o tempo de todos, só a quantidade: uma soma parcial enganaria. */
 export function seasonSummary(eps, durOf) {
   const n = `${eps.length} ${eps.length === 1 ? 'episódio' : 'episódios'}`;
   const ds = eps.map(durOf);
