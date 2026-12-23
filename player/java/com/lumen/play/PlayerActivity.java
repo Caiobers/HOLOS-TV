@@ -388,6 +388,13 @@ public final class PlayerActivity extends Activity {
         pnl.rightMargin = Theme.dp(32);
         root.addView(panelScroll, pnl);
 
+        if (com.lumen.play.util.Device.isMobile(this)) {
+            light = new com.lumen.play.design.BrightnessLine(this, this::hideInfo);
+            FrameLayout.LayoutParams ll = new FrameLayout.LayoutParams(Theme.dp(48), Theme.dp(330), Gravity.START | Gravity.CENTER_VERTICAL);
+            ll.leftMargin = Theme.dp(68);
+            root.addView(light, ll);
+        }
+
         setContentView(root);
         infoBar.setAlpha(0f);
     }
@@ -1465,10 +1472,13 @@ public final class PlayerActivity extends Activity {
 
     // ---------- toque (celular/tablet) ----------
     // Toque: mostra/esconde as informações. Dois toques: à esquerda volta 10 s, à direita avança, no meio pausa.
-    // Ao vivo: deslizar para cima/baixo troca de canal e da esquerda para a direita abre o guia.
+    // Metade esquerda: deslizar para cima/baixo muda o brilho (BrightnessLine).
+    // Ao vivo: na metade direita, deslizar para cima/baixo troca de canal e da esquerda para a direita abre o guia.
     // Segurar: Áudio e legendas.
 
     private android.view.GestureDetector gestures;
+    private com.lumen.play.design.BrightnessLine light;
+    private boolean lightActive;
 
     @Override
     public boolean dispatchTouchEvent(android.view.MotionEvent ev) {
@@ -1541,6 +1551,22 @@ public final class PlayerActivity extends Activity {
                 return false;
             }
         });
+        if (light != null) {
+            View d = getWindow().getDecorView();
+            if (light.onScreenTouch(ev, d.getWidth(), d.getHeight())) {
+                if (!lightActive) {
+                    // O toque já tinha começado para os outros gestos: cancela (segurar, trocar de canal).
+                    lightActive = true;
+                    android.view.MotionEvent cancel = android.view.MotionEvent.obtain(ev);
+                    cancel.setAction(android.view.MotionEvent.ACTION_CANCEL);
+                    gestures.onTouchEvent(cancel);
+                    super.dispatchTouchEvent(cancel);
+                    cancel.recycle();
+                }
+                return true;
+            }
+            lightActive = false;
+        }
         // Botões que aparecem por cima (ex.: contagem do próximo episódio) recebem o toque normalmente.
         if (super.dispatchTouchEvent(ev) && ev.getActionMasked() != android.view.MotionEvent.ACTION_DOWN) return true;
         gestures.onTouchEvent(ev);
