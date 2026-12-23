@@ -5,7 +5,7 @@ import VLCKitSPM
 
 /// Tela do player com o motor do VLC e controles no visual do player da Apple (Liquid Glass):
 /// fechar e AirPlay no alto, retroceder/play/avançar no centro, título e barra de progresso de vidro
-/// embaixo, menu nativo de Áudio e Legendas e de Velocidade. Toque mostra/esconde; toque duplo nas
+/// embaixo, brilho da tela à esquerda, menu nativo de Áudio e Legendas e de Velocidade. Toque mostra/esconde; toque duplo nas
 /// laterais pula 10 s.
 final class VlcPlayerViewController: UIViewController, UIGestureRecognizerDelegate, AVRoutePickerViewDelegate {
     struct Options {
@@ -62,6 +62,9 @@ final class VlcPlayerViewController: UIViewController, UIGestureRecognizerDelega
     private let titleLabel = UILabel()
     private let liveBadge = UILabel()
     private let skipFlash = UILabel()
+    private let brightness = BrightnessBar()
+    private var brightnessBeside: NSLayoutConstraint!
+    private var brightnessAbove: NSLayoutConstraint!
 
     private var tick: Timer?
     private var hideWork: DispatchWorkItem?
@@ -179,6 +182,16 @@ final class VlcPlayerViewController: UIViewController, UIGestureRecognizerDelega
             if self.player.isPlaying { self.player.pause() }
             self.onProgress?(self.state())
         })
+    }
+
+    override func viewWillLayoutSubviews() {
+        super.viewWillLayoutSubviews()
+        // Os botões do centro ocupam 300 pt; com menos de 460 pt de largura encostariam na barra de brilho.
+        let narrow = view.bounds.width < 460
+        guard brightnessAbove.isActive != narrow else { return }
+        // Desliga uma antes de ligar a outra, para as duas nunca valerem juntas.
+        (narrow ? brightnessBeside : brightnessAbove)?.isActive = false
+        (narrow ? brightnessAbove : brightnessBeside)?.isActive = true
     }
 
     override func viewDidAppear(_ animated: Bool) {
@@ -315,6 +328,12 @@ final class VlcPlayerViewController: UIViewController, UIGestureRecognizerDelega
         bg.isHidden = opts.live
         fg.isHidden = opts.live
 
+        // À esquerda: brilho da tela.
+        brightness.onDrag = { [weak self] active in
+            if active { self?.hideWork?.cancel() } else { self?.keepControls() }
+        }
+        controls.addSubview(brightness)
+
         // Embaixo: título e barra de vidro com tempo decorrido, progresso e tempo restante.
         label(titleLabel, size: 22, weight: .bold)
         titleLabel.text = opts.title
@@ -381,7 +400,21 @@ final class VlcPlayerViewController: UIViewController, UIGestureRecognizerDelega
         skipFlash.alpha = 0
         view.addSubview(skipFlash)
 
+        // Na altura do play; no iPhone em pé não cabe ao lado do "voltar 10 s" e a barra sobe (viewWillLayoutSubviews).
+        brightnessBeside = brightness.centerYAnchor.constraint(equalTo: controls.centerYAnchor)
+        brightnessAbove = brightness.bottomAnchor.constraint(equalTo: bg.topAnchor, constant: -28)
+        brightnessBeside.priority = .defaultHigh
+        brightnessAbove.priority = .defaultHigh
+        brightnessBeside.isActive = true
+        let brightnessHeight = brightness.heightAnchor.constraint(equalToConstant: BrightnessBar.height)
+        brightnessHeight.priority = .defaultHigh - 1
+
         NSLayoutConstraint.activate([
+            brightness.leadingAnchor.constraint(equalTo: guide.leadingAnchor, constant: 20),
+            brightness.topAnchor.constraint(greaterThanOrEqualTo: closeGlass.bottomAnchor, constant: 12),
+            brightness.bottomAnchor.constraint(lessThanOrEqualTo: titleLabel.topAnchor, constant: -10),
+            brightnessHeight,
+
             closeGlass.leadingAnchor.constraint(equalTo: guide.leadingAnchor, constant: 20),
             closeGlass.topAnchor.constraint(equalTo: guide.topAnchor, constant: 16),
 
@@ -788,7 +821,7 @@ final class VlcPlayerViewController: UIViewController, UIGestureRecognizerDelega
     private func keepControls() {
         hideWork?.cancel()
         let work = DispatchWorkItem { [weak self] in
-            guard let self = self, self.player.isPlaying, self.everPlayed, !self.scrubbing else { return }
+            guard let self = self, self.player.isPlaying, self.everPlayed, !self.scrubbing, !self.brightness.dragging else { return }
             self.hideControls()
         }
         hideWork = work

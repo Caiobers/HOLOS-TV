@@ -2,6 +2,7 @@ import SwiftUI
 import Capacitor
 import AVKit
 import AVFoundation
+import HolosVlcPlugin
 
 public struct CapacitorView: UIViewControllerRepresentable {
     public func makeUIViewController(context: Context) -> CAPBridgeViewController {
@@ -558,15 +559,94 @@ public class NativePlayerPlugin: CAPPlugin, CAPBridgedPlugin, AVPlayerViewContro
     }
 }
 
-/// Só para saber quando o usuário fechou o player.
+/// Player da Apple (canais ao vivo): avisa quando o usuário fechou e soma a barra de brilho à esquerda.
 class HolosPlayerViewController: AVPlayerViewController {
     var onClose: (() -> Void)?
+    private var brightness: BrightnessOverlay?
+
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        brightness = BrightnessOverlay(in: self)
+    }
+
+    override func viewDidAppear(_ animated: Bool) {
+        super.viewDidAppear(animated)
+        brightness?.set(visible: true)
+    }
 
     override func viewDidDisappear(_ animated: Bool) {
         super.viewDidDisappear(animated)
         if presentingViewController == nil {
             onClose?()
         }
+    }
+}
+
+/// Barra de brilho por cima do player da Apple. O AVKit não conta quando mostra os controles dele, então a
+/// barra segue o mesmo toque: aparece, some em 4 s tocando e fica enquanto estiver pausado.
+/// Objeto à parte (e não o próprio player) para não trocar os delegates de gesto internos do AVKit.
+final class BrightnessOverlay: NSObject, UIGestureRecognizerDelegate {
+    private weak var host: AVPlayerViewController?
+    private let bar = BrightnessBar()
+    private var hideWork: DispatchWorkItem?
+
+    init(in host: AVPlayerViewController) {
+        self.host = host
+        super.init()
+        let view: UIView = host.view
+        bar.alpha = 0
+        bar.onDrag = { [weak self] active in
+            if active { self?.hideWork?.cancel() } else { self?.scheduleHide() }
+        }
+        view.addSubview(bar)
+        NSLayoutConstraint.activate([
+            bar.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor, constant: 20),
+            bar.centerYAnchor.constraint(equalTo: view.centerYAnchor),
+            bar.heightAnchor.constraint(equalToConstant: BrightnessBar.height)
+        ])
+        let tap = UITapGestureRecognizer(target: self, action: #selector(tapped(_:)))
+        tap.cancelsTouchesInView = false
+        tap.delegate = self
+        view.addGestureRecognizer(tap)
+    }
+
+    @objc private func tapped(_ g: UITapGestureRecognizer) {
+        guard let view = host?.view else { return }
+        // Toque num botão do player (pausar, som): os controles continuam na tela, a barra também.
+        var v = view.hitTest(g.location(in: view), with: nil)
+        while let cur = v, cur !== view {
+            if cur is UIControl { return set(visible: true) }
+            v = cur.superview
+        }
+        set(visible: bar.alpha < 0.5)
+    }
+
+    func set(visible: Bool) {
+        hideWork?.cancel()
+        if visible {
+            host?.view.bringSubviewToFront(bar)
+            scheduleHide()
+        }
+        UIView.animate(withDuration: 0.25, delay: 0, options: [.curveEaseOut, .allowUserInteraction]) {
+            self.bar.alpha = visible ? 1 : 0
+        }
+    }
+
+    private func scheduleHide() {
+        hideWork?.cancel()
+        let work = DispatchWorkItem { [weak self] in
+            guard let self = self, !self.bar.dragging else { return }
+            if self.host?.player?.timeControlStatus == .paused { return self.scheduleHide() }
+            self.set(visible: false)
+        }
+        hideWork = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 4, execute: work)
+    }
+
+    func gestureRecognizer(_ g: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool { true }
+
+    func gestureRecognizer(_ g: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
+        !(touch.view?.isDescendant(of: bar) ?? false)
     }
 }
 
