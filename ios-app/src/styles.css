@@ -1253,3 +1253,13 @@ html.tv [tabindex], html.tv button { scroll-margin: 140px 56px 48px; }
   .phone .hero-title { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; line-height: 1.08; padding-bottom: 2px; margin-bottom: 18px; }
   .phone:has(.home) .nav-scrim { height: calc(var(--sat) + 8px); background: linear-gradient(rgba(10, 10, 12, 0.94) 78%, transparent); } /* não escurece a imagem atrás dos botões */
 }
+
+/* ---------- Celular e tablet Android (classe "android"): o mesmo visual do iPhone/iPad ---------- */
+/* A San Francisco só existe nos aparelhos da Apple; a Inter é a mais parecida. */
+@font-face { font-family: 'Inter Variable'; font-weight: 100 900; font-display: block; src: url('@fontsource-variable/inter/files/inter-latin-wght-normal.woff2') format('woff2-variations'); }
+.android body { font-family: 'Inter Variable', system-ui, sans-serif; }
+.android input, .android textarea, .android select { font-family: inherit; }
+/* Transmitir ainda não existe no app Android. */
+.android .nav-cast, .android .detail-cast { display: none; }
+/* Teclado aberto: a página encolhe e a barra de abas subiria junto com ele. */
+.phone.kbd .tabs, .phone.kbd .nav::after { display: none; }

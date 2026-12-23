@@ -1,12 +1,12 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { sharper } from '../lib/store.js';
-import { NativePlayer, isNativeIOS } from '../lib/player.js';
-import { deviceName, isApple, isPhone } from '../lib/device.js';
+import { NativePlayer, isNativeAndroid, isNativeIOS } from '../lib/player.js';
+import { deviceName, isTouch, isPhone } from '../lib/device.js';
 
 // Mesma barra do Android: sem Busca e sem relógio; Ajustes fica no menu do avatar (no Android TV, na engrenagem).
 export const TABS = ['Início', 'Minha Lista', 'Filmes', 'Séries', 'TV ao Vivo'];
-/** iPhone: as mesmas abas ficam embaixo, só com ícones. */
+/** Celular: as mesmas abas ficam embaixo, só com ícones. */
 const TAB_ICONS = { Início: 'home', 'Minha Lista': 'bookmark', Filmes: 'film', Séries: 'series', 'TV ao Vivo': 'antenna' };
 
 /** Gradiente determinístico por nome (o mesmo efeito "aurora" dos cards sem arte do Android). */
@@ -547,7 +547,7 @@ export function Icon({ name, size = 20, className = '' }) {
 
 /* ---------- Vibração leve (Taptic Engine pelo plugin nativo) ---------- */
 export function haptic(style = 'light') {
-  if (!isNativeIOS()) return;
+  if (!isNativeIOS() && !(isNativeAndroid() && isTouch)) return;
   NativePlayer.haptic({ style }).catch(() => {});
 }
 
@@ -865,7 +865,7 @@ function NavMe({ person, onAvatar, onSwipe, onHold }) {
       onPointerMove={move}
       onPointerUp={up}
       onPointerCancel={up}
-      aria-label={`Perfil: ${person.name}. Toque para trocar de perfil${isApple ? ' ou abrir os Ajustes' : ''}, deslize para cima ou para baixo, ou segure para voltar a Quem está assistindo`}
+      aria-label={`Perfil: ${person.name}. Toque para trocar de perfil${isTouch ? ' ou abrir os Ajustes' : ''}, deslize para cima ou para baixo, ou segure para voltar a Quem está assistindo`}
     >
       <span className="me-wheel">
         {roll && (
@@ -927,7 +927,7 @@ export function NavBar({ tab, onTab, person, onAvatar, onSwipe, onHold, cast }) 
         <button className={'gear glass' + (tab === 'Busca' ? ' on' : '')} onClick={() => onTab('Busca')} aria-label="Buscar em tudo">
           <Icon name="search" size={21} />
         </button>
-        {!isApple && (
+        {!isTouch && (
           <button className={'gear glass' + (tab === 'Ajustes' ? ' on' : '')} onClick={() => onTab('Ajustes')} aria-label="Ajustes">
             <GearIcon />
           </button>

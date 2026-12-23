@@ -1,7 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
-    <!-- Holos TV Pro: a interface do iPad (React/Capacitor) para TVs Android com controle remoto. -->
+    <!-- Holos TV Pro: a interface do iPhone/iPad (React/Capacitor) no Android. O aparelho decide o formato (Device.java):
+         TV com controle remoto, celular (como no iPhone) ou tablet (como no iPad). -->
     <uses-feature android:name="android.software.leanback" android:required="false" />
     <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
 
@@ -26,7 +27,6 @@
             android:label="@string/title_activity_main"
             android:theme="@style/AppTheme.NoActionBarLaunch"
             android:launchMode="singleTask"
-            android:screenOrientation="landscape"
             android:windowSoftInputMode="adjustPan"
             android:exported="true">
             <intent-filter>
@@ -39,7 +39,6 @@
         <activity
             android:name=".PlayerActivity"
             android:configChanges="orientation|keyboardHidden|keyboard|screenSize|smallestScreenSize|screenLayout|uiMode|navigation|density"
-            android:screenOrientation="landscape"
             android:launchMode="singleTop"
             android:theme="@style/PlayerTheme"
             android:exported="false" />

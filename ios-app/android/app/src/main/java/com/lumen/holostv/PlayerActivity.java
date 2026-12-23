@@ -6,6 +6,7 @@ import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
+import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
@@ -13,11 +14,17 @@ import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.KeyEvent;
 import android.view.View;
+import android.view.Window;
 import android.view.WindowManager;
 import android.widget.FrameLayout;
 import android.widget.TextView;
+import android.window.OnBackInvokedDispatcher;
 
 import androidx.annotation.OptIn;
+import androidx.core.view.WindowCompat;
+import androidx.core.view.WindowInsetsCompat;
+import androidx.core.view.WindowInsetsControllerCompat;
+import androidx.media3.common.AudioAttributes;
 import androidx.media3.common.C;
 import androidx.media3.common.MediaItem;
 import androidx.media3.common.MimeTypes;
@@ -33,7 +40,9 @@ import androidx.media3.exoplayer.source.MediaSource;
 import androidx.media3.exoplayer.source.ProgressiveMediaSource;
 import androidx.media3.extractor.DefaultExtractorsFactory;
 import androidx.media3.extractor.ts.DefaultTsPayloadReaderFactory;
+import androidx.media3.ui.CaptionStyleCompat;
 import androidx.media3.ui.PlayerView;
+import androidx.media3.ui.SubtitleView;
 
 import java.util.HashMap;
 import java.util.Locale;
@@ -44,6 +53,7 @@ import java.util.Map;
  * Abre HLS, MPEG-TS ao vivo, MP4 e MKV. Controle remoto: OK pausa, ←/→ voltam/avançam 10 s,
  * ↑/↓ mostram os controles (áudio e legendas na engrenagem), Voltar fecha e guarda o ponto.
  * Pausado, os controles ficam na tela até o Voltar escondê-los; OK ou ↑/↓ trazem de volta sem dar play.
+ * No celular e no tablet os controles são os do iPhone/iPad (TouchControls), sem as teclas do controle.
  * O resultado (position/duration em segundos, ended, noNext) volta para o JS como no iPad.
  */
 @OptIn(markerClass = UnstableApi.class)
@@ -57,6 +67,7 @@ public class PlayerActivity extends Activity {
 
     /** Tocando, os controles somem sozinhos depois disto; pausado, só quando a pessoa esconde (como no iPad). */
     private static final int HIDE_MS = 4000;
+    private static final String LOADING = "Carregando…";
 
     private ExoPlayer player;
     private PlayerView view;
@@ -67,6 +78,8 @@ public class PlayerActivity extends Activity {
     private int retries, upNextSec;
     private double startAt;
     private DefaultHttpDataSource.Factory http;
+    /** Controles de toque; null na TV. */
+    private TouchControls touch;
 
     @Override
     protected void onCreate(Bundle b) {
@@ -105,7 +118,7 @@ public class PlayerActivity extends Activity {
         root.addView(title, new FrameLayout.LayoutParams(-1, -2, Gravity.TOP));
 
         spinner = new TextView(this);
-        spinner.setText("Carregando…");
+        spinner.setText(LOADING);
         spinner.setTextColor(0xDDFFFFFF);
         spinner.setTextSize(TypedValue.COMPLEX_UNIT_SP, 18);
         spinner.setGravity(Gravity.CENTER);
@@ -128,6 +141,12 @@ public class PlayerActivity extends Activity {
         ulp.setMargins(0, 0, dp(48), dp(56));
         root.addView(upNext, ulp);
         setContentView(root);
+        boolean tv = Device.isTv(this);
+        Device.applyOrientation(this, tv);
+        // Android 16+: o Voltar chega por aqui e não mais como tecla (dispatchKeyEvent).
+        if (Build.VERSION.SDK_INT >= 33) {
+            getOnBackInvokedDispatcher().registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_DEFAULT, this::back);
+        }
 
         view.setControllerVisibilityListener((PlayerView.ControllerVisibilityListener) vis -> {
             controls = vis == View.VISIBLE;
@@ -145,6 +164,7 @@ public class PlayerActivity extends Activity {
         }
         player.addListener(listener);
         view.setPlayer(player);
+        if (!tv) setupTouch(root, in);
         http = http(null);
         triedHls = looksHls(url);
         player.setMediaSource(source(http, url, triedHls), live ? C.TIME_UNSET : (long) (startAt * 1000));
@@ -153,8 +173,60 @@ public class PlayerActivity extends Activity {
         ui.postDelayed(tick, 1000);
     }
 
+    private void setupTouch(FrameLayout root, Intent in) {
+        view.setUseController(false);
+        title.setVisibility(View.GONE);
+        spinner.setVisibility(View.GONE);
+        // Avisos ("Reconectando…") abaixo do play, que fica no centro.
+        spinner.setTranslationY(dp(84));
+        // Uma ligação ou outro app com som pausa o vídeo; tirar o fone também, como no iOS.
+        player.setAudioAttributes(new AudioAttributes.Builder().setUsage(C.USAGE_MEDIA)
+                .setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).build(), true);
+        player.setHandleAudioBecomingNoisy(true);
+
+        SubtitleView subs = view.getSubtitleView();
+        if (subs != null) {
+            int color = 0xFF000000 | in.getIntExtra("subColor", 0xFFFFFF), size = in.getIntExtra("subSize", 0);
+            subs.setApplyEmbeddedStyles(color == Color.WHITE);
+            subs.setStyle(new CaptionStyleCompat(color, Color.TRANSPARENT, Color.TRANSPARENT,
+                    CaptionStyleCompat.EDGE_TYPE_OUTLINE, Color.BLACK, null));
+            // No iOS o tamanho é "altura do vídeo / n".
+            if (size > 0) subs.setFractionalTextSize(1f / size);
+        }
+
+        String series = in.getStringExtra("upNextSeries");
+        String next = upNextText == null ? "" : series == null || series.isEmpty() ? upNextText : series + " · " + upNextText;
+        touch = new TouchControls(this, player, in.getStringExtra("title"), live, in.getIntExtra("idleMin", 0), next, new TouchControls.Host() {
+            @Override public void close() { finishWith(false); }
+            @Override public void next() { finishWith(true); }
+            @Override public void upNextDismissed() { upDismissed = true; }
+        });
+        root.addView(touch, new FrameLayout.LayoutParams(-1, -1));
+        touch.show();
+
+        Window w = getWindow();
+        WindowCompat.setDecorFitsSystemWindows(w, false);
+        if (Build.VERSION.SDK_INT >= 28) {
+            WindowManager.LayoutParams lp = w.getAttributes();
+            lp.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
+            w.setAttributes(lp);
+        }
+        WindowInsetsControllerCompat bars = WindowCompat.getInsetsController(w, root);
+        bars.setSystemBarsBehavior(WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
+        bars.hide(WindowInsetsCompat.Type.systemBars());
+    }
+
+    /** "Carregando…" e avisos no centro; null esconde. No toque, carregar é o anel em volta do play. */
+    private void status(String s) {
+        boolean ring = touch != null && LOADING.equals(s);
+        if (touch != null) touch.setLoading(s != null);
+        if (s != null) spinner.setText(s);
+        spinner.setVisibility(s == null || ring ? View.GONE : View.VISIBLE);
+    }
+
     /** O título acompanha os controles; sem eles, só aparece enquanto o vídeo carrega (nunca por estar pausado). */
     private void updateTitle() {
+        if (touch != null) return;
         boolean loading = player == null || (player.getPlayWhenReady() && !player.isPlaying());
         title.setVisibility(controls || loading ? View.VISIBLE : View.GONE);
     }
@@ -201,7 +273,12 @@ public class PlayerActivity extends Activity {
                 if (p != null) p.on(pos, dur);
             }
             // "Próximo episódio" nos últimos N segundos.
-            if (!live && upNextText != null && !upShown && !upDismissed && dur > 60 && dur - pos <= upNextSec && dur - pos > 0) {
+            if (touch != null) {
+                double left = dur - pos;
+                // Voltou o vídeo para antes disso: o card some.
+                upShown = !live && upNextText != null && !upDismissed && dur > 60 && left > 0.5 && left <= upNextSec;
+                touch.setUpNext(upShown ? (int) Math.ceil(left) : -1);
+            } else if (!live && upNextText != null && !upShown && !upDismissed && dur > 60 && dur - pos <= upNextSec && dur - pos > 0) {
                 upShown = true;
                 upNext.setText("Próximo episódio  ▶  " + upNextText);
                 upNext.setVisibility(View.VISIBLE);
@@ -220,15 +297,15 @@ public class PlayerActivity extends Activity {
     private final Player.Listener listener = new Player.Listener() {
         @Override public void onPlaybackStateChanged(int st) {
             if (st == Player.STATE_BUFFERING) {
-                spinner.setText("Carregando…");
-                spinner.setVisibility(View.VISIBLE);
+                status(LOADING);
             } else if (st == Player.STATE_READY) {
-                spinner.setVisibility(View.GONE);
+                status(null);
                 retries = 0;
             } else if (st == Player.STATE_ENDED) {
                 if (live) { reconnect(); return; }
                 ended = true;
-                finishWith(false);
+                // No toque, com o card na tela o próximo episódio abre direto, como no iOS.
+                finishWith(touch != null && upShown && !upDismissed);
             }
         }
 
@@ -237,6 +314,10 @@ public class PlayerActivity extends Activity {
         }
 
         @Override public void onPlayWhenReadyChanged(boolean play, int reason) {
+            if (touch != null) {
+                touch.onPlayingChanged(play);
+                return;
+            }
             view.setControllerShowTimeoutMs(play ? HIDE_MS : 0);
             if (!play && upNext.getVisibility() != View.VISIBLE) view.showController();
             updateTitle();
@@ -258,8 +339,7 @@ public class PlayerActivity extends Activity {
                 dohTried = true;
                 final long pos = live ? C.TIME_UNSET : Math.max(0, player.getCurrentPosition());
                 final boolean hls = triedHls;
-                spinner.setText("Conectando por DNS seguro…");
-                spinner.setVisibility(View.VISIBLE);
+                status("Conectando por DNS seguro…");
                 new Thread(() -> {
                     Doh.Target t = Doh.follow(url, ua);
                     ui.post(() -> {
@@ -280,8 +360,7 @@ public class PlayerActivity extends Activity {
 
     private void reconnect() {
         retries++;
-        spinner.setText("Reconectando…");
-        spinner.setVisibility(View.VISIBLE);
+        status("Reconectando…");
         final long pos = live ? C.TIME_UNSET : player.getCurrentPosition();
         ui.postDelayed(() -> {
             if (player == null) return;
@@ -317,28 +396,31 @@ public class PlayerActivity extends Activity {
         finish();
     }
 
+    /** Voltar: esconde o card do próximo episódio, depois os controles, e por fim fecha. No toque, fecha direto. */
+    private void back() {
+        if (touch != null) {
+            if (!touch.closeMenu()) finishWith(false);
+        } else if (upNext.getVisibility() == View.VISIBLE) {
+            upDismissed = true;
+            upNext.setVisibility(View.GONE);
+        } else if (view.isControllerFullyVisible()) {
+            view.hideController();
+        } else {
+            finishWith(false);
+        }
+    }
+
     void close() { ui.post(() -> finishWith(false)); }
 
     @Override
     public boolean dispatchKeyEvent(KeyEvent ev) {
         int k = ev.getKeyCode();
-        if (upNext.getVisibility() == View.VISIBLE) {
-            if (k == KeyEvent.KEYCODE_BACK) {
-                if (ev.getAction() == KeyEvent.ACTION_UP) {
-                    upDismissed = true;
-                    upNext.setVisibility(View.GONE);
-                }
-                return true;
-            }
-            if (k == KeyEvent.KEYCODE_DPAD_CENTER || k == KeyEvent.KEYCODE_ENTER) return super.dispatchKeyEvent(ev);
-        }
         if (k == KeyEvent.KEYCODE_BACK) {
-            if (ev.getAction() == KeyEvent.ACTION_UP) {
-                if (view.isControllerFullyVisible()) view.hideController();
-                else finishWith(false);
-            }
+            if (ev.getAction() == KeyEvent.ACTION_UP) back();
             return true;
         }
+        if (touch != null) return super.dispatchKeyEvent(ev);
+        if (upNext.getVisibility() == View.VISIBLE && (k == KeyEvent.KEYCODE_DPAD_CENTER || k == KeyEvent.KEYCODE_ENTER)) return super.dispatchKeyEvent(ev);
         if (player != null && !view.isControllerFullyVisible() && ev.getAction() == KeyEvent.ACTION_DOWN) {
             switch (k) {
                 case KeyEvent.KEYCODE_DPAD_CENTER:
@@ -370,9 +452,32 @@ public class PlayerActivity extends Activity {
         return super.dispatchKeyEvent(ev);
     }
 
+    private boolean stoppedPlaying;
+
+    @Override
+    protected void onStart() {
+        super.onStart();
+        // Canal ao vivo: volta para o que está passando agora, e não para onde tinha parado.
+        if (touch != null && live && stoppedPlaying && player != null) {
+            player.seekToDefaultPosition();
+            player.prepare();
+            player.setPlayWhenReady(true);
+        }
+        stoppedPlaying = false;
+    }
+
     @Override
     protected void onStop() {
         super.onStop();
+        if (touch != null) {
+            // Celular/tablet: bloquear a tela ou trocar de app só pausa e guarda o ponto; a pessoa volta para o vídeo.
+            if (isFinishing() || player == null) return;
+            stoppedPlaying = player.getPlayWhenReady();
+            player.setPlayWhenReady(false);
+            Progress p = progress;
+            if (!live && p != null) p.on(player.getCurrentPosition() / 1000.0, duration());
+            return;
+        }
         // Saiu do app (Home): fecha e devolve o ponto, como no iPad.
         if (!isFinishing()) finishWith(false);
     }
@@ -380,6 +485,7 @@ public class PlayerActivity extends Activity {
     @Override
     protected void onDestroy() {
         ui.removeCallbacksAndMessages(null);
+        if (touch != null) touch.release();
         if (player != null) {
             player.removeListener(listener);
             player.release();

@@ -3,7 +3,7 @@ import { Card, Grid, Hold, Icon, LupaField, SearchField, haptic, matchWords } fr
 import CatDrawer from '../components/CatDrawer.jsx';
 import { SORTS, SortMenu, cmp } from './ListPage.jsx';
 import { byRecent } from '../lib/actions.js';
-import { isApple } from '../lib/device.js';
+import { isTouch } from '../lib/device.js';
 
 const ALL = '__all';
 const MINE = '__mine';
@@ -43,7 +43,7 @@ export default function Catalog({ ctx, kind, target }) {
     return all.filter((x) => x.cat === sel);
   }, [all, sel, pdata.myList]);
   const sorted = useMemo(() => {
-    if (!isApple || (sel === ALL && sort.id === 'new')) return base; // "Todos" já vem por novidade
+    if (!isTouch || (sel === ALL && sort.id === 'new')) return base; // "Todos" já vem por novidade
     return [...base].sort(cmp[sort.id]);
   }, [base, sort.id]);
   const items = useMemo(() => (dtq.trim() ? sorted.filter((x) => matchWords(x.name, dtq)) : sorted), [sorted, dtq]);
@@ -135,7 +135,7 @@ export default function Catalog({ ctx, kind, target }) {
     </>
   );
 
-  if (!isApple)
+  if (!isTouch)
     return (
       <div className="page split">
         <aside className="cats glass">

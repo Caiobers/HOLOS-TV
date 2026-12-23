@@ -5,7 +5,7 @@ import { AUDIO_LANGS, SUB_COLORS, SUB_SIZES } from '../lib/subs.js';
 import { NativePlayer, VlcPlayer, capabilities, isNativeIOS } from '../lib/player.js';
 import { COLORS, REFRESH_CHOICES, fmtAgo, isFinished, newPerson } from '../lib/store.js';
 import { playLive, resume } from '../lib/actions.js';
-import { deviceName } from '../lib/device.js';
+import { deviceName, isAndroidTouch } from '../lib/device.js';
 import { findTvs, forgetTv, lanState, pairFinish, pairStart, setAuto, setPersonMap, tvUserFor, useLanSync } from '../lib/lansync.js';
 
 function Row({ label, hint, children }) {
@@ -439,8 +439,8 @@ function Playback({ ctx }) {
   }, []);
   const set = (k, v) => setPrefs({ ...prefs, [k]: v });
   return (
-    <Fold title="Player e áudio" sub={`${prefs.engine === 'web' ? 'Player web' : 'Nativo'} · áudio ${({ por: 'português', eng: 'inglês' })[prefs.audioLang] || 'original'}`}>
-      <Row label="Formato dos canais ao vivo" hint="HLS (.m3u8) toca nativo no iPad. MPEG-TS (.ts) só pelo player web com MediaSource.">
+    <Fold title="Player e áudio" sub={`${isAndroidTouch ? '' : prefs.engine === 'web' ? 'Player web · ' : 'Nativo · '}áudio ${({ por: 'português', eng: 'inglês' })[prefs.audioLang] || 'original'}`}>
+      <Row label="Formato dos canais ao vivo" hint={isAndroidTouch ? 'O player tenta este primeiro e, se o canal não abrir, usa o outro.' : 'HLS (.m3u8) toca nativo no iPad. MPEG-TS (.ts) só pelo player web com MediaSource.'}>
         <Pill on={prefs.liveFormat === 'm3u8'} onClick={() => set('liveFormat', 'm3u8')}>
           HLS .m3u8
         </Pill>
@@ -448,14 +448,14 @@ function Playback({ ctx }) {
           MPEG-TS .ts
         </Pill>
       </Row>
-      <Row label="Player" hint="Nativo: filmes e episódios abrem no motor VLC (qualquer formato, como MKV e AVI, com áudio e legendas no botão de balão); canais ao vivo abrem no player da Apple, com PiP.">
+      {!isAndroidTouch && <Row label="Player" hint="Nativo: filmes e episódios abrem no motor VLC (qualquer formato, como MKV e AVI, com áudio e legendas no botão de balão); canais ao vivo abrem no player da Apple, com PiP.">
         <Pill on={prefs.engine === 'native'} onClick={() => set('engine', 'native')}>
           Nativo
         </Pill>
         <Pill on={prefs.engine === 'web'} onClick={() => set('engine', 'web')}>
           Web
         </Pill>
-      </Row>
+      </Row>}
       <Row label="Idioma do áudio" hint="O player escolhe sozinho esta faixa quando o vídeo tiver. Português = dublado quando houver. A escolha no balão do player continua valendo.">
         {AUDIO_LANGS.map(([v, l]) => (
           <Pill key={v || 'orig'} on={(prefs.audioLang || '') === v} onClick={() => set('audioLang', v)}>
@@ -463,8 +463,8 @@ function Playback({ ctx }) {
           </Pill>
         ))}
       </Row>
-      <Diagnose ctx={ctx} />
-      {caps && (
+      {!isAndroidTouch && <Diagnose ctx={ctx} />}
+      {caps && !isAndroidTouch && (
         <Row label="Este aparelho">
           <span className="muted small">
             {isNativeIOS() ? 'App iOS' : 'Navegador'} · HLS nativo {caps.nativeHls ? 'sim' : 'não'} · MediaSource {caps.mse ? 'sim' : 'não'} ·
@@ -973,8 +973,8 @@ function Subtitles({ ctx }) {
     setBusy(false);
   };
   return (
-    <Fold title="Legendas" sub={`${(SUB_SIZES.find((x) => x[0] === (prefs.subSize || 'm')) || SUB_SIZES[1])[1]} · ${(SUB_COLORS.find((x) => x[0] === (prefs.subColor || 'white')) || SUB_COLORS[0])[1].toLowerCase()} · ${prefs.osKey ? 'online ligada' : 'online desligada'}`}>
-      <Row label="Tamanho da legenda" hint="Vale para filmes e episódios no player VLC.">
+    <Fold title="Legendas" sub={`${(SUB_SIZES.find((x) => x[0] === (prefs.subSize || 'm')) || SUB_SIZES[1])[1]} · ${(SUB_COLORS.find((x) => x[0] === (prefs.subColor || 'white')) || SUB_COLORS[0])[1].toLowerCase()}${isAndroidTouch ? '' : prefs.osKey ? ' · online ligada' : ' · online desligada'}`}>
+      <Row label="Tamanho da legenda" hint={isAndroidTouch ? 'Vale para filmes e episódios.' : 'Vale para filmes e episódios no player VLC.'}>
         {SUB_SIZES.map(([v, l]) => (
           <Pill key={v} on={(prefs.subSize || 'm') === v} onClick={() => setPrefs({ ...prefs, subSize: v })}>
             {l}
@@ -988,6 +988,7 @@ function Subtitles({ ctx }) {
           </Pill>
         ))}
       </Row>
+      {!isAndroidTouch && <>
       <div className="set-sub">Legendas online</div>
       <p className="muted small">
         No player, toque no balão › Legendas › "Buscar legenda online…". Procura no OpenSubtitles, primeiro em português do Brasil, depois em
@@ -1008,6 +1009,7 @@ function Subtitles({ ctx }) {
           {prefs.osAuto ? 'Ligado' : 'Desligado'}
         </Pill>
       </Row>
+      </>}
     </Fold>
   );
 }
@@ -1018,7 +1020,8 @@ const CARDS = [
   ['display', 'Exibição', (ctx) => [`Próximo episódio ${ctx.prefs.autoNext ? `${ctx.prefs.upNextSec || 10} s antes` : 'desligado'}`, ctx.prefs.osKey ? 'legendas online' : 'canais ao vivo e legendas'].join(' · ')],
   ['history', 'Histórico', () => 'O que foi assistido'],
   ['filter', 'Filtrar conteúdo', (ctx) => [ctx.prefs.pin ? 'PIN para adultos' : 'Conteúdo adulto', ctx.pdata.hidden.length ? `${ctx.pdata.hidden.length} oculto(s)` : 'itens ocultos'].join(' · ')],
-  ['sync', 'Sincronização com TV', () => syncSub()],
+  // Ainda não existe no app Android (a sincronização é feita pelo plugin do iOS).
+  ...(isAndroidTouch ? [] : [['sync', 'Sincronização com TV', () => syncSub()]]),
 ];
 
 function syncSub() {

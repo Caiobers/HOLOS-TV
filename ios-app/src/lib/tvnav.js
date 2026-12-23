@@ -1,4 +1,5 @@
 import { Capacitor, registerPlugin } from '@capacitor/core';
+import { isAndroidTouch, isTV } from './device.js';
 
 /**
  * Holos TV Pro (Android TV): a mesma interface do iPad, guiada pelo controle remoto.
@@ -8,8 +9,7 @@ import { Capacitor, registerPlugin } from '@capacitor/core';
  * Tudo que é clicável no React (onClick) vira focável sozinho, então as telas não precisam mudar.
  */
 const HolosTv = registerPlugin('HolosTv');
-
-export const isTV = () => Capacitor.getPlatform() === 'android' || /[?&]tv=1/.test(location.search);
+const SystemBars = registerPlugin('SystemBars');
 
 const NATIVE = 'button, a[href], input, select, textarea, [tabindex]';
 const LAYERS = ['.alert-bg', '.sheet-bg', '.player', '.detail'];
@@ -144,6 +144,9 @@ function back() {
   if (alertBg) return alertBg.click(), true;
   const sheet = [...document.querySelectorAll('.sheet-bg')].pop();
   if (sheet) return sheet.click(), true;
+  // Ordem, troca de perfil e categorias (menu lateral).
+  const menu = document.querySelector('.lp-menu-bg') || document.querySelector('.switcher-bg') || document.querySelector('.drawer-bg');
+  if (menu) return menu.click(), true;
   const upnext = document.querySelector('.upnext .pill:not(.primary)');
   if (upnext) return upnext.click(), true;
   const player = document.querySelector('.player');
@@ -162,7 +165,7 @@ function back() {
   );
   if (backs.length) return backs[0].click(), true;
   if (window.__holosHome && window.__holosHome()) {
-    setTimeout(() => focusEl(firstIn(layer())), 120);
+    if (isTV) setTimeout(() => focusEl(firstIn(layer())), 120);
     return true;
   }
   return false;
@@ -254,8 +257,50 @@ function followLayer() {
   }
 }
 
-export function setupTV() {
-  if (!isTV()) return;
+/**
+ * Celular e tablet Android: a interface de toque do iPhone/iPad. Só o que o Android tem de diferente:
+ * o Voltar (botão ou gesto), os ícones claros da barra de status, o segurar e o teclado.
+ */
+function setupTouch() {
+  window.__holosBack = back;
+  if (Capacitor.getPlatform() === 'android') SystemBars.setStyle({ style: 'DARK' }).catch(() => {});
+  // Segurar o dedo: o Android também manda "contextmenu", e o menu abriria duas vezes (as telas já contam
+  // o tempo do toque, como no iOS). Nas caixas de texto ele fica, para colar.
+  document.addEventListener(
+    'contextmenu',
+    (e) => {
+      if (isText(e.target)) return;
+      e.preventDefault();
+      e.stopImmediatePropagation();
+    },
+    true,
+  );
+  // Soltar o dedo depois de segurar não é um toque: sem isto ele cairia no menu que acabou de abrir e o fecharia.
+  let held = 0;
+  document.addEventListener('touchstart', (e) => (held = isText(e.target) ? 0 : Date.now()), { capture: true, passive: true });
+  document.addEventListener('touchmove', () => (held = 0), { capture: true, passive: true });
+  document.addEventListener(
+    'touchend',
+    (e) => {
+      if (held && Date.now() - held > 540 && e.cancelable) e.preventDefault();
+    },
+    { capture: true, passive: false },
+  );
+  // O teclado do Android encolhe a página (o do iOS passa por cima): some com a barra de abas enquanto ele está aberto.
+  let full = { w: 0, h: 0 };
+  const kbd = () => {
+    const w = window.innerWidth;
+    const h = window.innerHeight;
+    if (w !== full.w || h > full.h) full = { w, h };
+    document.documentElement.classList.toggle('kbd', isText(document.activeElement) && h < full.h * 0.8);
+  };
+  kbd();
+  window.addEventListener('resize', kbd);
+}
+
+export function setupDevice() {
+  if (isAndroidTouch) setupTouch();
+  if (!isTV) return;
   document.documentElement.classList.add('tv');
   const vp = document.querySelector('meta[name="viewport"]');
   if (vp) vp.setAttribute('content', 'width=1280, user-scalable=no');

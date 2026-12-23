@@ -1,5 +1,7 @@
 package com.lumen.holostv;
 
+import android.view.HapticFeedbackConstants;
+
 import androidx.activity.result.ActivityResult;
 
 import com.getcapacitor.JSObject;
@@ -25,8 +27,14 @@ public class NativePlayerPlugin extends Plugin {
     @ActivityCallback
     private void done(PluginCall call, ActivityResult r) { PlayerCalls.result(call, r); }
 
+    /** Vibração leve dos toques (a TV não tem). */
     @PluginMethod
-    public void haptic(PluginCall call) { call.resolve(); }
+    public void haptic(PluginCall call) {
+        String style = call.getString("style", "light");
+        getActivity().runOnUiThread(() -> getBridge().getWebView().performHapticFeedback(
+                "light".equals(style) ? HapticFeedbackConstants.KEYBOARD_TAP : HapticFeedbackConstants.LONG_PRESS));
+        call.resolve();
+    }
 
     @PluginMethod
     public void probe(PluginCall call) {

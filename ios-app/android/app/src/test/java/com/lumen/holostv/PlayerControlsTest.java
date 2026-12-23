@@ -5,6 +5,7 @@ import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 
 import android.content.Intent;
+import android.content.pm.PackageManager;
 import android.view.KeyEvent;
 import android.view.View;
 import android.view.ViewGroup;
@@ -18,7 +19,10 @@ import org.junit.Test;
 import org.junit.runner.RunWith;
 import org.robolectric.Robolectric;
 import org.robolectric.RobolectricTestRunner;
+import org.robolectric.RuntimeEnvironment;
+import org.robolectric.shadow.api.Shadow;
 import org.robolectric.shadows.ShadowLooper;
+import org.robolectric.shadows.ShadowPackageManager;
 import org.robolectric.android.controller.ActivityController;
 import org.robolectric.annotation.Config;
 import org.robolectric.annotation.GraphicsMode;
@@ -38,6 +42,8 @@ public class PlayerControlsTest {
     private TextView title;
 
     @Before public void open() {
+        ShadowPackageManager pm = Shadow.extract(RuntimeEnvironment.getApplication().getPackageManager());
+        pm.setSystemFeature(PackageManager.FEATURE_LEANBACK, true);
         Intent in = new Intent().putExtra("url", "http://127.0.0.1:9/filme.mp4").putExtra("title", "Filme");
         ctl = Robolectric.buildActivity(PlayerActivity.class, in).setup();
         a = ctl.get();

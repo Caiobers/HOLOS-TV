@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { DialogHost, NavBar, Options, PersonSwitcher, Spinner, dialog, haptic } from './components/ui.jsx';
-import { isApple } from './lib/device.js';
+import { isTouch } from './lib/device.js';
 import WebPlayer from './components/WebPlayer.jsx';
 import ArtPicker from './components/ArtPicker.jsx';
 import { CastControl, CastPicker } from './components/Cast.jsx';
@@ -935,7 +935,7 @@ export default function App() {
   } else {
     body = (
       <>
-        {tab !== 'Início' && !(tab === 'Minha Lista' && listPage) && !(isApple && (tab === 'Filmes' || tab === 'Séries')) && <h1 className="large-title page">{tab === 'Busca' ? 'Buscar' : tab}</h1>}
+        {tab !== 'Início' && !(tab === 'Minha Lista' && listPage) && !(isTouch && (tab === 'Filmes' || tab === 'Séries')) && <h1 className="large-title page">{tab === 'Busca' ? 'Buscar' : tab}</h1>}
         {tab === 'Início' && <Home ctx={ctx} />}
         {tab === 'Minha Lista' && <MyList ctx={ctx} />}
         {tab === 'Filmes' && <Catalog ctx={ctx} kind="movie" key="movie" target={catTarget.movie} />}
@@ -1008,7 +1008,7 @@ export default function App() {
           current={personId}
           onClose={() => setSwitcher(false)}
           inSettings={tab === 'Ajustes'}
-          onSettings={isApple ? () => (setSwitcher(false), goTab('Ajustes')) : null}
+          onSettings={isTouch ? () => (setSwitcher(false), goTab('Ajustes')) : null}
           onPick={(id) => {
             setSwitcher(false);
             if (id !== personId) {

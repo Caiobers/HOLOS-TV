@@ -29,8 +29,17 @@ final class PlayerCalls {
         i.putExtra("upNext", call.getString("upNext"));
         Integer s = call.getInt("upNextSec");
         i.putExtra("upNextSec", s == null || s <= 0 ? 10 : s);
+        i.putExtra("upNextSeries", call.getString("upNextSeries"));
+        i.putExtra("idleMin", num(call, "idleMin", 0));
+        i.putExtra("subSize", num(call, "subSize", 0));
+        i.putExtra("subColor", num(call, "subColor", 0xFFFFFF));
         i.putExtra("audioLang", call.getString("audioLang"));
         return i;
+    }
+
+    private static int num(PluginCall call, String key, int def) {
+        Integer v = call.getInt(key);
+        return v == null ? def : v;
     }
 
     static void result(PluginCall call, ActivityResult r) {
