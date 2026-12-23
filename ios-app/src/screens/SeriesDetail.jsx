@@ -1,64 +1,14 @@
-import React, { useEffect, useMemo, useState } from 'react';
-import { Art, DetailHero, heroPick, DownloadButton, Icon, Pill, RoundButton, Synopsis, TitleAction, dialog, haptic, useLongPress } from '../components/ui.jsx';
+import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { Art, DetailHero, heroPick, DownloadButton, Icon, RoundButton, Synopsis, TitleAction, dialog, haptic, useLongPress } from '../components/ui.jsx';
 import { askDownload, downloadKey, removeDownload, useDownloads } from '../lib/downloads.js';
 import { epName, nextEpisodeOf, playEpisode, seasonsOf } from '../lib/actions.js';
 import { isFinished } from '../lib/store.js';
 import { nextToWatch } from '../lib/continue.js';
 import { loadInfo } from '../lib/infocache.js';
 import { cachedSynopsis, findSynopsis } from '../lib/art.js';
-import { NativePlayer, isNativeIOS } from '../lib/player.js';
-
-// Duração dos episódios descoberta no aparelho (só séries da Minha Lista), guardada entre aberturas.
-const DUR_KEY = 'holos.epdur';
-const readDur = () => {
-  try {
-    return JSON.parse(localStorage.getItem(DUR_KEY) || '{}');
-  } catch {
-    return {};
-  }
-};
-const toSec = (d) => {
-  if (!d) return 0;
-  if (/^\d+$/.test(String(d))) return Number(d) * 60;
-  const p = String(d).split(':').map(Number);
-  return p.length === 3 ? p[0] * 3600 + p[1] * 60 + p[2] : p.length === 2 ? p[0] * 60 + p[1] : 0;
-};
-const fmtDur = (sec) => {
-  const m = Math.round(sec / 60);
-  if (!m) return '';
-  return m >= 60 ? `${Math.floor(m / 60)}h${String(m % 60).padStart(2, '0')}` : `${m} min`;
-};
-
-/** Para as séries da Minha Lista: pergunta ao AVPlayer a duração dos episódios que o servidor não informa. */
-function useEpisodeDurations(ctx, eps, enabled) {
-  const [durs, setDurs] = useState(readDur);
-  useEffect(() => {
-    if (!enabled || !isNativeIOS() || !eps.length) return;
-    const known = readDur();
-    const todo = eps.filter((e) => !toSec(e.dur) && !known[e.id]);
-    if (!todo.length) return;
-    let alive = true;
-    const run = async () => {
-      while (alive && todo.length) {
-        const e = todo.shift();
-        try {
-          const r = await NativePlayer.probe({ url: ctx.api.episodeUrl(e.id, e.ext) });
-          if (r && r.duration > 0) {
-            const all = { ...readDur(), [e.id]: Math.round(r.duration) };
-            localStorage.setItem(DUR_KEY, JSON.stringify(all));
-            if (alive) setDurs(all);
-          }
-        } catch {}
-      }
-    };
-    run();
-    run();
-    return () => {
-      alive = false;
-    };
-  }, [enabled, eps]);
-  return durs;
-}
+import { isNativeIOS } from '../lib/player.js';
+import { fmtDur, seasonSummary, toSec } from '../lib/durations.js';
+import { useEpTimes, useFocusTimes } from '../lib/epTimes.js';
 
 /** Página da série: temporadas e episódios (get_series_info), com progresso por episódio. */
 export default function SeriesDetail({ ctx, item, onClose }) {
@@ -105,7 +55,13 @@ export default function SeriesDetail({ ctx, item, onClose }) {
   const back = (Array.isArray(info.backdrop_path) && info.backdrop_path[0]) || item.backdrop || info.cover;
   const cur = seasons.find((s) => s.n === season);
   const fresh = new Set((ctx.newEps[item.id] || []).map((e) => e.id));
-  const durs = useEpisodeDurations(ctx, cur ? cur.eps : [], ctx.inList(item));
+  const times = useEpTimes();
+  useFocusTimes(seasons, season, ctx.inList(item));
+  // Tempo do episódio: o do servidor, o lido do vídeo ou o de quando foi assistido.
+  const durOf = (e) => {
+    const eh = ctx.pdata.history['ep:' + e.id];
+    return toSec(e.dur) || times[e.id] || (eh && eh.dur) || 0;
+  };
   const r = ctx.pdata.ratings['series:' + item.id] || 0;
 
   const sItem = { ...item, wide: back || '' };
@@ -180,21 +136,16 @@ export default function SeriesDetail({ ctx, item, onClose }) {
         </div>
         {seasons.length > 0 && (
           <div className="season-row">
-            <div className="row-gap scroll-x">
-              {seasons.map((s) => (
-                <Pill key={s.n} on={s.n === season} onClick={() => setSeason(s.n)}>
-                  Temporada {s.n}
-                </Pill>
-              ))}
-            </div>
+            <SeasonPicker seasons={seasons} season={season} onPick={setSeason} durOf={durOf} seen={(e) => isFinished(ctx.pdata.history['ep:' + e.id])} />
             {isNativeIOS() && cur && cur.eps.length > 0 && <SeasonDownload n={cur.n} eps={cur.eps} dls={dls} onStart={() => askDownload(ctx.api, cur.eps.map(epEntry))} />}
+            {cur && <span className="season-sum">{seasonSummary(cur.eps, durOf)}</span>}
           </div>
         )}
         <div className="eps">
           {cur &&
             cur.eps.map((e) => (
                <EpRow
-                 key={e.id} ctx={ctx} item={item} e={e} isNew={fresh.has(e.id)} durSec={toSec(e.dur) || durs[e.id] || 0}
+                 key={e.id} ctx={ctx} item={item} e={e} isNew={fresh.has(e.id)} durSec={durOf(e)}
                  onPlay={(eh) => playEpisode(ctx, sItem, e, eh && !isFinished(eh) ? eh.pos : 0)}
                  dl={isNativeIOS() ? dls[downloadKey('ep', e.id)] || null : undefined}
                  onDownload={() => queueEp(e)}
@@ -203,6 +154,70 @@ export default function SeriesDetail({ ctx, item, onClose }) {
             ))}
         </div>
       </div>
+    </div>
+  );
+}
+
+/** Pílula com a temporada atual; tocar abre o menu para trocar. Com uma temporada só, é apenas o nome. */
+function SeasonPicker({ seasons, season, onPick, durOf, seen }) {
+  const [open, setOpen] = useState(false);
+  const menu = useRef(null);
+  // Lista longa rola dentro do menu, que abre já na temporada atual. Sem espaço embaixo, abre para cima.
+  useLayoutEffect(() => {
+    const m = menu.current;
+    if (!open || !m) return;
+    const r = m.parentElement.getBoundingClientRect();
+    const below = window.innerHeight - r.bottom - 34;
+    const above = r.top - 70;
+    const up = below < Math.min(m.scrollHeight, 220) && above > below;
+    m.classList.toggle('up', up);
+    m.style.maxHeight = `${Math.max(160, Math.min(up ? above : below, 384))}px`;
+    const on = m.querySelector('.on');
+    if (on) m.scrollTop = on.offsetTop - (m.clientHeight - on.offsetHeight) / 2;
+  }, [open]);
+  useEffect(() => {
+    if (!open) return;
+    const esc = (ev) => ev.key === 'Escape' && setOpen(false);
+    window.addEventListener('keydown', esc);
+    return () => window.removeEventListener('keydown', esc);
+  }, [open]);
+  if (seasons.length < 2) return <span className="pill sp-pill one">Temporada {season}</span>;
+  return (
+    <div className={'sp' + (open ? ' open' : '')}>
+      <button className="pill sp-pill" onClick={() => (haptic('light'), setOpen(!open))} aria-haspopup="menu" aria-expanded={open}>
+        Temporada {season} <Icon name="chevronDown" size={15} />
+      </button>
+      {open && (
+        <>
+          <div className="sp-out" onClick={() => setOpen(false)} />
+          <div className="sp-menu" role="menu" ref={menu}>
+            {seasons.map((s) => {
+              const n = s.eps.filter(seen).length;
+              const all = n > 0 && n === s.eps.length;
+              return (
+                <button
+                  key={s.n}
+                  role="menuitemradio"
+                  aria-checked={s.n === season}
+                  className={'sp-row' + (s.n === season ? ' on' : '')}
+                  onClick={() => {
+                    haptic('light');
+                    onPick(s.n);
+                    setOpen(false);
+                  }}
+                >
+                  <span className="sp-check">{s.n === season && <Icon name="check" size={18} />}</span>
+                  <span className="sp-text">
+                    <b>Temporada {s.n}</b>
+                    <span className="muted small">{seasonSummary(s.eps, durOf)}</span>
+                  </span>
+                  {n > 0 && <span className={'sp-seen' + (all ? ' all' : '')}>{all ? 'Assistida' : `${n} de ${s.eps.length}`}</span>}
+                </button>
+              );
+            })}
+          </div>
+        </>
+      )}
     </div>
   );
 }
@@ -260,7 +275,7 @@ function EpRow({ ctx, item, e, isNew, onPlay, durSec, dl, onDownload, onMark }) 
         </div>
         <div className="muted small">
           {isNew && <span className="ep-new">Novo</span>}
-          {fmtDur(durSec || (eh && eh.dur) || 0)}
+          {fmtDur(durSec)}
         </div>
         {e.plot && <div className="ep-plot muted small">{e.plot}</div>}
       </div>

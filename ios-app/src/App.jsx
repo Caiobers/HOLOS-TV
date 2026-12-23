@@ -16,6 +16,7 @@ import { catMaxAge } from './lib/store.js';
 import { idbClear } from './lib/idb.js';
 import { isAdultCat, isAdultTitle, makeApi } from './lib/xtream.js';
 import { checkNewEpisodes, followedSeries, newEpisodesFor } from './lib/newEps.js';
+import { useListTimes, whilePlaying } from './lib/epTimes.js';
 import { findArt } from './lib/art.js';
 import { saveSubChoice, subsOpts, lookOpts } from './lib/subs.js';
 import { markDel, syncNow, lanState } from './lib/lansync.js';
@@ -328,6 +329,10 @@ export default function App() {
 
   const cont = useContinue({ api, pdata, cat, tick: epsTick });
 
+  // Tempos dos episódios das séries da Minha Lista, lidos aos poucos (ocultas ou travadas ficam de fora).
+  const listSeries = pdata && cat ? pdata.myList.filter((k) => k.startsWith('series:') && cat.byKey.has(k)).map((k) => k.slice(7)).join(',') : '';
+  useListTimes({ api, account, ids: listSeries, tick: epsTick });
+
   const inList = (it) => !!pdata && pdata.myList.some((k) => k === S.itemKey(it));
   const toggleList = (it) => {
     const k = S.itemKey(it);
@@ -539,6 +544,10 @@ export default function App() {
   };
 
   const play = useCallback(
+    (req) => whilePlaying(() => playNow(req)),
+    [prefs.engine, prefs.idleMin, saveProgress, afterPlay, say, api],
+  );
+  const playNow = useCallback(
     async ({ sources, title, startAt = 0, live = false, meta = null, asked = false, cast = false, here = false }) => {
       // Como no Android: com progresso salvo, pergunta "Retomar 1:02:15" ou "Assistir do começo" antes de tocar.
       if (!live && !asked && startAt > 30) {
@@ -592,7 +601,8 @@ export default function App() {
           }
         } catch {}
       }
-      const vlc = async (url, isLive, handoff = !isLive, at = startAt) => {
+      const vlc = (...a) => whilePlaying(() => vlcNow(...a)); // também é chamado direto, pelo card de transmitir
+      const vlcNow = async (url, isLive, handoff = !isLive, at = startAt) => {
         let sub;
         try {
           sub = await VlcPlayer.addListener('progress', (d) => !isLive && saveProgress(meta, d));
@@ -862,7 +872,7 @@ export default function App() {
       try {
         await idbClear();
       } catch {}
-      ['holos.infoIdx', 'holos.epdur'].forEach((k) => localStorage.removeItem(k));
+      ['holos.infoIdx', 'holos.epdur', 'holos.epdurFail'].forEach((k) => localStorage.removeItem(k));
       for (let i = localStorage.length - 1; i >= 0; i--) {
         const k = localStorage.key(i);
         if (!k || !k.startsWith('holos.p.')) continue;

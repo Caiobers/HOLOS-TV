@@ -12,6 +12,14 @@ export function playMovie(ctx, m, startAt = 0, opts = {}) {
   });
 }
 
+/** Duração do servidor: "00:42:10"; vazia ou zerada, usa duration_secs. */
+const epDur = (info) => {
+  if (!info) return '';
+  if (/[1-9]/.test(info.duration || '')) return info.duration;
+  const s = Math.round(Number(info.duration_secs)) || 0;
+  return s > 0 ? [s / 3600, (s / 60) % 60, s % 60].map((x) => String(Math.floor(x)).padStart(2, '0')).join(':') : '';
+};
+
 /** Temporadas e episódios de um get_series_info, já em ordem. */
 export function seasonsOf(data) {
   const eps = (data && data.episodes) || {};
@@ -28,7 +36,7 @@ export function seasonsOf(data) {
           ext: e.container_extension || 'mp4',
           img: (e.info && e.info.movie_image) || '',
           plot: (e.info && e.info.plot) || '',
-          dur: (e.info && e.info.duration) || '',
+          dur: epDur(e.info),
         }))
         .sort((a, b) => a.episode - b.episode),
     }));

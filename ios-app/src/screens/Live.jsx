@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { ChannelLogo, Hold, Icon, LupaField, matchWords } from '../components/ui.jsx';
 import { playLive, recentChannels } from '../lib/actions.js';
+import { holdTimes } from '../lib/epTimes.js';
 import { isNativeIOS, kindOf, liveSources } from '../lib/player.js';
 
 // EPG curto por canal, buscado só quando precisa.
@@ -85,6 +86,7 @@ function Preview({ ctx, ch, paused, onFull }) {
     if (!el || !ch) return;
     setErr(false);
     setShown(false);
+    const release = holdTimes(); // a prévia usa a conexão da conta
     const onPlay = () => setShown(true);
     el.addEventListener('playing', onPlay);
     let hls;
@@ -107,6 +109,7 @@ function Preview({ ctx, ch, paused, onFull }) {
     }
     return () => {
       alive = false;
+      release();
       el.removeEventListener('error', onErr);
       el.removeEventListener('playing', onPlay);
       if (hls) hls.destroy();

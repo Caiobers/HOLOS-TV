@@ -1,4 +1,5 @@
 import Foundation
+import Network
 import UIKit
 import Capacitor
 
@@ -16,6 +17,9 @@ public class HolosVlcPlugin: CAPPlugin, CAPBridgedPlugin {
         CAPPluginMethod(name: "stop", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "available", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "proxy", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "duration", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "cancelDuration", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "network", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "download", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "cancelDownload", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "removeDownload", returnType: CAPPluginReturnPromise),
@@ -211,6 +215,40 @@ public class HolosVlcPlugin: CAPPlugin, CAPBridgedPlugin {
                 call.reject("Proxy local indisponível")
             }
         }
+    }
+
+    // MARK: Tempo dos episódios (sem tocar)
+
+    /// { url, userAgent } → { duration } em segundos. Lê só o cabeçalho do vídeo, em qualquer formato.
+    @objc func duration(_ call: CAPPluginCall) {
+        guard let raw = call.getString("url"), let url = URL(string: raw) else { return call.reject("URL inválida") }
+        let ua = call.getString("userAgent") ?? "VLC/3.0.20 LibVLC/3.0.20"
+        HolosProxy.shared.local(for: url, userAgent: ua) { local in
+            DispatchQueue.main.async {
+                guard let local = local else { return call.reject("Proxy local indisponível") }
+                HolosDuration.read(local) { sec in
+                    if sec > 0 { call.resolve(["duration": sec]) } else { call.reject("Sem duração") }
+                }
+            }
+        }
+    }
+
+    @objc func cancelDuration(_ call: CAPPluginCall) {
+        DispatchQueue.main.async {
+            HolosDuration.cancel()
+            call.resolve()
+        }
+    }
+
+    /// { wifi }: há internet por uma rede que não é a do celular nem um roteador pessoal.
+    @objc func network(_ call: CAPPluginCall) {
+        let monitor = NWPathMonitor()
+        monitor.pathUpdateHandler = { path in
+            monitor.pathUpdateHandler = nil
+            monitor.cancel()
+            call.resolve(["wifi": path.status == .satisfied && !path.isExpensive && !path.isConstrained])
+        }
+        monitor.start(queue: DispatchQueue.global(qos: .utility))
     }
 
     @objc func play(_ call: CAPPluginCall) {
