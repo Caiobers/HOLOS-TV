@@ -11,13 +11,16 @@ export const VlcPlayer = registerPlugin('VlcPlayer');
 
 export const isNativeIOS = () => Capacitor.getPlatform() === 'ios';
 
+/** Holos TV Pro (Android TV): VlcPlayer/NativePlayer tocam no Media3 (android/app/.../PlayerActivity.java). */
+export const isNativeAndroid = () => Capacitor.getPlatform() === 'android';
+
 /** O que este aparelho consegue tocar por cada caminho. Mostrado em Ajustes. */
 export async function capabilities() {
   const v = document.createElement('video');
   const nativeHls = !!v.canPlayType('application/vnd.apple.mpegurl');
   const mse = typeof window.MediaSource !== 'undefined';
   const mms = typeof window.ManagedMediaSource !== 'undefined';
-  return { nativeHls, mse, mms, nativePlugin: isNativeIOS() };
+  return { nativeHls, mse, mms, nativePlugin: isNativeIOS() || isNativeAndroid() };
 }
 
 /**
