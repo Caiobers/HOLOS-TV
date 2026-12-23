@@ -414,7 +414,7 @@ public final class LiveScreen implements Screen {
                             load();
                         });
                     })
-                }));
+                }).red(1));
     }
 
     /** Mostra a lista de categorias (completa ou filtrada) mantendo a categoria atual marcada. */
@@ -638,23 +638,10 @@ public final class LiveScreen implements Screen {
         return true;
     }
 
-    /** Segurar OK num canal: favoritar ou ocultar. */
     private void chanMenu(int pos) {
         Media m = at(pos);
         if (m == null) return;
-        boolean fav = favs.contains(m.skey);
-        host.openPopup(new OptionsScreen(c, host, m.title, null,
-                new String[] {fav ? "Remover dos favoritos" : "Favoritar", "Ocultar canal"},
-                new Runnable[] {
-                    () -> toggleFav(pos),
-                    () -> Bg.run(() -> {
-                        Db.get(c).setHidden(Db.LIVE, "item", m.skey, m.title, true);
-                        Bg.ui(() -> {
-                            host.hint(m.title + " foi ocultado. Para ver de novo: Ajustes › Filtrar conteúdo.");
-                            loadChannels();
-                        });
-                    })
-                }));
+        TitleMenu.channel(c, host, m, Db.CAT_RECENT.equals(currentCid), () -> favChanged(m, Db.get(c).isFav(m.skey)), this::loadChannels);
     }
 
     private void toggleFav(int pos) {
@@ -663,14 +650,18 @@ public final class LiveScreen implements Screen {
         Bg.run(() -> {
             boolean on = Db.get(c).toggleFav(m.skey, Db.LIVE);
             Bg.ui(() -> {
-                if (on) favs.add(m.skey);
-                else favs.remove(m.skey);
-                chanAdapter.notifyDataSetChanged();
-                markFav(m);
+                favChanged(m, on);
                 host.hint(on ? "★  " + m.title + " nos favoritos" : m.title + " saiu dos favoritos");
-                if (Db.CAT_FAV.equals(currentCid)) loadChannels();
             });
         });
+    }
+
+    private void favChanged(Media m, boolean on) {
+        if (on) favs.add(m.skey);
+        else favs.remove(m.skey);
+        chanAdapter.notifyDataSetChanged();
+        markFav(m);
+        if (Db.CAT_FAV.equals(currentCid)) loadChannels();
     }
 
     // ---------- adapters ----------
@@ -700,7 +691,7 @@ public final class LiveScreen implements Screen {
             }
             String[] it = items.get(pos);
             boolean cur = it[0].equals(currentCid);
-            t.setText(favCats.contains(it[0]) ? "★  " + it[1] : it[1]);
+            t.setText(favCats.contains(it[0]) ? Theme.starred(it[1]) : it[1]);
             // Categoria aberta em amarelo; o foco é o vidro do seletor (assim dá para ver os dois).
             t.setTextColor(cur ? Theme.CURRENT : Theme.TEXT2);
             t.setTypeface(cur ? Theme.BOLD : Theme.MED);
@@ -771,7 +762,7 @@ public final class LiveScreen implements Screen {
             LinearLayout.LayoutParams nl = new LinearLayout.LayoutParams(0, -2, 1f);
             nl.leftMargin = Theme.dp(10);
             row.addView(texts, nl);
-            TextView star = Theme.text(ctx, "★", Theme.T_BODY, 0xFFFFD60A, Theme.BOLD);
+            TextView star = Theme.text(ctx, "★", Theme.T_BODY, Theme.TEXT, Theme.BOLD);
             row.addView(star);
             row.setTag(new View[] {num, logo, name, star, now, ini, bar, next});
             return row;

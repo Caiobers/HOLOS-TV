@@ -43,9 +43,8 @@ public final class PinScreen implements Screen {
         panel.setBackground(Theme.glass(0xCC16161B, Theme.RIM, Theme.R_PANEL));
         panel.setClipChildren(false);
         panel.setClipToPadding(false);
-        panel.addView(Theme.eyebrow(c, "Controle parental"));
-        title = Theme.text(c, titleText, Theme.T_TITLE + 3, Theme.TEXT, Theme.BOLD);
-        panel.addView(title, lp(10));
+        title = Theme.text(c, titleText, Theme.T_TITLE + 2, Theme.TEXT, Theme.BOLD);
+        panel.addView(title, lp(0));
         sub = Theme.text(c, subText == null ? "" : subText, Theme.T_CAPTION + 1, Theme.TEXT2, Theme.MED);
         panel.addView(sub, lp(8));
         dots = new LinearLayout(c);

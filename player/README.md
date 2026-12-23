@@ -46,6 +46,7 @@ Componentes (`design/`):
 - `Shelf`: fileira horizontal com rolagem animada e memória de foco (volta ao último card visitado).
 - `Cards`: pôster 2:3, card 16:9 com progresso e "faltam X min", card de canal com logotipo e programa atual.
 - `Ambient`: fundo com iluminação ambiente tingida pela cor da arte em destaque.
+- Regras visuais: estrelas sempre brancas, seleção em amarelo suave (`Theme.CURRENT`), liga/desliga numa pílula só (`GlassButton.toggle`), voltar como "‹ Título", duração "1h 20 min" (`Cards.duration`), remover/ocultar em vermelho.
 - `Art`: arte gerada por código para os dados de exemplo (0 KB de imagens).
 
 ## Arquitetura de pastas
@@ -64,6 +65,7 @@ player/
     │   ├── LiveScreen.java        ← categorias | canais | prévia com agora/a seguir
     │   ├── CatalogScreen.java     ← Filmes e Séries: categorias + grade de pôsteres
     │   ├── SeriesScreen.java      ← temporadas e episódios
+    │   ├── SeasonMenu.java        ← menu de temporadas em pílula
     │   ├── SearchScreen.java      ← teclado em grade + resultados enquanto digita
     │   └── SettingsScreen.java    ← listas (perfis), cadastro, atualizar, formato
     ├── data/                      ← dados e cache local

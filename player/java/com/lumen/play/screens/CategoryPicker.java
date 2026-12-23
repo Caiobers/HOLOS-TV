@@ -51,12 +51,8 @@ public final class CategoryPicker implements Screen {
         col.setPadding(Theme.dp(Theme.EDGE), Theme.dp(40), Theme.dp(Theme.EDGE), Theme.dp(28));
         root.addView(col, new FrameLayout.LayoutParams(Theme.dp(620), -1, Gravity.CENTER_HORIZONTAL));
 
-        col.addView(Theme.text(c, "Categorias no Início", Theme.T_LARGE, Theme.TEXT, Theme.BOLD));
-        TextView sub = Theme.text(c, "OK marca ★ e a categoria vira uma fileira no Início. Voltar fecha.", Theme.T_BODY, Theme.TEXT2, Theme.REG);
-        sub.setSingleLine(false);
-        LinearLayout.LayoutParams sl = new LinearLayout.LayoutParams(-1, -2);
-        sl.topMargin = Theme.dp(6);
-        col.addView(sub, sl);
+        col.addView(Theme.sheetHead(c, "Categorias no Início", "OK marca ★ e a categoria vira uma fileira no Início. Voltar fecha.", 480),
+                new LinearLayout.LayoutParams(-1, -2));
 
         LinearLayout row = new LinearLayout(c);
         row.setClipChildren(false);
@@ -73,6 +69,7 @@ public final class CategoryPicker implements Screen {
         }
         LinearLayout.LayoutParams rl = new LinearLayout.LayoutParams(-2, -2);
         rl.topMargin = Theme.dp(18);
+        rl.gravity = Gravity.CENTER_HORIZONTAL;
         col.addView(row, rl);
 
         list = new ListView(c);
@@ -89,8 +86,6 @@ public final class CategoryPicker implements Screen {
             list.setSelection(0);
         });
         LinearLayout panel = CatSearch.column(c, search, list);
-        // A dica de "segure OK" da coluna não vale aqui.
-        panel.removeViewAt(panel.getChildCount() - 1);
         LinearLayout.LayoutParams pl = new LinearLayout.LayoutParams(-1, 0, 1f);
         pl.topMargin = Theme.dp(16);
         col.addView(panel, pl);
@@ -159,7 +154,7 @@ public final class CategoryPicker implements Screen {
             }
             String[] it = items.get(pos);
             boolean f = on.contains(it[0]);
-            t.setText((f ? "★  " : "☆  ") + it[1]);
+            t.setText(f ? Theme.starred(it[1]) : "☆  " + it[1]);
             t.setTextColor(f ? Theme.TEXT : Theme.TEXT2);
             t.setTypeface(f ? Theme.BOLD : Theme.MED);
             return t;

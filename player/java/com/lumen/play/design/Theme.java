@@ -118,10 +118,44 @@ public final class Theme {
 
     public static GradientDrawable glass() { return glass(GLASS, RIM, R_PILL); }
 
-    /** Amarelo da categoria aberta (só o texto, sem contorno, quando o seletor está em outra coluna). */
-    public static final int CURRENT = 0xFFFFD60A;
+    /** Amarelo suave do que está escolhido, ex.: a categoria aberta (só o texto, quando o seletor está em outra coluna). */
+    public static final int CURRENT = 0xFFF3D58A;
+    /** Amarelo dos selos ("Novo episódio", "Assistida"). */
+    public static final int ACCENT = 0xFFF5C542;
+    /** Ação que apaga, remove ou oculta: em repouso e sobre o botão branco em foco. */
+    public static final int DANGER = 0xFFFF453A, DANGER_ON_LIGHT = 0xFFD70015;
     /** Texto sobre o amarelo. */
     public static final int ON_ACCENT = 0xFF1A1400;
+
+    /** "★  Nome": a estrela é sempre branca, mesmo quando o nome está em amarelo. */
+    public static CharSequence starred(String name) {
+        android.text.SpannableString s = new android.text.SpannableString("★  " + name);
+        s.setSpan(new android.text.style.ForegroundColorSpan(TEXT), 0, 1, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        return s;
+    }
+
+    /** Cabeçalho igual em todas as janelas: título centralizado e, embaixo, a explicação (null = sem). */
+    public static android.widget.LinearLayout sheetHead(Context c, CharSequence title, CharSequence sub, int widthDp) {
+        android.widget.LinearLayout h = new android.widget.LinearLayout(c);
+        h.setOrientation(android.widget.LinearLayout.VERTICAL);
+        h.setGravity(android.view.Gravity.CENTER_HORIZONTAL);
+        TextView t = text(c, title, T_TITLE + 2, TEXT, BOLD);
+        t.setSingleLine(false);
+        t.setMaxLines(3);
+        t.setGravity(android.view.Gravity.CENTER_HORIZONTAL);
+        t.setMaxWidth(dp(widthDp));
+        h.addView(t, new android.widget.LinearLayout.LayoutParams(-2, -2));
+        if (sub != null) {
+            TextView s = text(c, sub, T_CAPTION + 1, TEXT2, MED);
+            s.setSingleLine(false);
+            s.setGravity(android.view.Gravity.CENTER_HORIZONTAL);
+            s.setMaxWidth(dp(widthDp));
+            android.widget.LinearLayout.LayoutParams l = new android.widget.LinearLayout.LayoutParams(-2, -2);
+            l.topMargin = dp(6);
+            h.addView(s, l);
+        }
+        return h;
+    }
 
     /**
      * Seletor de lista que só aparece com a lista em foco: o contorno fica apenas onde o seletor do controle está,

@@ -449,37 +449,8 @@ public final class HomeScreen implements Screen {
                 else if (kind == 4 || kind == 10) host.openSeries(fm);
                 else host.playChannel(cid == null ? Db.CAT_ALL : cid, fm.id);
             });
-            if (kind == 2 && Db.CAT_FAV.equals(cid)) slot.card.setOnLongClickListener(v -> {
-                host.openPopup(new ConfirmScreen(c, host, "Deseja remover " + fm.title + " dos Favoritos?", "Remover", () ->
-                        Bg.run(() -> {
-                            if (Db.get(c).isFav(fm.skey)) Db.get(c).toggleFav(fm.skey, Db.LIVE);
-                            Bg.ui(() -> {
-                                host.hint(fm.title + " saiu dos Favoritos");
-                                reload();
-                            });
-                        })));
-                return true;
-            });
-            if (kind == 2 && Db.CAT_RECENT.equals(cid)) slot.card.setOnLongClickListener(v -> {
-                boolean fav = Db.get(c).isFav(fm.skey);
-                host.openPopup(new OptionsScreen(c, host, fm.title, null,
-                        new String[] {"Remover do Histórico", fav ? "Remover dos Favoritos" : "Favoritar"},
-                        new Runnable[] {
-                            () -> Bg.run(() -> {
-                                Db.get(c).removeHistory(fm.skey);
-                                Bg.ui(() -> {
-                                    host.hint(fm.title + " saiu do histórico");
-                                    reload();
-                                });
-                            }),
-                            () -> Bg.run(() -> {
-                                boolean on = Db.get(c).toggleFav(fm.skey, Db.LIVE);
-                                Bg.ui(() -> {
-                                    host.hint(on ? "★  " + fm.title + " nos Favoritos" : fm.title + " saiu dos Favoritos");
-                                    reload();
-                                });
-                            })
-                        }));
+            if (kind == 1 || kind == 2) slot.card.setOnLongClickListener(v -> {
+                TitleMenu.channel(c, host, fm, Db.CAT_RECENT.equals(cid), this::reload, this::reload);
                 return true;
             });
             if (kind == 0) slot.card.setOnLongClickListener(v -> {
@@ -571,8 +542,10 @@ public final class HomeScreen implements Screen {
             // Só a capa em pé: inteira à direita, na altura da tela, em vez de esticada e borrada na tela toda.
             target.setScaleType(m.backdrop == null && bmp.getHeight() > bmp.getWidth()
                     ? android.widget.ImageView.ScaleType.FIT_END : android.widget.ImageView.ScaleType.CENTER_CROP);
+            boolean tall = m.backdrop == null && bmp.getHeight() > bmp.getWidth();
+            if (tall) target.setBackgroundColor(Theme.BG);
+            target.setForeground(tall ? coverEdge(bmp) : null);
             target.setImageBitmap(bmp);
-            target.setAlpha(target == backs[front] ? target.getAlpha() : target.getAlpha());
             host.setAmbient(Images.ambient(bmp));
         });
     }
@@ -620,6 +593,16 @@ public final class HomeScreen implements Screen {
 
     // ---------- destaque ----------
 
+    /** Só a capa em pé no destaque: a borda esquerda dela se dissolve no fundo, em vez de terminar numa linha reta. */
+    private android.graphics.drawable.Drawable coverEdge(android.graphics.Bitmap b) {
+        int w = c.getResources().getDisplayMetrics().widthPixels, h = c.getResources().getDisplayMetrics().heightPixels;
+        float scale = Math.min(w / (float) b.getWidth(), h / (float) b.getHeight());
+        int edge = w - Math.round(b.getWidth() * scale), half = Math.max(1, Math.round(b.getWidth() * scale * 0.45f));
+        GradientDrawable g = new GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,
+                new int[] {Theme.BG, 0xB30A0A0C, 0x000A0A0C});
+        return new android.graphics.drawable.InsetDrawable(g, Math.max(0, edge - 1), 0, Math.max(0, w - edge - half), 0);
+    }
+
     private void showHero(int index, int dir) {
         int n = featured.size();
         if (n == 0) return;
@@ -630,12 +613,14 @@ public final class HomeScreen implements Screen {
         if (dir == 0) {
             backs[front].setBackground(art);
             backs[front].setImageDrawable(null);
+            backs[front].setForeground(null);
             bindInfo(m);
             if (real) loadHeroArt(m, backs[front]);
         } else {
             int back = 1 - front;
             backs[back].setBackground(art);
             backs[back].setImageDrawable(null);
+            backs[back].setForeground(null);
             if (real) loadHeroArt(m, backs[back]);
             backs[back].setAlpha(0f);
             backs[back].setScaleX(1.04f);

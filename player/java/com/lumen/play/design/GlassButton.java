@@ -15,7 +15,7 @@ public class GlassButton extends TextView {
     private final GradientDrawable bg;
     private ValueAnimator va;
     private float amt;
-    private boolean on;
+    private boolean on, dim, danger;
 
     public GlassButton(Context c, CharSequence label) {
         super(c);
@@ -36,9 +36,9 @@ public class GlassButton extends TextView {
 
     private void setAmt(float a) {
         amt = a;
-        bg.setColor(Theme.lerp(on ? 0x8CFFFFFF : 0x40FFFFFF, 0xFFFFFFFF, a));
-        bg.setStroke(on ? Theme.dp(1.5f) : Theme.hairline(), Theme.lerp(on ? 0xFFFFFFFF : 0x2EFFFFFF, 0xFFFFFFFF, a));
-        int fg = Theme.lerp(Theme.TEXT, Theme.ON_LIGHT, a);
+        bg.setColor(Theme.lerp(on ? 0x8CFFFFFF : dim ? 0x0DFFFFFF : 0x40FFFFFF, 0xFFFFFFFF, a));
+        bg.setStroke(on ? Theme.dp(1.5f) : Theme.hairline(), Theme.lerp(on ? 0xFFFFFFFF : dim ? 0x12FFFFFF : 0x2EFFFFFF, 0xFFFFFFFF, a));
+        int fg = danger ? Theme.lerp(Theme.DANGER, Theme.DANGER_ON_LIGHT, a) : Theme.lerp(dim ? 0x80FFFFFF : Theme.TEXT, Theme.ON_LIGHT, a);
         setTextColor(fg);
         for (android.graphics.drawable.Drawable d : getCompoundDrawablesRelative()) if (d != null) d.setTint(fg);
     }
@@ -58,6 +58,16 @@ public class GlassButton extends TextView {
         return this;
     }
 
+    /** Ícone à direita do texto (ex.: a seta de um menu). */
+    public GlassButton iconEnd(String svg, int sizeDp) {
+        android.graphics.drawable.Drawable d = Icons.get(svg);
+        d.setBounds(0, 0, Theme.dp(sizeDp), Theme.dp(sizeDp));
+        setCompoundDrawablesRelative(null, null, d, null);
+        setCompoundDrawablePadding(Theme.dp(6));
+        setAmt(amt);
+        return this;
+    }
+
     /** Estado ligado (ex.: "Gostei" marcado): vidro mais claro e borda branca. */
     public void setOn(boolean v) {
         on = v;
@@ -65,6 +75,21 @@ public class GlassButton extends TextView {
     }
 
     public boolean isOn() { return on; }
+
+    /** Ligar/desligar numa pílula só: "✓ Ligado", ou "Desligado" meio apagado e fosco. */
+    public GlassButton toggle(boolean v) {
+        dim = !v;
+        setText(v ? "\u2713\u2002Ligado" : "Desligado");
+        setAmt(amt);
+        return this;
+    }
+
+    /** Ação que apaga, remove ou oculta: texto vermelho. */
+    public GlassButton danger() {
+        danger = true;
+        setAmt(amt);
+        return this;
+    }
 
     @Override
     protected void onFocusChanged(boolean focused, int direction, Rect previous) {

@@ -5,7 +5,6 @@ import android.view.Gravity;
 import android.view.View;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
-import android.widget.TextView;
 
 import com.lumen.play.design.GlassButton;
 import com.lumen.play.design.GlassField;
@@ -34,8 +33,7 @@ public final class InputScreen implements Screen {
         panel.setClipToPadding(false);
         panel.setPadding(Theme.dp(40), Theme.dp(32), Theme.dp(40), Theme.dp(30));
         panel.setBackground(Theme.glass(0xF016161B, Theme.RIM, Theme.R_PANEL));
-        TextView t = Theme.text(c, title, Theme.T_TITLE + 2, Theme.TEXT, Theme.BOLD);
-        panel.addView(t, new LinearLayout.LayoutParams(-2, -2));
+        panel.addView(Theme.sheetHead(c, title, null, 380), new LinearLayout.LayoutParams(-2, -2));
         boolean pw = (inputType & android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD) != 0;
         field = new GlassField(c, hint, pw);
         field.setInputType(inputType);

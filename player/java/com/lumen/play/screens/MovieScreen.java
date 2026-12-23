@@ -157,11 +157,7 @@ public final class MovieScreen implements Screen {
         StringBuilder s = new StringBuilder();
         if (m.year != null) s.append(m.year);
         if (m.genre != null) s.append(s.length() > 0 ? "  ·  " : "").append(m.genre);
-        if (m.durationMin > 0) {
-            s.append(s.length() > 0 ? "  ·  " : "");
-            if (m.durationMin >= 60) s.append(m.durationMin / 60).append(" h ");
-            s.append(m.durationMin % 60).append(" min");
-        }
+        if (m.durationMin > 0) s.append(s.length() > 0 ? "  ·  " : "").append(com.lumen.play.design.Cards.duration(m.durationMin));
         if (m.rating != null) s.append(s.length() > 0 ? "  ·  " : "").append("★ ").append(m.rating);
         if (m.age != null) s.append(s.length() > 0 ? "  ·  " : "").append(m.age.equals("L") ? "Livre" : m.age + " anos");
         meta.setText(s);

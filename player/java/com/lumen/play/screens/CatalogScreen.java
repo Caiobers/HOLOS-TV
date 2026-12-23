@@ -263,7 +263,7 @@ public final class CatalogScreen implements Screen {
         if (m == null) return;
         boolean fav = favs.contains(m.skey);
         String q = fav ? "Deseja remover " + m.title + " da Minha Lista?" : "Deseja adicionar " + m.title + " à Minha Lista?";
-        host.openPopup(new ConfirmScreen(c, host, q, fav ? "Remover" : "Adicionar", () -> toggleFav(pos)));
+        host.openPopup(new ConfirmScreen(c, host, q, fav ? "Remover" : "Adicionar", fav, () -> toggleFav(pos)));
     }
 
     private void activate(View cell) {
@@ -360,7 +360,7 @@ public final class CatalogScreen implements Screen {
                             load();
                         });
                     })
-                }));
+                }).red(1));
     }
 
     /** Mostra a lista de categorias (completa ou filtrada) mantendo a categoria atual marcada. */
@@ -521,7 +521,7 @@ public final class CatalogScreen implements Screen {
             }
             String[] it = items.get(pos);
             boolean cur = it[0].equals(currentCid);
-            t.setText(favCats.contains(it[0]) ? "★  " + it[1] : it[1]);
+            t.setText(favCats.contains(it[0]) ? Theme.starred(it[1]) : it[1]);
             t.setTextColor(cur ? Theme.CURRENT : Theme.TEXT2);
             t.setTypeface(cur ? Theme.BOLD : Theme.MED);
             return t;
@@ -593,7 +593,7 @@ public final class CatalogScreen implements Screen {
             boolean isNew = newSids.contains(cu.getString(Db.C_SID));
             if (isNew) badge = "Novo episódio";
             h.badge.setTextColor(isNew ? Theme.ON_ACCENT : Theme.TEXT);
-            h.badge.setBackground(isNew ? Theme.round(Theme.CURRENT, Theme.R_PILL) : Theme.glass(0xB3101014, Theme.RIM, Theme.R_PILL));
+            h.badge.setBackground(isNew ? Theme.round(Theme.ACCENT, Theme.R_PILL) : Theme.glass(0xB3101014, Theme.RIM, Theme.R_PILL));
             h.badge.setText(badge == null ? "" : badge);
             h.badge.setVisibility(badge == null ? View.GONE : View.VISIBLE);
         }

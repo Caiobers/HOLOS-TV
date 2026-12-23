@@ -64,6 +64,8 @@ public final class Nightly {
     /** Baixa a lista e o guia numa thread própria. */
     public static final class Job extends JobService {
         private volatile Thread worker;
+        /** A lista já foi baixada: se o sistema encerrar o job agora, não precisa repetir tudo. */
+        private volatile boolean updated;
 
         @Override
         public boolean onStartJob(JobParameters params) {
@@ -75,6 +77,10 @@ public final class Nightly {
                     Sync.guide(c, msg -> {});
                     com.lumen.play.data.NewEps.check(c);
                     Sync.refreshMyListArt(c); // capas da Minha Lista sempre com o link mais novo, em alta
+                    updated = true;
+                    EpDur.overnight(c, 5 * 60_000L); // tempos dos episódios; o sistema dá 10 min para o job todo
+                } catch (InterruptedException e) {
+                    return; // o sistema encerrou o job: o que faltou fica para a próxima
                 } catch (Exception e) {
                     retry = true; // sem rede/servidor fora: o sistema tenta de novo mais tarde
                 }
@@ -88,7 +94,7 @@ public final class Nightly {
         public boolean onStopJob(JobParameters params) {
             Thread t = worker;
             if (t != null) t.interrupt();
-            return true;
+            return !updated;
         }
     }
 }

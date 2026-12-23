@@ -438,7 +438,7 @@ public final class PlayerActivity extends Activity {
             ((TextView) h[0]).setText(m.number > 0 ? String.valueOf(m.number) : "");
             Images.load((ImageView) h[1], m.poster, Theme.dp(52), Theme.dp(32));
             ((TextView) h[2]).setText(m.title);
-            ((TextView) h[2]).setTextColor(pos == index ? 0xFF64D2FF : Theme.TEXT);
+            ((TextView) h[2]).setTextColor(pos == index ? Theme.CURRENT : Theme.TEXT);
             ((TextView) h[3]).setText(m.nowTitle == null ? "" : m.nowTitle);
             h[3].setVisibility(m.nowTitle == null ? View.GONE : View.VISIBLE);
             return v;
@@ -1467,7 +1467,10 @@ public final class PlayerActivity extends Activity {
         long dur = player.getDuration(), pos = ended ? dur : player.getCurrentPosition();
         if (dur <= 0) return;
         final Media m = current;
-        Bg.run(() -> Db.get(this).saveHistory(m.skey, vodKind, m.title, m.subtitle, vodPoster, m.url, pos, dur));
+        Bg.run(() -> {
+            Db.get(this).saveHistory(m.skey, vodKind, m.title, m.subtitle, vodPoster, m.url, pos, dur);
+            if (Db.EPISODE.equals(vodKind)) com.lumen.play.util.EpDur.learned(this, m.skey, dur);
+        });
     }
 
     // ---------- toque (celular/tablet) ----------
@@ -1807,7 +1810,7 @@ public final class PlayerActivity extends Activity {
     @Override
     protected void onStart() {
         super.onStart();
-        com.lumen.play.util.EpDur.paused = true; // nada de medir episódios enquanto o vídeo usa a conexão
+        com.lumen.play.util.EpDur.setPaused(true); // nada de medir episódios enquanto o vídeo usa a conexão
         infoBar.post(tick);
         started = true;
         begin();
@@ -1902,7 +1905,7 @@ public final class PlayerActivity extends Activity {
     protected void onStop() {
         super.onStop();
         started = false;
-        com.lumen.play.util.EpDur.paused = false;
+        com.lumen.play.util.EpDur.setPaused(false);
         infoBar.removeCallbacks(tick);
         if (idleBox != null) {
             // Saiu da tela: nada de contagem rodando escondida (próximo episódio ou "tem alguém assistindo?").
