@@ -153,13 +153,7 @@ export default function MyList({ ctx }) {
               badge={fmtLeft(x) || (x.next ? 'Próximo episódio' : '')}
               sub={x.epLabel}
               onClick={() => resume(ctx, x)}
-              onLongPress={() => {
-                const target = x.type === 'series' ? cat.byKey.get('series:' + x.id) || x : null;
-                const opts = [];
-                if (target) opts.push({ label: 'Ir para Episódios', icon: 'info', onClick: () => ctx.open(ctx.withArt(target)) });
-                opts.push({ label: 'Remover da lista', icon: 'trash', danger: true, onClick: () => ctx.forgetCont(x) });
-                ctx.ask(x.name, opts);
-              }}
+              onLongPress={() => ctx.contMenu(x)}
             />
           ))}
         </Shelf>

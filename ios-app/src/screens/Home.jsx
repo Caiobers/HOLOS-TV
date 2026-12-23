@@ -116,15 +116,6 @@ export default function Home({ ctx }) {
   const hPick = h ? heroPick(pdata.art[h.type + ':' + h.id], heroArt.get(h.type + ':' + h.id) || h.backdrop, h.img) : null;
   const eyebrow = h && (ctx.inList(h) ? 'De Minha Lista' : h.type === 'series' ? 'Série em destaque' : 'Adicionado recentemente');
 
-  // Segurar um item do Continuar Assistindo: série tem "Ir para Episódios"; os dois têm "Remover da lista".
-  const contMenu = (x) => {
-    const target = x.type === 'series' ? cat.byKey.get('series:' + x.id) || x : null;
-    const opts = [];
-    if (target) opts.push({ label: 'Ir para Episódios', icon: 'info', onClick: () => ctx.open(ctx.withArt(target)) });
-    opts.push({ label: 'Remover da lista', icon: 'trash', danger: true, onClick: () => ctx.forgetCont(x) });
-    ctx.ask(x.name, opts);
-  };
-
   const favMenu = (c) =>
     dialog.confirm(`Remover ${c.name} dos favoritos?`, { ok: 'Remover', danger: true }).then((ok) => ok && ctx.toggleFav(c));
   const recentMenu = (c) =>
@@ -153,7 +144,7 @@ export default function Home({ ctx }) {
               badge={fmtLeft(x) || (x.next ? 'Próximo episódio' : '')}
               sub={x.epLabel}
               onClick={() => resume(ctx, x)}
-              onLongPress={() => contMenu(x)}
+              onLongPress={() => ctx.contMenu(x)}
             />
           ))}
         </>

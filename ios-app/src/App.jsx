@@ -854,6 +854,17 @@ export default function App() {
           { label: it.type === 'movie' ? 'Ocultar filme' : 'Ocultar série', icon: 'eyeSlash', onClick: () => hide({ kind: it.type, type: 'item', id: it.id, name: it.name }) },
         ],
       }),
+    /** Segurar um item do Continuar Assistindo: abre a página do título ou tira da fileira. */
+    contMenu: (x) => {
+      const it = cat.byKey.get(`${x.type}:${x.id}`) || x;
+      setOptions({
+        title: x.name,
+        options: [
+          { label: x.type === 'series' ? 'Ir para Episódios' : 'Ir para Título', icon: 'info', onClick: () => ctx.open(ctx.withArt(it)) },
+          { label: 'Remover da lista', icon: 'trash', danger: true, onClick: () => ctx.forgetCont(x) },
+        ],
+      });
+    },
     openCatalog: (kind, cid) => {
       setCatTarget((t) => ({ ...t, [kind]: { cid: cid || '__all', n: Date.now() } }));
       setTab(kind === 'series' ? 'Séries' : 'Filmes');
