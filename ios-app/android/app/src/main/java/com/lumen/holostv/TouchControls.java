@@ -572,6 +572,9 @@ final class TouchControls extends FrameLayout {
                 .setNegativeButton("Fechar", (d, i) -> host.close())
                 .setOnCancelListener(d -> stopIdle())
                 .show();
+        // O mesmo amarelo suave dos alertas do app (--accent-soft).
+        for (int b : new int[]{AlertDialog.BUTTON_POSITIVE, AlertDialog.BUTTON_NEGATIVE})
+            idleAsk.getButton(b).setTextColor(0xFFF3D58A);
         postDelayed(closeIdle, 5 * 60000L);
     }
 

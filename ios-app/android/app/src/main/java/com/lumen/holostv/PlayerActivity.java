@@ -165,7 +165,7 @@ public class PlayerActivity extends Activity {
         player.addListener(listener);
         view.setPlayer(player);
         if (!tv) setupTouch(root, in);
-        http = http(null);
+        http = http(ua, null);
         triedHls = looksHls(url);
         player.setMediaSource(source(http, url, triedHls), live ? C.TIME_UNSET : (long) (startAt * 1000));
         player.prepare();
@@ -233,7 +233,7 @@ public class PlayerActivity extends Activity {
 
     private int dp(int v) { return Math.round(v * getResources().getDisplayMetrics().density); }
 
-    private DefaultHttpDataSource.Factory http(String host) {
+    static DefaultHttpDataSource.Factory http(String ua, String host) {
         DefaultHttpDataSource.Factory f = new DefaultHttpDataSource.Factory()
                 .setUserAgent(ua)
                 .setAllowCrossProtocolRedirects(true)
@@ -345,7 +345,7 @@ public class PlayerActivity extends Activity {
                     ui.post(() -> {
                         if (player == null) return;
                         if (t == null) { fail(e); return; }
-                        http = http(t.host);
+                        http = http(ua, t.host);
                         player.setMediaSource(source(http, t.url, hls), pos);
                         player.prepare();
                         player.setPlayWhenReady(true);

@@ -12,7 +12,10 @@ const HolosTv = registerPlugin('HolosTv');
 const SystemBars = registerPlugin('SystemBars');
 
 const NATIVE = 'button, a[href], input, select, textarea, [tabindex]';
-const LAYERS = ['.alert-bg', '.sheet-bg', '.player', '.detail'];
+const LAYERS = ['.alert-bg', '.sheet-bg', '.switcher-bg', '.sp-menu', '.lp-menu', '.player', '.detail'];
+/** Elementos abertos: os que estão só terminando a animação de saída (lib/leave.jsx) não contam. */
+const openAll = (sel) => [...document.querySelectorAll(sel)].filter((el) => !el.closest('.leaving'));
+const top = (sel) => openAll(sel).pop();
 let propsKey = null;
 
 const reactProps = (el) => {
@@ -37,7 +40,7 @@ function tag(root) {
     if (!p) continue;
     const click = p.onClick || p.onContextMenu;
     if (!click || onlyStops(click)) continue;
-    if (el.classList.contains('alert-bg') || el.classList.contains('sheet-bg')) continue;
+    if (el.matches('.alert-bg, .sheet-bg, .switcher-bg, .lp-menu-bg, .sp-out')) continue;
     // Blocos largos que já têm botões dentro (o destaque do Início): o foco vai nos botões, não no bloco.
     if (el.getBoundingClientRect().width > window.innerWidth * 0.55 && el.querySelector('button, a[href], input')) {
       el.dataset.tvSkip = '1';
@@ -57,8 +60,8 @@ const visible = (el) => {
 
 function layer() {
   for (const sel of LAYERS) {
-    const all = document.querySelectorAll(sel);
-    if (all.length) return all[all.length - 1];
+    const el = top(sel);
+    if (el) return el;
   }
   return document.querySelector('.app') || document.body;
 }
@@ -140,21 +143,21 @@ function move(dir) {
 
 /** Voltar: fecha a camada de cima. true = tratado; false = estava na tela inicial (o app sai). */
 function back() {
-  const alertBg = [...document.querySelectorAll('.alert-bg')].pop();
+  const alertBg = top('.alert-bg');
   if (alertBg) return alertBg.click(), true;
-  const sheet = [...document.querySelectorAll('.sheet-bg')].pop();
+  const sheet = top('.sheet-bg');
   if (sheet) return sheet.click(), true;
-  // Ordem, troca de perfil e categorias (menu lateral).
-  const menu = document.querySelector('.lp-menu-bg') || document.querySelector('.switcher-bg') || document.querySelector('.drawer-bg');
+  // Troca de perfil, temporadas, ordem e categorias (menu lateral).
+  const menu = top('.switcher-bg') || top('.sp-out') || top('.lp-menu-bg') || top('.drawer-bg');
   if (menu) return menu.click(), true;
   const upnext = document.querySelector('.upnext .pill:not(.primary)');
   if (upnext) return upnext.click(), true;
-  const player = document.querySelector('.player');
+  const player = top('.player');
   if (player) {
     const x = player.querySelector('[aria-label*="Fechar"], .player-close');
     if (x) return x.click(), true;
   }
-  const detail = [...document.querySelectorAll('.detail')].pop();
+  const detail = top('.detail');
   if (detail) {
     const x = detail.querySelector('.detail-close');
     if (x) return x.click(), true;
@@ -243,7 +246,7 @@ function followLayer() {
       requestAnimationFrame(() => {
         const was = lastFocus.get(l);
         if (was && l.contains(was) && visible(was)) return focusEl(was);
-        const prefer = l.querySelector('.detail .play-btn, .alert-btns button.strong, .alert-btns button[type="submit"], .opt-list button, .sheet button');
+        const prefer = l.querySelector('.sp-row.on, .lp-menu .on, .detail .play-btn, .alert-btns button.strong, .alert-btns button[type="submit"], .opt-list button, .sheet button');
         focusEl(prefer && visible(prefer) ? prefer : firstIn(l));
       });
     }

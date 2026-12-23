@@ -1,11 +1,12 @@
 import { ART_SOURCES, findArt } from '../lib/art.js';
 import React, { useEffect, useState } from 'react';
-import { Avatar, Brand, Icon, Overlay, Pill, Spinner, dialog, haptic, pickPhoto } from '../components/ui.jsx';
+import { Avatar, Brand, Icon, Overlay, Pill, Spinner, Toggle, dialog, haptic, pickPhoto } from '../components/ui.jsx';
 import { AUDIO_LANGS, SUB_COLORS, SUB_SIZES } from '../lib/subs.js';
 import { NativePlayer, VlcPlayer, capabilities, isNativeIOS } from '../lib/player.js';
 import { COLORS, REFRESH_CHOICES, fmtAgo, isFinished, newPerson } from '../lib/store.js';
 import { playLive, resume } from '../lib/actions.js';
 import { deviceName, isAndroidTouch } from '../lib/device.js';
+import { Leaving } from '../lib/leave.jsx';
 import { findTvs, forgetTv, lanState, pairFinish, pairStart, setAuto, setPersonMap, tvUserFor, useLanSync } from '../lib/lansync.js';
 
 function Row({ label, hint, children }) {
@@ -20,10 +21,9 @@ function Row({ label, hint, children }) {
   );
 }
 
-function Panel({ eyebrow, title, children }) {
+function Panel({ title, children }) {
   return (
     <section className="set-group glass">
-      <div className="eyebrow">{eyebrow}</div>
       <h2 className="panel-title">{title}</h2>
       {children}
     </section>
@@ -94,7 +94,7 @@ function People({ ctx }) {
     ctx.say(`${n.trim()} criada. Troque pelo avatar no canto superior esquerdo.`);
   };
   return (
-    <Panel eyebrow="Quem está assistindo" title="Pessoas">
+    <Panel title="Quem está assistindo">
       <p className="muted small">Toque numa pessoa para editar. Segure o avatar do topo por 1,5 s para voltar à tela de escolha.</p>
       <div className="pp-row">
         {people.map((p) => (
@@ -141,7 +141,7 @@ function Account({ ctx }) {
   const { account, cat } = ctx;
   const exp = account.exp ? new Date(account.exp * 1000).toLocaleDateString('pt-BR') : '—';
   return (
-    <Panel eyebrow="Servidor" title="Conta conectada">
+    <Panel title="Conta conectada">
       <Row label="Servidor" hint={account.server}>
         <span className="muted">Usuário {account.user}</span>
       </Row>
@@ -257,9 +257,7 @@ function ArtOrder({ ctx }) {
   return (
     <>
       <Row label="Sempre usar capas destas fontes" hint={always ? 'Mesmo quando o servidor manda capa, usa a das fontes abaixo, na ordem.' : 'Só procura nas fontes quando o servidor não manda capa.'}>
-        <Pill on={always} onClick={() => (haptic('light'), ctx.setPrefs({ ...ctx.prefs, artAlways: !always }))}>
-          {always ? 'Ligado' : 'Desligado'}
-        </Pill>
+        <Toggle on={always} onChange={(v) => ctx.setPrefs({ ...ctx.prefs, artAlways: v })} label="Sempre usar capas destas fontes" />
       </Row>
       <div className="art-order">
         <div className="muted small">Ordem de preferência</div>
@@ -309,7 +307,7 @@ function Timer({ ctx }) {
           começar na hora ou fechar o card).
         </p>
         <div className="row-gap wrap">
-          <Choice value={!!prefs.autoNext} options={[[true, 'Ligado'], [false, 'Desligado']]} onPick={(v) => set('autoNext', v)} />
+          <Toggle on={!!prefs.autoNext} onChange={(v) => set('autoNext', v)} label="Próximo episódio automático" />
         </div>
         {prefs.autoNext && (
           <>
@@ -440,7 +438,7 @@ function Playback({ ctx }) {
   const set = (k, v) => setPrefs({ ...prefs, [k]: v });
   return (
     <Fold title="Player e áudio" sub={`${isAndroidTouch ? '' : prefs.engine === 'web' ? 'Player web · ' : 'Nativo · '}áudio ${({ por: 'português', eng: 'inglês' })[prefs.audioLang] || 'original'}`}>
-      <Row label="Formato dos canais ao vivo" hint={isAndroidTouch ? 'O player tenta este primeiro e, se o canal não abrir, usa o outro.' : 'HLS (.m3u8) toca nativo no iPad. MPEG-TS (.ts) só pelo player web com MediaSource.'}>
+      <Row label="Formato dos canais ao vivo" hint={isAndroidTouch ? 'O player tenta este primeiro e, se o canal não abrir, usa o outro.' : 'HLS (.m3u8) toca nativo no aparelho. MPEG-TS (.ts) só pelo player web com MediaSource.'}>
         <Pill on={prefs.liveFormat === 'm3u8'} onClick={() => set('liveFormat', 'm3u8')}>
           HLS .m3u8
         </Pill>
@@ -585,7 +583,7 @@ function History({ ctx }) {
   };
   return (
     <>
-      <Panel eyebrow="Histórico" title="O que você assistiu">
+      <Panel title="O que você assistiu">
         <p className="muted small">Histórico de quem está assistindo agora. Toque para abrir de novo. Deslize para o lado para apagar; segure para selecionar vários.</p>
         <div className="row-gap wrap">
           {[
@@ -595,7 +593,6 @@ function History({ ctx }) {
             ['live', 'Canais'],
           ].map(([k, l]) => (
             <Pill key={k} on={f === k} onClick={() => (setF(k), setPage(0))}>
-              {f === k ? '✓ ' : ''}
               {l}
             </Pill>
           ))}
@@ -647,7 +644,7 @@ function History({ ctx }) {
           </div>
         )}
       </Panel>
-      <Panel eyebrow="Histórico" title="Limpar histórico">
+      <Panel title="Limpar histórico">
         <div className="row-gap wrap">
           <Pill onClick={() => clear('all', 'tudo')}>Limpar tudo</Pill>
           <Pill onClick={() => clear('movie', 'os filmes')}>Filmes</Pill>
@@ -815,10 +812,11 @@ function LanSyncPanel({ ctx }) {
     const cur = tvUserFor(tv, p);
     ctx.ask(`${p.name} na ${tv.name}`, [
       ...(tv.people || []).map((u) => ({
-        label: (cur === u.id ? '✓ ' : '') + u.name,
+        label: u.name,
+        icon: cur === u.id ? 'check' : null,
         onClick: () => setPersonMap(tvId, p.id, u.id),
       })),
-      { label: (cur == null ? '✓ ' : '') + 'Não sincronizar', onClick: () => setPersonMap(tvId, p.id, '') },
+      { label: 'Não sincronizar', icon: cur == null ? 'check' : null, onClick: () => setPersonMap(tvId, p.id, '') },
       { label: 'Automático (pelo nome)', onClick: () => setPersonMap(tvId, p.id, undefined) },
     ]);
   };
@@ -854,7 +852,7 @@ function LanSyncPanel({ ctx }) {
     ]);
   return (
     <>
-      <Panel eyebrow="Sincronizar" title={`${deviceName} e TV juntos`}>
+      <Panel title={`${deviceName} e TV juntos`}>
         <p className="muted small">
           Minha Lista, Já assistidos, onde parou em cada título, joinhas e canais favoritos de cada pessoa ficam iguais aqui e no Holos TV da TV.
           Acontece sozinho quando os dois estão abertos na mesma rede Wi-Fi, só com TVs pareadas e com a mesma conta.
@@ -870,12 +868,10 @@ function LanSyncPanel({ ctx }) {
           >{st.busy ? 'Sincronizando…' : 'Sincronizar agora'}</Pill>
         </Row>
         <Row label="Sincronizar sozinho" hint="Ao abrir o app, a cada 5 minutos e logo depois de mudar a lista ou assistir algo.">
-          <Pill on={st.auto} onClick={() => setAuto(!st.auto)}>
-            {st.auto ? '✓ Ligado' : 'Desligado'}
-          </Pill>
+          <Toggle on={st.auto} onChange={setAuto} label="Sincronizar sozinho" />
         </Row>
       </Panel>
-      <Panel eyebrow="TVs" title="TVs pareadas">
+      <Panel title="TVs pareadas">
         {tvs.map(([id, tv]) => {
           const linked = ctx.people.filter((p) => tvUserFor(tv, p)).length;
           return (
@@ -905,7 +901,7 @@ function LanSyncPanel({ ctx }) {
       </Panel>
       {finder && (
         <Overlay>
-          <div className="cast-hub-bg" onClick={() => setFinder(false)}>
+          <Leaving className="cast-hub-bg" onClick={() => setFinder(false)}>
             <div className="cast-hub glass-strong" onClick={(e) => e.stopPropagation()}>
               <div className="cast-hub-head">
                 <span className="cast-hub-ic">
@@ -941,7 +937,7 @@ function LanSyncPanel({ ctx }) {
                 </button>
               )}
             </div>
-          </div>
+          </Leaving>
         </Overlay>
       )}
     </>
@@ -1005,9 +1001,7 @@ function Subtitles({ ctx }) {
         <Pill onClick={() => !busy && test()}>{busy ? 'Testando…' : 'Testar'}</Pill>
       </Row>
       <Row label="Buscar sozinha" hint="Sem áudio nem legenda em português no vídeo, baixa e liga a legenda em português do Brasil ao começar.">
-        <Pill on={!!prefs.osAuto} onClick={() => set({ osAuto: !prefs.osAuto })}>
-          {prefs.osAuto ? 'Ligado' : 'Desligado'}
-        </Pill>
+        <Toggle on={!!prefs.osAuto} onChange={(v) => set({ osAuto: v })} label="Buscar legenda sozinha" />
       </Row>
       </>}
     </Fold>
@@ -1037,17 +1031,28 @@ function syncSub() {
 /** Ajustes em galeria de cards, como no Android; cada card abre o assunto. */
 export default function Settings({ ctx }) {
   const [open, setOpen] = useState('');
+  const was = React.useRef(false); // voltou de uma área: o mosaico entra pela esquerda
   if (!ctx.person) return null;
+  const go = (id) => {
+    haptic('light');
+    was.current = true;
+    setOpen(id);
+    const m = document.querySelector('.main');
+    if (m) m.scrollTo({ top: 0 });
+  };
   if (open) {
     return (
-      <div className="page settings">
-        <button className="pill back" onClick={() => setOpen('')}>
-          <Icon name="chevronLeft" size={18} /> Ajustes
-        </button>
+      <div key={open} className="page settings list-page">
+        <div className="lp-head">
+          <button className="lp-back" onClick={() => go('')} aria-label="Voltar para Ajustes">
+            <Icon name="chevronLeft" size={30} />
+            <span>{CARDS.find(([id]) => id === open)[1]}</span>
+          </button>
+        </div>
         {open === 'people' && <People ctx={ctx} />}
         {open === 'account' && <Account ctx={ctx} />}
         {open === 'display' && (
-          <Panel eyebrow="Exibição" title="Como os vídeos tocam">
+          <Panel title="Como os vídeos tocam">
             <Playback ctx={ctx} />
             <Subtitles ctx={ctx} />
             <Timer ctx={ctx} />
@@ -1055,7 +1060,7 @@ export default function Settings({ ctx }) {
         )}
         {open === 'history' && <History ctx={ctx} />}
         {open === 'filter' && (
-          <Panel eyebrow="Filtrar conteúdo" title="O que aparece no app">
+          <Panel title="O que aparece no app">
             <Parental ctx={ctx} />
             <Hidden ctx={ctx} />
           </Panel>
@@ -1065,10 +1070,11 @@ export default function Settings({ ctx }) {
     );
   }
   return (
-    <div className="page settings">
+    <div key="home" className={'page settings' + (was.current ? ' page-back' : '')}>
+      <h1 className="large-title">Ajustes</h1>
       <div className="set-gallery">
         {CARDS.map(([id, title, sub]) => (
-          <button key={id} className="set-card glass" onClick={() => setOpen(id)}>
+          <button key={id} className="set-card glass" onClick={() => go(id)}>
             <div className="set-card-title">{title}</div>
             <div className="muted">{sub(ctx)}</div>
           </button>

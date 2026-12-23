@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Card, Icon, haptic } from '../components/ui.jsx';
+import { Leaving } from '../lib/leave.jsx';
 
 /** Ordens da subpágina. Cada entrada traz os campos usados: name, recent, added, rating, watched. */
 export const SORTS = [
@@ -34,7 +35,7 @@ export function SortMenu({ sorts, cur, onSort }) {
       {menu && (
         <>
           <div className="lp-menu-bg" onClick={() => setMenu(false)} />
-          <div className="lp-menu glass-strong">
+          <Leaving className="lp-menu glass-strong">
             {sorts.map((s) => (
               <button
                 key={s.id}
@@ -49,7 +50,7 @@ export function SortMenu({ sorts, cur, onSort }) {
                 {s.id === cur.id && <Icon name="check" size={18} />}
               </button>
             ))}
-          </div>
+          </Leaving>
         </>
       )}
     </div>

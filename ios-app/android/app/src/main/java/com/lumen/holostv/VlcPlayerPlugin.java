@@ -1,5 +1,9 @@
 package com.lumen.holostv;
 
+import android.content.Context;
+import android.net.ConnectivityManager;
+import android.net.NetworkCapabilities;
+
 import androidx.activity.result.ActivityResult;
 
 import com.getcapacitor.JSObject;
@@ -35,5 +39,33 @@ public class VlcPlayerPlugin extends Plugin {
         JSObject o = new JSObject();
         o.put("url", call.getString("url"));
         call.resolve(o);
+    }
+
+    /** { url, userAgent } → { duration } em segundos. Lê só o cabeçalho do vídeo, sem tocar. */
+    @PluginMethod
+    public void duration(PluginCall call) {
+        String url = call.getString("url");
+        if (url == null) { call.reject("Sem endereço do vídeo"); return; }
+        String ua = call.getString("userAgent", "VLC/3.0.20 LibVLC/3.0.20");
+        getActivity().runOnUiThread(() -> DurationReader.read(getContext().getApplicationContext(), url, ua, sec -> {
+            if (sec > 0) call.resolve(new JSObject().put("duration", sec)); else call.reject("Sem duração");
+        }));
+    }
+
+    @PluginMethod
+    public void cancelDuration(PluginCall call) {
+        getActivity().runOnUiThread(() -> {
+            DurationReader.cancel();
+            call.resolve();
+        });
+    }
+
+    /** { wifi }: há internet por uma rede sem limite de dados (Wi-Fi ou cabo, não a do celular). */
+    @PluginMethod
+    public void network(PluginCall call) {
+        ConnectivityManager cm = (ConnectivityManager) getContext().getSystemService(Context.CONNECTIVITY_SERVICE);
+        NetworkCapabilities n = cm == null ? null : cm.getNetworkCapabilities(cm.getActiveNetwork());
+        call.resolve(new JSObject().put("wifi", n != null && n.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+                && n.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED)));
     }
 }

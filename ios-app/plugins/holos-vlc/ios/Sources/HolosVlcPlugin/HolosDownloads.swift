@@ -95,7 +95,7 @@ final class HolosDownloads: NSObject, URLSessionDownloadDelegate {
         let tmp = FileManager.default.temporaryDirectory.appendingPathComponent(base + "-conv.mp4")
         guard FileManager.default.fileExists(atPath: src.path) else {
             converting = nil
-            onEvent?(["key": job.key, "status": "error", "error": "O arquivo baixado não está mais no iPad."])
+            onEvent?(["key": job.key, "status": "error", "error": "O arquivo baixado não está mais neste aparelho."])
             return nextConvert()
         }
         var last = Date.distantPast

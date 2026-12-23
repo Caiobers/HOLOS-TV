@@ -43,6 +43,7 @@ public class NativePlayerPlugin: CAPPlugin, CAPBridgedPlugin, AVPlayerViewContro
         CAPPluginMethod(name: "play", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "stop", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "probe", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "cancelProbe", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "haptic", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "check", returnType: CAPPluginReturnPromise)
     ]
@@ -122,6 +123,9 @@ public class NativePlayerPlugin: CAPPlugin, CAPBridgedPlugin, AVPlayerViewContro
             return
         }
         let asset = NativePlayerPlugin.asset(url, ua: call.getString("ua"))
+        DispatchQueue.main.async { self.probing = asset }
+        // Servidor que aceita a conexão e não responde: desiste em 20 s (o cancelamento cai no erro abaixo).
+        DispatchQueue.main.asyncAfter(deadline: .now() + 20) { [weak asset] in asset?.cancelLoading() }
         asset.loadValuesAsynchronously(forKeys: ["duration"]) {
             var err: NSError?
             if asset.statusOfValue(forKey: "duration", error: &err) == .loaded {
@@ -133,6 +137,16 @@ public class NativePlayerPlugin: CAPPlugin, CAPBridgedPlugin, AVPlayerViewContro
         }
     }
 
+    /// Interrompe a leitura de duração em curso (o player vai abrir e precisa da conexão).
+    @objc func cancelProbe(_ call: CAPPluginCall) {
+        DispatchQueue.main.async {
+            self.probing?.cancelLoading()
+            self.probing = nil
+            call.resolve()
+        }
+    }
+
+    private weak var probing: AVURLAsset?
     private var controller: HolosPlayerViewController?
     private var player: AVPlayer?
     private var pendingCall: CAPPluginCall?
@@ -371,6 +385,7 @@ public class NativePlayerPlugin: CAPPlugin, CAPBridgedPlugin, AVPlayerViewContro
             message: "Sem resposta em 5 minutos, o vídeo fecha.",
             preferredStyle: .alert
         )
+        alert.view.tintColor = UIColor(red: 0.95, green: 0.84, blue: 0.54, alpha: 1) // --accent-soft
         alert.addAction(UIAlertAction(title: "Continuar assistindo", style: .default) { [weak self] _ in
             self?.idleCloseTimer?.invalidate()
             self?.idleCloseTimer = nil

@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { artCandidates, cleanName } from '../lib/art.js';
-import { Icon, Spinner, haptic } from './ui.jsx';
+import { SearchIcon, SheetHead, Spinner, haptic } from './ui.jsx';
+import { Leaving } from '../lib/leave.jsx';
 
 /**
  * "Trocar capa": mostra pôsteres de várias fontes (TMDB com chave, Apple, TVmaze, Wikipédia) para o título.
@@ -20,13 +21,9 @@ export default function ArtPicker({ item, tmdbKey, onPick, onReset, onClose }) {
   }, [term]);
 
   return (
-    <div className="sheet-bg" onClick={onClose}>
+    <Leaving className="sheet-bg" onClick={onClose}>
       <div className="sheet glass-strong art-picker" onClick={(e) => e.stopPropagation()}>
-        <div className="grabber" />
-        <div className="opt-head">
-          <h2>Trocar capa</h2>
-          <p className="muted small opt-sub">{item.name}</p>
-        </div>
+        <SheetHead title="Trocar capa" sub={item.name} />
         <form
           className="search-fixed art-search"
           onSubmit={(e) => {
@@ -34,7 +31,7 @@ export default function ArtPicker({ item, tmdbKey, onPick, onReset, onClose }) {
             setTerm(q.trim() || cleanName(item.name));
           }}
         >
-          <Icon name="search" size={17} />
+          <SearchIcon />
           <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Buscar com outro nome" enterKeyHint="search" />
         </form>
         <div className="art-grid">
@@ -69,6 +66,6 @@ export default function ArtPicker({ item, tmdbKey, onPick, onReset, onClose }) {
           </button>
         </div>
       </div>
-    </div>
+    </Leaving>
   );
 }
