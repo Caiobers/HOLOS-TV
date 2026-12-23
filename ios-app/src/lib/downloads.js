@@ -47,6 +47,8 @@ export function useDownloads() {
   );
 }
 
+/** Há download em andamento ou na fila? */
+export const downloading = () => Object.values(state).some((d) => d && ['downloading', 'queued', 'converting'].includes(d.status));
 export const getDownload = (key) => state[key] || null;
 
 /** Liga os eventos do plugin e confere o que existe de verdade no iPad (chamado uma vez ao abrir). */

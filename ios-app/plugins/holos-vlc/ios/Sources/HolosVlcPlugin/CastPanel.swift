@@ -149,7 +149,8 @@ final class CastPanel: UIView {
 
     private func rebuild() {
         list.arrangedSubviews.forEach { $0.removeFromSuperview() }
-        list.addArrangedSubview(row(symbol: "ipad.landscape", title: "iPad", sub: nil, checked: !airplayActive) { [weak self] in self?.pick(.local) })
+        let phone = UIDevice.current.userInterfaceIdiom == .phone
+        list.addArrangedSubview(row(symbol: phone ? "iphone" : "ipad.landscape", title: phone ? "iPhone" : "iPad", sub: nil, checked: !airplayActive) { [weak self] in self?.pick(.local) })
         let holos = devices.filter { ($0["kind"] as? String) == "holos" }
         let cast = devices.filter { ($0["kind"] as? String) == "cast" }
         for d in holos {

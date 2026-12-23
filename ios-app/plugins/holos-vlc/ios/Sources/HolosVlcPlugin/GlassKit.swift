@@ -3,6 +3,9 @@ import UIKit
 /// Materiais no estilo Liquid Glass: no iOS 26 usa o vidro de verdade (UIGlassEffect); antes dele,
 /// o material ultrafino escuro com um fio de luz na borda.
 enum GlassKit {
+    /// Amarelo suave das ações dos alertas (--accent-soft em styles.css).
+    static let action = UIColor(red: 0.95, green: 0.84, blue: 0.54, alpha: 1)
+
     static func effect(interactive: Bool = true) -> UIVisualEffect {
         #if compiler(>=6.2)
         if #available(iOS 26.0, *) {

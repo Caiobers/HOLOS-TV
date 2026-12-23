@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { DialogHost, NavBar, Options, PersonSwitcher, Spinner, dialog, haptic } from './components/ui.jsx';
-import { isApple } from './lib/device.js';
+import { DialogHost, Icon, NavBar, Options, PersonSwitcher, Spinner, dialog, haptic } from './components/ui.jsx';
+import { deviceName, isApple } from './lib/device.js';
+import { Leaving } from './lib/leave.jsx';
 import WebPlayer from './components/WebPlayer.jsx';
 import ArtPicker from './components/ArtPicker.jsx';
 import { CastControl, CastPicker } from './components/Cast.jsx';
@@ -16,6 +17,7 @@ import { catMaxAge } from './lib/store.js';
 import { idbClear } from './lib/idb.js';
 import { isAdultCat, isAdultTitle, makeApi } from './lib/xtream.js';
 import { checkNewEpisodes, followedSeries, newEpisodesFor } from './lib/newEps.js';
+import { useListTimes, whilePlaying } from './lib/epTimes.js';
 import { findArt } from './lib/art.js';
 import { saveSubChoice, subsOpts, lookOpts } from './lib/subs.js';
 import { markDel, syncNow, lanState } from './lib/lansync.js';
@@ -99,7 +101,7 @@ export default function App() {
     if (busy) {
       await dialog.confirm('Ainda preparando para transmitir', {
         sub: 'Este título está sendo baixado em formato compatível. Quando terminar (Minha Lista › Baixados), é só transmitir de novo.',
-        ok: 'Continuar no iPad',
+        ok: `Continuar no ${deviceName}`,
       });
       return 'local';
     }
@@ -107,11 +109,11 @@ export default function App() {
       ? await dialog.confirm('Vídeo incompatível com transmissão', {
           sub: `Este título está em ${extLabel(source) || 'um formato'} que a TV não recebe por AirPlay nem Google Cast. ${
             have ? 'Converta o arquivo baixado' : 'Baixe o título'
-          } em formato compatível com transmissão (MP4) para conseguir transmitir. A conversão acontece no iPad, com o app aberto.`,
+          } em formato compatível com transmissão (MP4) para conseguir transmitir. A conversão acontece no ${deviceName}, com o app aberto.`,
           ok: have ? 'Converter título' : 'Baixar título',
-          cancel: 'Continuar no iPad',
+          cancel: `Continuar no ${deviceName}`,
         })
-      : (await dialog.confirm('Vídeo incompatível com transmissão', { sub: `Ele está em ${extLabel(source)}.`, ok: 'Continuar no iPad' }), false);
+      : (await dialog.confirm('Vídeo incompatível com transmissão', { sub: `Ele está em ${extLabel(source)}.`, ok: `Continuar no ${deviceName}` }), false);
     if (!ok) return 'local';
     const ext = (source.split('?')[0].split('.').pop() || 'mkv').toLowerCase();
     const entry =
@@ -328,6 +330,10 @@ export default function App() {
 
   const cont = useContinue({ api, pdata, cat, tick: epsTick });
 
+  // Tempos dos episódios das séries da Minha Lista, lidos aos poucos (ocultas ou travadas ficam de fora).
+  const listSeries = pdata && cat ? pdata.myList.filter((k) => k.startsWith('series:') && cat.byKey.has(k)).map((k) => k.slice(7)).join(',') : '';
+  useListTimes({ api, account, ids: listSeries, tick: epsTick });
+
   const inList = (it) => !!pdata && pdata.myList.some((k) => k === S.itemKey(it));
   const toggleList = (it) => {
     const k = S.itemKey(it);
@@ -539,6 +545,10 @@ export default function App() {
   };
 
   const play = useCallback(
+    (req) => whilePlaying(() => playNow(req)),
+    [prefs.engine, prefs.idleMin, saveProgress, afterPlay, say, api],
+  );
+  const playNow = useCallback(
     async ({ sources, title, startAt = 0, live = false, meta = null, asked = false, cast = false, here = false }) => {
       // Como no Android: com progresso salvo, pergunta "Retomar 1:02:15" ou "Assistir do começo" antes de tocar.
       if (!live && !asked && startAt > 30) {
@@ -565,7 +575,7 @@ export default function App() {
           if (e && e.handled) return;
           const ok = await dialog.confirm(`Não deu para transmitir em ${target.name}`, {
             sub: `${(e && e.message) || 'A TV não respondeu.'}`,
-            ok: 'Assistir no iPad',
+            ok: `Assistir no ${deviceName}`,
           });
           if (ok) return play({ sources, title, startAt, live, meta, asked: true, here: true });
         }
@@ -592,7 +602,8 @@ export default function App() {
           }
         } catch {}
       }
-      const vlc = async (url, isLive, handoff = !isLive, at = startAt) => {
+      const vlc = (...a) => whilePlaying(() => vlcNow(...a)); // também é chamado direto, pelo card de transmitir
+      const vlcNow = async (url, isLive, handoff = !isLive, at = startAt) => {
         let sub;
         try {
           sub = await VlcPlayer.addListener('progress', (d) => !isLive && saveProgress(meta, d));
@@ -614,8 +625,8 @@ export default function App() {
               } catch (e) {
                 if (e && e.handled) return { ok: true };
                 await dialog.confirm('Não deu para transmitir', {
-                  sub: `${(e && e.message) || 'A TV não respondeu.'}\n\nO vídeo continua no iPad.`,
-                  ok: 'Continuar no iPad',
+                  sub: `${(e && e.message) || 'A TV não respondeu.'}\n\nO vídeo continua no ${deviceName}.`,
+                  ok: `Continuar no ${deviceName}`,
                 });
                 return vlc(url, isLive, handoff, at2);
               }
@@ -665,8 +676,8 @@ export default function App() {
               if (sub) sub.remove();
               sub = null;
               await dialog.confirm('Este vídeo não pode ir por AirPlay', {
-                sub: `${unsupportedOnIOS(sources[0]) ? 'Ele está em MKV/AVI, formato que a Apple não transmite.' : (e && e.message) || ''}\n\nNo botão AirPlay, escolha "Alto-falante do iPad" para voltar a ver aqui. Outra versão do título (sem [4K] ou MKV) pode funcionar na TV.`,
-                ok: 'Continuar no iPad',
+                sub: `${unsupportedOnIOS(sources[0]) ? 'Ele está em MKV/AVI, formato que a Apple não transmite.' : (e && e.message) || ''}\n\nNo botão AirPlay, escolha "Alto-falante do ${deviceName}" para voltar a ver aqui. Outra versão do título (sem [4K] ou MKV) pode funcionar na TV.`,
+                ok: `Continuar no ${deviceName}`,
               });
               return vlc(url, false, false, res.position || startAt);
             }
@@ -841,9 +852,40 @@ export default function App() {
             : { label: 'Adicionar à Minha Lista', icon: 'plus', onClick: () => toggleList(it) },
           { label: it.type === 'series' ? 'Ir para Episódios' : 'Ver detalhes', icon: 'info', onClick: () => setDetail(it) },
           ...(it.type === 'movie' || it.type === 'series' ? [{ label: 'Trocar capa', icon: 'photo', onClick: () => setArtFor(it) }] : []),
-          { label: it.type === 'movie' ? 'Ocultar filme' : 'Ocultar série', icon: 'eyeSlash', onClick: () => hide({ kind: it.type, type: 'item', id: it.id, name: it.name }) },
+          { label: it.type === 'movie' ? 'Ocultar filme' : 'Ocultar série', icon: 'eyeSlash', danger: true, onClick: () => hide({ kind: it.type, type: 'item', id: it.id, name: it.name }) },
         ],
       }),
+    /** Segurar um item do Continuar Assistindo: abre a página do título ou tira da fileira. */
+    contMenu: (x) => {
+      const it = cat.byKey.get(`${x.type}:${x.id}`) || x;
+      setOptions({
+        title: x.name,
+        options: [
+          { label: x.type === 'series' ? 'Ir para Episódios' : 'Ir para Título', icon: 'info', onClick: () => ctx.open(ctx.withArt(it)) },
+          { label: 'Remover da lista', icon: 'trash', danger: true, onClick: () => ctx.forgetCont(x) },
+        ],
+      });
+    },
+    /** Segurar um canal: o mesmo menu em todas as telas. recent: também tira dos assistidos recentemente. */
+    channelMenu: (c, { recent = false, onHide } = {}) => {
+      const fav = pdata.favs.includes(c.id);
+      setOptions({
+        title: c.name,
+        options: [
+          { label: fav ? 'Remover dos favoritos' : 'Favoritar', icon: fav ? 'starFill' : 'star', onClick: () => ctx.toggleFav(c) },
+          ...(recent ? [{ label: 'Remover do histórico', icon: 'trash', danger: true, onClick: () => forget('live:' + c.id) }] : []),
+          {
+            label: 'Ocultar canal',
+            icon: 'eyeSlash',
+            danger: true,
+            onClick: () => {
+              hide({ kind: 'live', type: 'item', id: c.id, name: c.name });
+              if (onHide) onHide();
+            },
+          },
+        ],
+      });
+    },
     openCatalog: (kind, cid) => {
       setCatTarget((t) => ({ ...t, [kind]: { cid: cid || '__all', n: Date.now() } }));
       setTab(kind === 'series' ? 'Séries' : 'Filmes');
@@ -862,7 +904,7 @@ export default function App() {
       try {
         await idbClear();
       } catch {}
-      ['holos.infoIdx', 'holos.epdur'].forEach((k) => localStorage.removeItem(k));
+      ['holos.infoIdx', 'holos.epdur', 'holos.epdurFail'].forEach((k) => localStorage.removeItem(k));
       for (let i = localStorage.length - 1; i >= 0; i--) {
         const k = localStorage.key(i);
         if (!k || !k.startsWith('holos.p.')) continue;
@@ -915,7 +957,7 @@ export default function App() {
   } else {
     body = (
       <>
-        {tab !== 'Início' && !(tab === 'Minha Lista' && listPage) && !(isApple && (tab === 'Filmes' || tab === 'Séries')) && <h1 className="large-title page">{tab === 'Busca' ? 'Buscar' : tab}</h1>}
+        {tab !== 'Início' && tab !== 'Ajustes' && !(tab === 'Minha Lista' && listPage) && !(isApple && (tab === 'Filmes' || tab === 'Séries')) && <h1 className="large-title page">{tab === 'Busca' ? 'Buscar' : tab}</h1>}
         {tab === 'Início' && <Home ctx={ctx} />}
         {tab === 'Minha Lista' && <MyList ctx={ctx} />}
         {tab === 'Filmes' && <Catalog ctx={ctx} kind="movie" key="movie" target={catTarget.movie} />}
@@ -1033,7 +1075,7 @@ export default function App() {
           </div>
           <div className="row-gap">
             <button className="pill primary" onClick={() => setUpNext((u) => u && { ...u, left: 0 })}>
-              ▶ Assistir agora
+              <Icon name="play" size={15} /> Assistir agora
             </button>
             <button className="pill" onClick={() => setUpNext(null)}>
               Cancelar
@@ -1041,7 +1083,7 @@ export default function App() {
           </div>
         </div>
       )}
-      {toast && <div className="toast glass-strong">{toast}</div>}
+      {toast && <Leaving className="toast glass-strong">{toast}</Leaving>}
       <DialogHost />
     </div>
   );

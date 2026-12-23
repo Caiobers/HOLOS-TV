@@ -583,6 +583,7 @@ final class VlcPlayerViewController: UIViewController, UIGestureRecognizerDelega
         guard !subCfg.key.isEmpty else {
             let a = UIAlertController(title: "Legendas online", message: "Adicione a chave do OpenSubtitles em Ajustes › Legendas (é grátis em opensubtitles.com).", preferredStyle: .alert)
             a.addAction(UIAlertAction(title: "OK", style: .default))
+            a.view.tintColor = GlassKit.action
             present(a, animated: true)
             return
         }
@@ -594,6 +595,7 @@ final class VlcPlayerViewController: UIViewController, UIGestureRecognizerDelega
             if list.isEmpty {
                 let a = UIAlertController(title: "Legendas online", message: err ?? "Nenhuma legenda encontrada.", preferredStyle: .alert)
                 a.addAction(UIAlertAction(title: "OK", style: .default))
+                a.view.tintColor = GlassKit.action
                 self.present(a, animated: true)
                 return
             }
@@ -1104,6 +1106,7 @@ final class VlcPlayerViewController: UIViewController, UIGestureRecognizerDelega
             message: "Sem resposta em 5 minutos, o vídeo fecha.",
             preferredStyle: .alert
         )
+        alert.view.tintColor = GlassKit.action
         alert.addAction(UIAlertAction(title: "Continuar assistindo", style: .default) { [weak self] _ in
             guard let self = self else { return }
             self.idleCloseTimer?.invalidate()

@@ -2,6 +2,8 @@ import React, { useEffect, useState } from 'react';
 import { Art, DetailHero, heroPick, DownloadButton, Icon, RoundButton, Synopsis, TitleAction } from '../components/ui.jsx';
 import { askDownload, downloadKey, removeDownload, useDownloads } from '../lib/downloads.js';
 import { isNativeIOS } from '../lib/player.js';
+import { fmtDur, toSec } from '../lib/durations.js';
+import { useLeave } from '../lib/leave.jsx';
 import { deviceName } from '../lib/device.js';
 import { playMovie } from '../lib/actions.js';
 import { loadInfo } from '../lib/infocache.js';
@@ -10,6 +12,7 @@ import { fmtLeft, isFinished } from '../lib/store.js';
 
 /** Página do filme: sinopse (get_vod_info), Assistir/Continuar, Minha Lista e joinhas. */
 export default function MovieDetail({ ctx, item, onClose }) {
+  const leave = useLeave();
   const [info, setInfo] = useState(null);
   useEffect(
     () =>
@@ -29,7 +32,8 @@ export default function MovieDetail({ ctx, item, onClose }) {
   const r = ctx.pdata.ratings['movie:' + item.id] || 0;
   const back = info && ((Array.isArray(info.backdrop_path) && info.backdrop_path[0]) || info.cover_big || info.movie_image);
   const year = info && (info.releasedate || info.release_date || '').slice(0, 4);
-  const dur = info && info.duration;
+  // Do servidor vem "01:52:00" (ou só os segundos); mostra "1h 52 min".
+  const dur = info && (fmtDur(toSec(info.duration) || Number(info.duration_secs) || 0) || (/[1-9]/.test(info.duration || '') ? info.duration : ''));
   const meta = [year, info && info.genre, dur].filter(Boolean).join(' · ');
   const own = info ? info.plot || info.description || '' : '';
   const [syn, setSyn] = useState(() => cachedSynopsis('movie:' + item.id));
@@ -43,7 +47,7 @@ export default function MovieDetail({ ctx, item, onClose }) {
   }, [info, own]);
 
   return (
-    <div className="detail">
+    <div className="detail" ref={leave}>
       <DetailHero {...heroPick(ctx.pdata.art['movie:' + item.id], back, item.img, { loading: !info, detail: true })} name={item.name} onClose={onClose} cast={ctx.castButton} />
       <div className="detail-body">
         <Art src={item.img} name={item.name} className="detail-poster" />

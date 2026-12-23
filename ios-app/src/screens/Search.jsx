@@ -42,7 +42,7 @@ export default function Search({ ctx }) {
       {res && res.live.length > 0 && (
         <Shelf title={`Canais (${res.live.length})${more(res.live.length)}`}>
           {res.live.slice(0, LIMIT).map((c) => (
-            <ChannelCard key={c.id} ch={c} onClick={(x) => playLive(ctx, x)} onLongPress={(x) => ctx.toggleFav(x)} />
+            <ChannelCard key={c.id} ch={c} onClick={(x) => playLive(ctx, x)} onLongPress={ctx.channelMenu} />
           ))}
         </Shelf>
       )}
