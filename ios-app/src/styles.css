@@ -1157,6 +1157,13 @@ html.tv [tabindex], html.tv button { scroll-margin: 140px 56px 48px; }
 .phone .main { padding-bottom: calc(var(--tabbar-top) + 20px); }
 .phone .toast, .phone .cast-bar { bottom: calc(var(--tabbar-top) + 12px); }
 
+/* "Quem está assistindo?" no celular: título em uma linha, centralizado, e avatares menores. */
+.phone .who h1 { font-size: 26px; text-align: center; }
+.phone .who-row { gap: 24px; }
+.phone .who-item { gap: 8px; }
+.phone .who-item .avatar { width: 76px; height: 76px; font-size: 30px; }
+.phone .who-name { font-size: 16px; }
+
 /* TV ao Vivo no celular: a tela não rola; a prévia fica presa de ponta a ponta e só a lista de canais anda. */
 .phone .main:has(.live-phone) { overflow: hidden; padding-bottom: 0; }
 .live-phone { height: 100%; display: flex; flex-direction: column; }
