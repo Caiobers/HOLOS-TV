@@ -4,10 +4,11 @@ import { seasonsOf } from './actions.js';
 import { refreshInfo, storedInfo } from './infocache.js';
 import { castNow } from './cast.js';
 import { downloading } from './downloads.js';
-import { NativePlayer, VlcPlayer, isNativeIOS, unsupportedOnIOS } from './player.js';
+import { NativePlayer, VlcPlayer, isNativeAndroid, isNativeIOS, unsupportedOnIOS } from './player.js';
 import { accountKey } from './store.js';
 
-// Liga o leitor de tempos (durations.js) aos players do iPhone/iPad.
+// Liga o leitor de tempos (durations.js) aos players do aparelho.
+const canRead = () => isNativeIOS() || isNativeAndroid();
 let api = null;
 let cancelled = false;
 
@@ -15,7 +16,8 @@ async function probe(e) {
   cancelled = false;
   const url = api.episodeUrl(e.id, e.ext);
   // MP4: o player da Apple lê só o cabeçalho. MKV, AVI e o que ele recusar: VLC, pelo proxy do app.
-  if (!unsupportedOnIOS(url)) {
+  // No Android o mesmo leitor abre todos os formatos.
+  if (isNativeIOS() && !unsupportedOnIOS(url)) {
     const r = await NativePlayer.probe({ url }).catch(() => null);
     if (r && r.duration > 0) return r.duration;
     if (cancelled) return 0;
@@ -28,13 +30,13 @@ const reader = createReader({
   probe,
   cancel: () => {
     cancelled = true;
-    NativePlayer.cancelProbe().catch(() => {});
+    if (isNativeIOS()) NativePlayer.cancelProbe().catch(() => {});
     VlcPlayer.cancelDuration().catch(() => {});
   },
   online: async () => !!(await api.login()),
   // Transmissão e download também usam a conexão da conta.
   free: () => !castNow().active && !castNow().picker && !downloading(),
-  // Em segundo plano só no Wi-Fi e com o app na frente.
+  // Em segundo plano só no Wi-Fi (ou cabo, na TV) e com o app na frente.
   canBack: async () => {
     if (document.hidden) return false;
     const n = await VlcPlayer.network();
@@ -53,7 +55,7 @@ export const useEpTimes = () => useSyncExternalStore(reader.subscribe, reader.ge
 /** Série da Minha Lista aberta na tela: lê primeiro a temporada escolhida e depois as outras. */
 export function useFocusTimes(seasons, season, enabled) {
   useEffect(() => {
-    if (!enabled || !isNativeIOS() || !api || !season || !seasons.length) return;
+    if (!enabled || !canRead() || !api || !season || !seasons.length) return;
     return reader.focus([...seasons.filter((s) => s.n === season), ...seasons.filter((s) => s.n !== season)].flatMap((s) => s.eps));
   }, [seasons, season, enabled]);
 }
@@ -61,7 +63,7 @@ export function useFocusTimes(seasons, season, enabled) {
 /** Lê em segundo plano os tempos das séries da Minha Lista. ids: "12,40"; tick muda quando as fichas são atualizadas. */
 export function useListTimes({ api: a, account, ids, tick }) {
   useEffect(() => {
-    if (!a || !isNativeIOS()) return;
+    if (!a || !canRead()) return;
     api = a;
     reader.setAccount(accountKey(account));
     const list = ids ? ids.split(',') : [];

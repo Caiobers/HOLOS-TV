@@ -1,6 +1,8 @@
 # Holos TV para iPhone e iPad
 
 Versão iOS/iPadOS do Holos TV (o player IPTV do Android fica em `../player`, em Java puro, e não roda no iOS).
+
+No Android ela vira o Holos TV Pro (`android/`, `build-android-pro.sh`), que escolhe o formato pelo aparelho (`Device.java` e `src/lib/device.js`): TV com controle remoto, celular com o visual do iPhone ou tablet com o do iPad. No navegador, dá para ver cada um com `?device=phone|tablet&os=android` ou `?tv=1`.
 Aqui é React + Vite + Capacitor 9, com a mesma cara "Apple TV + Liquid Glass" e a mesma lógica da Xtream Codes API.
 
 ## O que já tem

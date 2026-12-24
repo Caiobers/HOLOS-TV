@@ -1058,6 +1058,26 @@ h2 { font-size: 22px; font-weight: 700; letter-spacing: -0.02em; }
 .hist-pages { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 14px; }
 .hist-pages .pill { display: inline-flex; align-items: center; gap: 4px; }
 .hist-pages .pill:disabled { opacity: 0.35; }
+
+/* ===== Holos TV Pro (Android TV, controle remoto): foco no estilo tvOS ===== */
+html.tv { cursor: none; }
+html.tv *:focus { outline: none; }
+html.tv :focus-visible, html.tv [tabindex]:focus, html.tv button:focus, html.tv input:focus {
+  outline: none;
+  box-shadow: 0 0 0 3px rgba(255, 255, 255, 0.92), 0 14px 36px rgba(0, 0, 0, 0.55);
+  transform: scale(1.07);
+  transition: transform 220ms var(--spring), box-shadow 220ms var(--out);
+  position: relative;
+  z-index: 3;
+}
+html.tv .tv-big:focus { transform: none; box-shadow: 0 0 0 3px rgba(255, 255, 255, 0.85); }
+html.tv [tabindex="0"]:focus { border-radius: 16px; }
+html.tv .card:focus { box-shadow: 0 0 0 3px #fff, 0 18px 40px rgba(0, 0, 0, 0.6); }
+html.tv input:focus, html.tv textarea:focus { transform: none; }
+html.tv .scroll-x, html.tv .row-scroll { padding-block: 14px; margin-block: -10px; scroll-padding-inline: 48px; }
+html.tv ::-webkit-scrollbar { display: none; }
+html.tv .nav-cast, html.tv .detail-cast { display: none; }
+html.tv [tabindex], html.tv button { scroll-margin: 140px 56px 48px; }
 /* Página do título: botão de transmitir ao lado do voltar (o mesmo do topo). */
 .detail-cast { position: fixed; z-index: 5; top: calc(var(--sat) + 14px); right: calc(var(--sar) + var(--edge)); width: 44px; height: 44px; display: grid; place-items: center; }
 .detail-cast.on { background: #fff; color: #0a0a0c; }
@@ -1315,3 +1335,18 @@ input { caret-color: var(--accent-soft); }
 /* Voltar de uma subpágina: a tela de antes entra pela esquerda (o contrário de .list-page). */
 .page-back { animation: page-back 320ms cubic-bezier(0.2, 1, 0.3, 1); }
 @keyframes page-back { from { opacity: 0; transform: translateX(-26px); } to { opacity: 1; transform: none; } }
+
+/* ---------- Celular e tablet Android (classe "android"): o mesmo visual do iPhone/iPad ---------- */
+/* A San Francisco só existe nos aparelhos da Apple; a Inter é a mais parecida. */
+@font-face { font-family: 'Inter Variable'; font-weight: 100 900; font-display: block; src: url('@fontsource-variable/inter/files/inter-latin-wght-normal.woff2') format('woff2-variations'); }
+.android body { font-family: 'Inter Variable', system-ui, sans-serif; }
+.android input, .android textarea, .android select { font-family: inherit; }
+/* Transmitir ainda não existe no app Android. */
+.android .nav-cast, .android .detail-cast { display: none; }
+/* Teclado aberto: a página encolhe e a barra de abas subiria junto com ele. */
+.phone.kbd .tabs, .phone.kbd .nav::after { display: none; }
+
+/* ---------- TV: o que veio do iPhone/iPad, com foco visível no controle ---------- */
+/* Itens dentro de caixas que cortam as bordas: o contorno vai por dentro e nada amplia. */
+html.tv .pill.toggle.off:focus { color: #fff; box-shadow: 0 0 0 3px #fff; }
+html.tv .sp-row:focus, html.tv .lp-menu button:focus, html.tv .opt-group .opt:focus, html.tv .alert-btns button:focus { transform: none; background: rgba(255, 255, 255, 0.16); box-shadow: inset 0 0 0 2px #fff; }

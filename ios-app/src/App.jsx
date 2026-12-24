@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { DialogHost, Icon, NavBar, Options, PersonSwitcher, Spinner, dialog, haptic } from './components/ui.jsx';
-import { deviceName, isApple } from './lib/device.js';
+import { deviceName, isTouch } from './lib/device.js';
 import { Leaving } from './lib/leave.jsx';
 import WebPlayer from './components/WebPlayer.jsx';
 import ArtPicker from './components/ArtPicker.jsx';
@@ -11,7 +11,7 @@ import { peekInfo } from './lib/infocache.js';
 import { dismissNext } from './lib/continue.js';
 import { useContinue } from './lib/useContinue.js';
 import { indexCatalog, loadCatalog, cachedCatalog } from './lib/catalog.js';
-import { NativePlayer, VlcPlayer, isNativeIOS, unsupportedOnIOS } from './lib/player.js';
+import { NativePlayer, VlcPlayer, isNativeIOS, isNativeAndroid, unsupportedOnIOS } from './lib/player.js';
 import * as S from './lib/store.js';
 import { catMaxAge } from './lib/store.js';
 import { idbClear } from './lib/idb.js';
@@ -83,6 +83,15 @@ export default function App() {
   const [setKey, setSetKey] = useState(0); // abrir Ajustes sempre volta ao mosaico de Ajustes
   const [artFor, setArtFor] = useState(null); // "Trocar capa"
   const [catTarget, setCatTarget] = useState({ movie: null, series: null }); // "Ver todos" do Início
+  // Holos TV Pro: o Voltar do controle, sem camada aberta, volta ao Início; já no Início, sai do app.
+  useEffect(() => {
+    window.__holosHome = () => {
+      if (detail) return setDetail(null), true;
+      if (tab === 'Minha Lista' && listPage) return setListPage(null), true;
+      if (tab !== 'Início') return setTab('Início'), true;
+      return false;
+    };
+  }, [tab, detail, listPage]);
 
   useEffect(() => {
     if (api) initDownloads(api);
@@ -702,6 +711,17 @@ export default function App() {
         if (r.ok) return;
         say('O arquivo baixado não abriu, tentando pela internet…');
       }
+      // Holos TV Pro (Android TV): tudo abre no player Media3; ao vivo tenta o outro formato (m3u8/ts) se o primeiro falhar.
+      if (isNativeAndroid()) {
+        let err = null;
+        for (const u of live ? sources : [sources[0]]) {
+          const r = await vlc(u, live);
+          if (r.ok) return;
+          err = r.error;
+        }
+        await dialog.confirm('O vídeo não abriu', { sub: err || 'Erro desconhecido', ok: 'Entendi', cancel: 'Fechar' });
+        return;
+      }
       if (prefs.engine === 'native' && isNativeIOS()) {
         let vodUrls = null;
         if (!live) {
@@ -957,7 +977,7 @@ export default function App() {
   } else {
     body = (
       <>
-        {tab !== 'Início' && tab !== 'Ajustes' && !(tab === 'Minha Lista' && listPage) && !(isApple && (tab === 'Filmes' || tab === 'Séries')) && <h1 className="large-title page">{tab === 'Busca' ? 'Buscar' : tab}</h1>}
+        {tab !== 'Início' && tab !== 'Ajustes' && !(tab === 'Minha Lista' && listPage) && !(isTouch && (tab === 'Filmes' || tab === 'Séries')) && <h1 className="large-title page">{tab === 'Busca' ? 'Buscar' : tab}</h1>}
         {tab === 'Início' && <Home ctx={ctx} />}
         {tab === 'Minha Lista' && <MyList ctx={ctx} />}
         {tab === 'Filmes' && <Catalog ctx={ctx} kind="movie" key="movie" target={catTarget.movie} />}
@@ -1030,7 +1050,7 @@ export default function App() {
           current={personId}
           onClose={() => setSwitcher(false)}
           inSettings={tab === 'Ajustes'}
-          onSettings={isApple ? () => (setSwitcher(false), goTab('Ajustes')) : null}
+          onSettings={isTouch ? () => (setSwitcher(false), goTab('Ajustes')) : null}
           onPick={(id) => {
             setSwitcher(false);
             if (id !== personId) {
