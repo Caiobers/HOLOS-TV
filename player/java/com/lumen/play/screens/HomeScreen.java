@@ -133,7 +133,7 @@ public final class HomeScreen implements Screen {
 
         eyebrow = Theme.eyebrow(c, "");
         info.addView(eyebrow);
-        title = Theme.text(c, "", Theme.T_HERO, Theme.TEXT, Theme.HEAVY);
+        title = Theme.text(c, "", Theme.T_HERO - 12, Theme.TEXT, Theme.HEAVY);
         title.setShadowLayer(Theme.dp(12), 0, Theme.dp(2), 0x66000000);
         info.addView(title, lp(-2, -2, 10));
         meta = new LinearLayout(c);
