@@ -31,7 +31,7 @@ que é o que dá o efeito sem custo de GPU.
 | `RIM` / `RIM_FOCUS` | `rgba(255,255,255,.12)` / `.65` | Borda especular de 1px (repouso / foco) |
 | `CARD` / `CARD_FOCUS` | `#1C1C21` / `#2A2A31` | Cards de logotipo (canais) |
 | `LIVE` | `#FF453A` | Ponto "ao vivo" |
-| Tipografia | Hero 46 · Large 30 · Title 21 · Headline 17 · Body 15 · Caption 12.5 · Micro 11 (sp) | Inter se estiver em `player/assets/fonts`, senão sans-serif do sistema; títulos com tracking negativo |
+| Tipografia | Hero 48 · Large 30 · Title 21 · Headline 17 · Body 15 · Caption 12.5 · Micro 11 (sp) | Inter (`player/assets/fonts`, licença OFL, só o alfabeto latino: 5 pesos, 270 KB); títulos com tracking negativo |
 | Raios | Card 16 · Pôster 14 · Painel 24 · Pílula total (dp) | |
 | Margem / espaço | Borda 64 · entre cards 22 (dp) | |
 | Mola (foco) | `PathInterpolator(.25,.9,.3,1.06)`, 240 ms | Ganhar foco: leve overshoot |
@@ -45,7 +45,9 @@ Componentes (`design/`):
 - `NavBar`: barra de abas flutuante (Início, TV ao Vivo, Filmes, Séries, Busca, Ajustes) + relógio; some ao rolar.
 - `Shelf`: fileira horizontal com rolagem animada e memória de foco (volta ao último card visitado).
 - `Cards`: pôster 2:3, card 16:9 com progresso e "faltam X min", card de canal com logotipo e programa atual.
-- `Ambient`: fundo com iluminação ambiente tingida pela cor da arte em destaque.
+- `Ambient`: fundo com iluminação ambiente em dois tons, tirados da arte em destaque. É uma imagem de 192x108 ampliada, não um degradê por quadro.
+- `Theme.panel`: vidro dos painéis e da barra, com brilho no alto e borda que apaga para baixo.
+- Fluidez: nada de desfoque ao vivo; o destaque vira camada pronta ao rolar e some nas fileiras; filme e série em tela cheia param de desenhar a tela de baixo.
 - Regras visuais: estrelas sempre brancas, seleção em amarelo suave (`Theme.CURRENT`), liga/desliga numa pílula só (`GlassButton.toggle`), voltar como "‹ Título", duração "1h 20 min" (`Cards.duration`), remover/ocultar em vermelho.
 - `Art`: arte gerada por código para os dados de exemplo (0 KB de imagens).
 

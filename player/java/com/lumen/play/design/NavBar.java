@@ -50,7 +50,7 @@ public final class NavBar extends FrameLayout {
         pill.setOrientation(LinearLayout.HORIZONTAL);
         pill.setGravity(Gravity.CENTER_VERTICAL);
         pill.setPadding(Theme.dp(6), Theme.dp(6), Theme.dp(6), Theme.dp(6));
-        pill.setBackground(Theme.glass(0xE616161B, 0x24FFFFFF, Theme.R_PILL));
+        pill.setBackground(Theme.panel(0xE616161B, Theme.R_PILL));
         pill.setClipChildren(false);
         pill.setClipToPadding(false);
         pill.setElevation(Theme.dp(8));
@@ -77,7 +77,7 @@ public final class NavBar extends FrameLayout {
         // Avatar: botão redondo de vidro no canto esquerdo, na altura da pílula.
         avatarBox = new FrameLayout(c);
         avatarBox.setPadding(Theme.dp(6), Theme.dp(6), Theme.dp(6), Theme.dp(6));
-        avatarBox.setBackground(Theme.glass(0xE616161B, 0x24FFFFFF, Theme.R_PILL));
+        avatarBox.setBackground(Theme.panel(0xE616161B, Theme.R_PILL));
         avatarBox.setClipChildren(false);
         avatarBox.setClipToPadding(false);
         avatarBox.setElevation(Theme.dp(8));
@@ -162,7 +162,7 @@ public final class NavBar extends FrameLayout {
         LinearLayout box = new LinearLayout(c);
         box.setGravity(Gravity.CENTER);
         box.setPadding(Theme.dp(6), Theme.dp(6), Theme.dp(6), Theme.dp(6));
-        box.setBackground(Theme.glass(0xE616161B, 0x24FFFFFF, Theme.R_PILL));
+        box.setBackground(Theme.panel(0xE616161B, Theme.R_PILL));
         box.setClipChildren(false);
         box.setClipToPadding(false);
         box.setElevation(Theme.dp(8));

@@ -103,10 +103,10 @@ public final class HomeScreen implements Screen {
             arts.addView(backs[i], new FrameLayout.LayoutParams(-1, -1));
         }
         // 2) Véus: base escurecendo até o fundo, lateral esquerda (texto) e topo (barra de abas).
-        heroBg.addView(scrim(GradientDrawable.Orientation.TOP_BOTTOM, new int[] {0x00000000, 0x4D0A0A0C, 0xE60A0A0C, 0xF20A0A0C}),
+        heroBg.addView(scrim(GradientDrawable.Orientation.TOP_BOTTOM, new int[] {0x000A0A0C, 0x1F0A0A0C, 0x8C0A0A0C, 0xF20A0A0C, 0xFF0A0A0C}),
                 new FrameLayout.LayoutParams(-1, -1));
-        heroBg.addView(scrim(GradientDrawable.Orientation.LEFT_RIGHT, new int[] {0xD90A0A0C, 0x730A0A0C, 0x000A0A0C}),
-                new FrameLayout.LayoutParams(Math.round(c.getResources().getDisplayMetrics().widthPixels * 0.62f), -1));
+        heroBg.addView(scrim(GradientDrawable.Orientation.LEFT_RIGHT, new int[] {0xCC0A0A0C, 0x800A0A0C, 0x330A0A0C, 0x000A0A0C}),
+                new FrameLayout.LayoutParams(Math.round(c.getResources().getDisplayMetrics().widthPixels * 0.70f), -1));
         heroBg.addView(scrim(GradientDrawable.Orientation.TOP_BOTTOM, new int[] {0x990A0A0C, 0x000A0A0C}),
                 new FrameLayout.LayoutParams(-1, Theme.dp(120)));
 
@@ -539,15 +539,29 @@ public final class HomeScreen implements Screen {
         }
         Images.get(c, url, w, h, bmp -> {
             if (bmp == null || featured.isEmpty() || featured.get(heroIndex) != m) return;
-            // Só a capa em pé: inteira à direita, na altura da tela, em vez de esticada e borrada na tela toda.
-            target.setScaleType(m.backdrop == null && bmp.getHeight() > bmp.getWidth()
-                    ? android.widget.ImageView.ScaleType.FIT_END : android.widget.ImageView.ScaleType.CENTER_CROP);
-            boolean tall = m.backdrop == null && bmp.getHeight() > bmp.getWidth();
-            if (tall) target.setBackgroundColor(Theme.BG);
-            target.setForeground(tall ? coverEdge(bmp) : null);
-            target.setImageBitmap(bmp);
+            if (m.backdrop != null || bmp.getHeight() <= bmp.getWidth()) {
+                paint(target, bmp);
+            } else {
+                // Só a capa em pé: inteira à direita, na altura da tela, dissolvida num fundo com as cores dela.
+                android.util.DisplayMetrics d = c.getResources().getDisplayMetrics();
+                Bg.run(() -> {
+                    final android.graphics.Bitmap all;
+                    try {
+                        all = Images.wideFromCover(bmp, Math.min(1920, d.widthPixels), Math.min(1920, d.widthPixels) * d.heightPixels / d.widthPixels);
+                    } catch (OutOfMemoryError e) {
+                        return; // fica a arte gerada
+                    }
+                    Bg.ui(() -> { if (!featured.isEmpty() && featured.get(heroIndex) == m) paint(target, all); });
+                });
+            }
             host.setAmbient(Images.ambient(bmp));
         });
+    }
+
+    /** A imagem cobre tudo: a arte gerada que segurava o lugar sai de baixo, para não ser pintada à toa. */
+    private static void paint(android.widget.ImageView target, android.graphics.Bitmap b) {
+        target.setImageBitmap(b);
+        target.setBackground(null);
     }
 
     @Override
@@ -593,16 +607,6 @@ public final class HomeScreen implements Screen {
 
     // ---------- destaque ----------
 
-    /** Só a capa em pé no destaque: a borda esquerda dela se dissolve no fundo, em vez de terminar numa linha reta. */
-    private android.graphics.drawable.Drawable coverEdge(android.graphics.Bitmap b) {
-        int w = c.getResources().getDisplayMetrics().widthPixels, h = c.getResources().getDisplayMetrics().heightPixels;
-        float scale = Math.min(w / (float) b.getWidth(), h / (float) b.getHeight());
-        int edge = w - Math.round(b.getWidth() * scale), half = Math.max(1, Math.round(b.getWidth() * scale * 0.45f));
-        GradientDrawable g = new GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,
-                new int[] {Theme.BG, 0xB30A0A0C, 0x000A0A0C});
-        return new android.graphics.drawable.InsetDrawable(g, Math.max(0, edge - 1), 0, Math.max(0, w - edge - half), 0);
-    }
-
     private void showHero(int index, int dir) {
         int n = featured.size();
         if (n == 0) return;
@@ -613,14 +617,12 @@ public final class HomeScreen implements Screen {
         if (dir == 0) {
             backs[front].setBackground(art);
             backs[front].setImageDrawable(null);
-            backs[front].setForeground(null);
             bindInfo(m);
             if (real) loadHeroArt(m, backs[front]);
         } else {
             int back = 1 - front;
             backs[back].setBackground(art);
             backs[back].setImageDrawable(null);
-            backs[back].setForeground(null);
             if (real) loadHeroArt(m, backs[back]);
             backs[back].setAlpha(0f);
             backs[back].setScaleX(1.04f);
@@ -702,7 +704,10 @@ public final class HomeScreen implements Screen {
 
     private void onScroll(int y) {
         float t = Math.min(1f, y / (float) heroH);
-        heroBg.setAlpha(1f - Math.min(0.92f, t * 1.2f));
+        // Enquanto rola, o destaque vira uma imagem pronta na GPU e some por inteiro: nas fileiras a TV só pinta o fundo.
+        int layer = t > 0f && t < 0.84f ? View.LAYER_TYPE_HARDWARE : View.LAYER_TYPE_NONE;
+        if (heroBg.getLayerType() != layer) heroBg.setLayerType(layer, null);
+        heroBg.setAlpha(Math.max(0f, 1f - t * 1.2f));
         heroBg.setTranslationY(-y * 0.25f);
         host.setNavHidden(y > Theme.dp(24));
     }

@@ -25,7 +25,7 @@ public final class Theme {
     public static final int TEXT = 0xFFFFFFFF, TEXT2 = 0xB8FFFFFF, TEXT3 = 0x7AFFFFFF;
     /** Vidro: preenchimento e borda especular de 1px (rgba(255,255,255,.12)), normal e em foco. */
     public static final int GLASS = 0x2E1E1E24, GLASS_STRONG = 0xB3141418, GLASS_FOCUS = 0x33FFFFFF;
-    public static final int RIM = 0x1FFFFFFF, RIM_FOCUS = 0xA6FFFFFF;
+    public static final int RIM = 0x1FFFFFFF, RIM_FOCUS = 0xF2FFFFFF;
     /** Superfície de card sem arte (logos de canais). */
     public static final int CARD = 0xFF1C1C21, CARD_FOCUS = 0xFF2A2A31;
     /** Ação primária em foco: branco sólido com texto escuro (padrão tvOS). */
@@ -34,7 +34,7 @@ public final class Theme {
     public static final int SCRIM = 0xFF0A0A0C;
 
     // ---------- Tipografia (sp) ----------
-    public static final float T_HERO = 46, T_LARGE = 30, T_TITLE = 21, T_HEADLINE = 17, T_BODY = 15, T_CAPTION = 12.5f, T_MICRO = 11;
+    public static final float T_HERO = 48, T_LARGE = 30, T_TITLE = 21, T_HEADLINE = 17, T_BODY = 15, T_CAPTION = 12.5f, T_MICRO = 11;
     public static Typeface REG, MED, SEMI, BOLD, HEAVY;
 
     // ---------- Forma (dp) ----------
@@ -88,8 +88,8 @@ public final class Theme {
         t.setTypeface(tf);
         t.setIncludeFontPadding(false);
         // Títulos grandes com espaçamento levemente negativo, como a SF Pro Display.
-        if (sp >= 28) t.setLetterSpacing(-0.025f);
-        else if (sp >= 17) t.setLetterSpacing(-0.012f);
+        if (sp >= 28) t.setLetterSpacing(-0.03f);
+        else t.setLetterSpacing(sp >= 17 ? -0.018f : -0.012f); // a Inter é mais larga que a fonte do sistema
         t.setSingleLine(true);
         t.setEllipsize(TextUtils.TruncateAt.END);
         return t;
@@ -111,9 +111,52 @@ public final class Theme {
 
     /** Vidro escuro: preenchimento translúcido + borda especular de 1px. */
     public static GradientDrawable glass(int fill, int rim, float radiusDp) {
+        if (radiusDp == R_PANEL) return panel(fill, radiusDp);
         GradientDrawable g = round(fill, radiusDp);
         g.setStroke(hairline(), rim);
         return g;
+    }
+
+    /**
+     * Vidro dos painéis, menus e da barra de abas: mais claro no alto e com a borda acesa em cima, apagando para baixo.
+     * É só degradê (sem desfoque ao vivo), então pesa o mesmo que uma cor lisa.
+     */
+    public static GradientDrawable panel(int fill, float radiusDp) {
+        return new Panel(fill, radiusDp);
+    }
+
+    private static final class Panel extends GradientDrawable {
+        private final android.graphics.Paint edge = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+        private final float radius;
+
+        Panel(int fill, float radiusDp) {
+            super(Orientation.TOP_BOTTOM, new int[] {lift(fill, 0.085f), lift(fill, 0.02f), fill});
+            radius = dp(radiusDp);
+            setCornerRadius(radius);
+            edge.setStyle(android.graphics.Paint.Style.STROKE);
+            edge.setStrokeWidth(hairline());
+        }
+
+        /** Clareia sem mexer na transparência. */
+        private static int lift(int c, float k) {
+            int r = c >> 16 & 0xFF, g = c >> 8 & 0xFF, b = c & 0xFF;
+            return c & 0xFF000000 | Math.round(r + (255 - r) * k) << 16 | Math.round(g + (255 - g) * k) << 8 | Math.round(b + (255 - b) * k);
+        }
+
+        @Override
+        protected void onBoundsChange(android.graphics.Rect b) {
+            super.onBoundsChange(b);
+            edge.setShader(new android.graphics.LinearGradient(0, b.top, 0, b.bottom,
+                    new int[] {0x57FFFFFF, 0x24FFFFFF, 0x14FFFFFF}, new float[] {0f, 0.35f, 1f}, android.graphics.Shader.TileMode.CLAMP));
+        }
+
+        @Override
+        public void draw(android.graphics.Canvas c) {
+            super.draw(c);
+            android.graphics.Rect b = getBounds();
+            float h = edge.getStrokeWidth() / 2f, r = Math.min(radius, Math.min(b.width(), b.height()) / 2f) - h;
+            c.drawRoundRect(b.left + h, b.top + h, b.right - h, b.bottom - h, r, r, edge);
+        }
     }
 
     public static GradientDrawable glass() { return glass(GLASS, RIM, R_PILL); }
@@ -141,7 +184,7 @@ public final class Theme {
         h.setGravity(android.view.Gravity.CENTER_HORIZONTAL);
         TextView t = text(c, title, T_TITLE + 2, TEXT, BOLD);
         t.setSingleLine(false);
-        t.setMaxLines(3);
+        t.setMaxLines(5);
         t.setGravity(android.view.Gravity.CENTER_HORIZONTAL);
         t.setMaxWidth(dp(widthDp));
         h.addView(t, new android.widget.LinearLayout.LayoutParams(-2, -2));

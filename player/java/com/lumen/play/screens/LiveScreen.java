@@ -220,8 +220,8 @@ public final class LiveScreen implements Screen {
         text.addView(nextTitle, xl);
 
         // Categorias e canais em colunas estreitas à esquerda; prévia grande à direita.
-        body.addView(catCol, new LinearLayout.LayoutParams(Theme.dp(165), -1));
-        LinearLayout.LayoutParams cl = new LinearLayout.LayoutParams(Theme.dp(265), -1);
+        body.addView(catCol, new LinearLayout.LayoutParams(Theme.dp(180), -1));
+        LinearLayout.LayoutParams cl = new LinearLayout.LayoutParams(Theme.dp(278), -1);
         cl.leftMargin = Theme.dp(12);
         body.addView(chanCol, cl);
         LinearLayout.LayoutParams il = new LinearLayout.LayoutParams(0, -1, 1f);
@@ -687,7 +687,7 @@ public final class LiveScreen implements Screen {
             TextView t = (TextView) v;
             if (t == null) {
                 t = Theme.text(c, "", Theme.T_BODY, Theme.TEXT2, Theme.MED);
-                t.setPadding(Theme.dp(16), Theme.dp(12), Theme.dp(16), Theme.dp(12));
+                t.setPadding(Theme.dp(13), Theme.dp(12), Theme.dp(13), Theme.dp(12));
             }
             String[] it = items.get(pos);
             boolean cur = it[0].equals(currentCid);

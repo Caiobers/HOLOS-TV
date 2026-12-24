@@ -75,15 +75,15 @@ public final class SeriesScreen implements Screen {
         heroBg = new FrameLayout(c);
         backdrop = new ImageView(c);
         backdrop.setScaleType(ImageView.ScaleType.CENTER_CROP);
-        backdrop.setAlpha(0.85f);
+        backdrop.setAlpha(0.95f);
         heroBg.addView(backdrop, new FrameLayout.LayoutParams(-1, -1));
         View side = new View(c);
         side.setBackground(new GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,
-                new int[] {0xE00A0A0C, 0x800A0A0C, 0x1A0A0A0C}));
+                new int[] {0xCC0A0A0C, 0x660A0A0C, 0x0D0A0A0C, 0x000A0A0C}));
         heroBg.addView(side, new FrameLayout.LayoutParams(-1, -1));
         View down = new View(c);
         down.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
-                new int[] {0x330A0A0C, 0x660A0A0C, 0xFF0A0A0C}));
+                new int[] {0x1A0A0A0C, 0x260A0A0C, 0xA60A0A0C, 0xFF0A0A0C}));
         heroBg.addView(down, new FrameLayout.LayoutParams(-1, -1));
         root.addView(heroBg, new FrameLayout.LayoutParams(-1, Theme.dp(HEADER_H + 40)));
 
@@ -101,33 +101,14 @@ public final class SeriesScreen implements Screen {
         top.setClipToPadding(false);
         pane.addView(top, new LinearLayout.LayoutParams(-1, Theme.dp(HEADER_H)));
 
-        FrameLayout poster = new FrameLayout(c);
-        poster.setBackground(new Art(Art.POSTER, s.seed, s.title));
-        poster.setClipToOutline(true);
-        poster.setElevation(Theme.dp(10));
-        poster.setOutlineProvider(new android.view.ViewOutlineProvider() {
-            @Override
-            public void getOutline(View v, android.graphics.Outline o) {
-                o.setRoundRect(0, 0, v.getWidth(), v.getHeight(), Theme.dp(Theme.R_POSTER));
-            }
-        });
-        ImageView pi = new ImageView(c);
-        pi.setScaleType(ImageView.ScaleType.CENTER_CROP);
-        poster.addView(pi, new FrameLayout.LayoutParams(-1, -1));
-        Images.load(pi, s.poster, Theme.dp(128), Theme.dp(192));
-        LinearLayout.LayoutParams pl = new LinearLayout.LayoutParams(Theme.dp(128), Theme.dp(192));
-        pl.bottomMargin = Theme.dp(4);
-        top.addView(poster, pl);
-
         LinearLayout info = new LinearLayout(c);
         info.setOrientation(LinearLayout.VERTICAL);
         info.setClipChildren(false);
         info.setClipToPadding(false);
         LinearLayout.LayoutParams il = new LinearLayout.LayoutParams(0, -2, 1f);
-        il.leftMargin = Theme.dp(32);
         top.addView(info, il);
         info.addView(Theme.eyebrow(c, "Série"));
-        title = Theme.text(c, s.title, Theme.T_LARGE + 6, Theme.TEXT, Theme.HEAVY);
+        title = Theme.text(c, s.title, Theme.T_HERO - 4, Theme.TEXT, Theme.HEAVY);
         title.setSingleLine(true);
         title.setEllipsize(TextUtils.TruncateAt.END);
         info.addView(title, lp(-1, 6));
@@ -269,7 +250,7 @@ public final class SeriesScreen implements Screen {
         float y = on ? collapsedY() : 0f;
         pane.animate().translationY(y).setDuration(Theme.DUR_SLOW).setInterpolator(Theme.OUT).start();
         top.animate().alpha(on ? 0f : 1f).setDuration(Theme.DUR).setInterpolator(Theme.OUT).start();
-        heroBg.animate().translationY(y * 0.6f).alpha(on ? 0.35f : 1f).setDuration(Theme.DUR_SLOW).setInterpolator(Theme.OUT).start();
+        heroBg.animate().withLayer().translationY(y * 0.6f).alpha(on ? 0.35f : 1f).setDuration(Theme.DUR_SLOW).setInterpolator(Theme.OUT).start();
     }
 
     private void activate(View cell) {
@@ -475,13 +456,7 @@ public final class SeriesScreen implements Screen {
                 if (series.rating != null) m.append(m.length() > 0 ? "  ·  " : "").append("★ ").append(series.rating);
                 meta.setText(m);
                 plot.setText(series.synopsis == null || series.synopsis.isEmpty() ? "Sem sinopse." : series.synopsis);
-                if (series.backdrop != null && !Images.portrait(series.backdrop)) {
-                    Images.load(backdrop, series.backdrop, Theme.dp(640), Theme.dp(360));
-                } else if (series.poster != null) {
-                    // Sem arte larga: a capa em baixa resolução fica desfocada de fundo (o iPad faz o mesmo).
-                    backdrop.setAlpha(0.6f);
-                    Images.load(backdrop, series.poster, Theme.dp(36), Theme.dp(54));
-                }
+                Images.wide(backdrop, series.backdrop, series.poster);
                 for (Media e : fe) {
                     List<Media> l = bySeason.get(e.year);
                     if (l == null) bySeason.put(e.year, l = new ArrayList<>());

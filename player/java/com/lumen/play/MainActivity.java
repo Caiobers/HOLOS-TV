@@ -540,7 +540,9 @@ public final class MainActivity extends Activity implements Screen.Host, NavBar.
         View v = overlay.view();
         root.addView(v, root.indexOfChild(hud), new FrameLayout.LayoutParams(-1, -1));
         v.setAlpha(0f);
-        v.animate().alpha(1f).setDuration(Theme.DUR).setInterpolator(Theme.OUT).start();
+        // Página que cobre tudo: depois de abrir, a TV deixa de desenhar a tela que ficou escondida embaixo.
+        v.animate().alpha(1f).setDuration(Theme.DUR).setInterpolator(Theme.OUT)
+                .withEndAction(covers(s) ? () -> { if (overlay == s || inStack(s)) stage.setAlpha(0f); } : null).start();
         View card = card(v);
         if (card != null) {
             card.setScaleX(0.96f);
@@ -552,6 +554,14 @@ public final class MainActivity extends Activity implements Screen.Host, NavBar.
         stage.setDescendantFocusability(android.view.ViewGroup.FOCUS_BLOCK_DESCENDANTS);
         nav.setDescendantFocusability(android.view.ViewGroup.FOCUS_BLOCK_DESCENDANTS);
         v.post(() -> { if (overlay != null) overlay.defaultFocus().requestFocus(); });
+    }
+
+    /** Páginas opacas de tela cheia. */
+    private static boolean covers(Screen s) { return s instanceof SeriesScreen || s instanceof com.lumen.play.screens.MovieScreen; }
+
+    private boolean inStack(Screen s) {
+        for (Object[] u : under) if (u[0] == s) return true;
+        return false;
     }
 
     /** O cartão de uma janela (menu, confirmação, PIN); null numa página que ocupa a tela toda. */
@@ -602,6 +612,7 @@ public final class MainActivity extends Activity implements Screen.Host, NavBar.
         View ov = overlay.view();
         overlay = null;
         whoExits = false;
+        stage.setAlpha(1f);
         stage.setDescendantFocusability(android.view.ViewGroup.FOCUS_AFTER_DESCENDANTS);
         nav.setDescendantFocusability(android.view.ViewGroup.FOCUS_AFTER_DESCENDANTS);
         nav.setVisibility(View.VISIBLE);
