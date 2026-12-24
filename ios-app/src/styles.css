@@ -1156,12 +1156,59 @@ html.tv [tabindex], html.tv button { scroll-margin: 140px 56px 48px; }
 .phone .tab { flex: 1 1 0; min-width: 0; min-height: 0; padding: 0; justify-content: center; }
 .phone .main { padding-bottom: calc(var(--tabbar-top) + 20px); }
 .phone .toast, .phone .cast-bar { bottom: calc(var(--tabbar-top) + 12px); }
-.phone .live3 .col { height: max(300px, calc(100vh - var(--sat) - var(--tabbar-top) - 150px)); }
-.phone .live3 .col:first-child { height: auto; }
+
+/* TV ao Vivo no celular: a tela não rola; a prévia fica presa de ponta a ponta e só a lista de canais anda. */
+.phone .main:has(.live-phone) { overflow: hidden; padding-bottom: 0; }
+.live-phone { height: 100%; display: flex; flex-direction: column; }
+.live-phone .preview { flex: none; margin: 0 calc(-1 * (var(--sar) + var(--edge))) 0 calc(-1 * (var(--sal) + var(--edge))); border: 0; border-radius: 0; background: none; box-shadow: none; -webkit-backdrop-filter: none; backdrop-filter: none; }
+.live-phone .preview::before, .live-phone .preview::after { content: none; }
+.live-phone .empty-prev { height: auto; aspect-ratio: 16 / 9; background: #000; }
+.live-phone .prev-video { max-height: 32vh; width: 100%; }
+.live-phone .prev-info { padding: 10px calc(var(--sar) + var(--edge)) 4px calc(var(--sal) + var(--edge)); gap: 8px; }
+.live-phone .prev-head h2 { font-size: 19px; }
+.live-phone .prev-now { flex-wrap: nowrap; }
+.live-phone .prev-now .live-badge { flex: none; }
+.live-phone .prev-title { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.live-phone .prev-now .muted, .live-phone .prev-next { display: none; } /* o horário e o próximo já estão na lista */
+.live-phone .track { margin-top: 0; }
+.lvp-top { flex: none; }
+.lvp-top .ctl-head { margin-top: 4px; }
+.lvp-top .ctl-head > :first-child { flex: 1; text-align: left; }
+.lvp-top .ctl-head h1, .lvp-top .lp-back span { font-size: 24px; }
+.lvp-top .lp-back span { -webkit-line-clamp: 1; }
+.lvp-count { flex: none; }
+.lvp-top .ctl-bar { display: flex; gap: 10px; }
+.lvp-top .search-fixed { flex: 1; }
+.lvp-rows {
+  flex: 1; min-height: 0; overflow-y: auto; -webkit-overflow-scrolling: touch; scrollbar-width: none; display: flex; flex-direction: column; gap: 2px;
+  padding: 12px 0 calc(var(--tabbar-top) + 20px);
+  -webkit-mask-image: linear-gradient(transparent, #000 14px); mask-image: linear-gradient(transparent, #000 14px);
+}
+.lvp-rows::-webkit-scrollbar { display: none; }
+.lvp-rows .chrow { flex: none; width: 100%; }
+/* Pesquisando: a prévia encolhe para a lista caber acima do teclado (o do iOS passa por cima da página). */
+.live-phone.typing .preview { margin: 0; flex-direction: row; align-items: center; }
+.live-phone.typing .prev-video { width: 107px; flex: none; border-radius: 10px; overflow: hidden; }
+.live-phone.typing .prev-info { flex: 1; min-width: 0; padding: 0 0 0 12px; }
+.live-phone.typing .empty-prev { width: 107px; font-size: 0; border-radius: 10px; }
+.live-phone.typing :is(.prev-full, .prev-msg, .track, .prev-head .num, .prev-head button, .lvp-top .ctl-head) { display: none; }
+.live-phone.typing .lvp-top { padding-top: 10px; }
+.live-phone.typing .lvp-rows { padding-bottom: 45vh; }
+/* Telas baixas (iPhone SE): prévia menor, para caberem mais canais. */
+@media (orientation: portrait) and (max-height: 740px) {
+  .live-phone .prev-video { max-height: 26vh; }
+  .live-phone:not(.typing) :is(.prev-now, .prev-info > .muted, .track) { display: none; }
+}
+.phone.kbd .lvp-rows { padding-bottom: 20px !important; } /* no Android a página já encolheu */
 /* iPhone deitado: barra mais baixa. */
 @media (orientation: landscape) and (max-height: 500px) {
   .phone { --tabbar-h: 46px; }
   .phone .hero-info { padding-bottom: calc(var(--tabbar-top) + 10px); } /* "Assistir" não fica atrás da barra */
+  /* TV ao Vivo deitado: prévia à esquerda, canais à direita. */
+  .live-phone { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); column-gap: 20px; }
+  .live-phone .preview { grid-row: 1 / -1; align-self: start; margin: 0; }
+  .live-phone .prev-video { max-height: 44vh; border-radius: 12px; overflow: hidden; }
+  .live-phone .prev-info { padding: 8px 0 0; }
   .phone:has(.lp-menu) .tabs, .phone:has(.lp-menu) .nav::after { opacity: 0; pointer-events: none; } /* o menu de ordem precisa dessa altura */
 }
 

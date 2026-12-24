@@ -1,6 +1,8 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { ChannelLogo, Hold, Icon, LupaField, matchWords } from '../components/ui.jsx';
+import CatDrawer from '../components/CatDrawer.jsx';
+import { ChannelLogo, Hold, Icon, LupaField, SearchField, haptic, matchWords } from '../components/ui.jsx';
 import { playLive, recentChannels } from '../lib/actions.js';
+import { isPhone } from '../lib/device.js';
 import { holdTimes } from '../lib/epTimes.js';
 import { isNativeIOS, kindOf, liveSources } from '../lib/player.js';
 
@@ -189,7 +191,10 @@ const ALL = '__all';
 const FAV = '__fav';
 const RECENT = '__recent';
 
-/** TV ao Vivo do Android: categorias e canais estreitos à esquerda, prévia grande à direita. */
+/**
+ * TV ao Vivo. iPad e TV: categorias e canais estreitos à esquerda, prévia grande à direita.
+ * Celular: prévia presa no topo, categorias na gaveta do ☰ (a mesma de Filmes e Séries) e só a lista rola.
+ */
 export default function Live({ ctx }) {
   const { cat, pdata } = ctx;
   // Como no Android: abre sempre em Favoritos (se houver algum).
@@ -197,6 +202,12 @@ export default function Live({ ctx }) {
   const [cq, setCq] = useState('');
   const [q, setQ] = useState('');
   const [chosen, setChosen] = useState(null);
+  const [drawer, setDrawer] = useState(false);
+  const rows = useRef(null);
+  // Celular: pesquisando, a prévia encolhe. A volta espera um instante para o toque num canal não errar o alvo.
+  const [typing, setTyping] = useState(false);
+  const typingT = useRef(0);
+  useEffect(() => () => clearTimeout(typingT.current), []);
   const [off, setOff] = useState(false); // prévia desligada enquanto o player em tela cheia está aberto
   const favSet = useMemo(() => new Set(pdata.favs), [pdata.favs]);
   // Atualiza as barras de progresso da programação a cada minuto.
@@ -223,10 +234,11 @@ export default function Live({ ctx }) {
     return pool.filter((x) => matchWords(x.name, q));
   }, [base, q, sel, cat]);
   const cats = cat.cats.live.filter((c) => counts.get(c.id) && matchWords(c.name, cq));
-  const ch = chosen || items[0] || null;
+  const ch = chosen || base[0] || null; // pesquisar não troca o canal da prévia a cada letra
   const choose = (c) => setChosen(c);
 
   const select = (c) => {
+    if (typing) document.activeElement?.blur(); // escolheu: fecha o teclado e a prévia volta ao tamanho normal
     // Com um canal tocando no Picture-in-Picture (off), um toque troca o canal da janelinha.
     if (off || (ch && ch.id === c.id)) return full(c);
     choose(c);
@@ -264,6 +276,112 @@ export default function Live({ ctx }) {
     [RECENT, 'Vistos recentemente'],
   ];
 
+  const pick = (id) => {
+    setSel(id);
+    setQ('');
+    setChosen(null);
+  };
+  // Trocou de categoria ou de busca: a lista volta ao topo.
+  useEffect(() => {
+    if (rows.current) rows.current.scrollTop = 0;
+  }, [sel, q]);
+
+  const list = (
+    <>
+      {items.slice(0, 400).map((c) => (
+        <ChannelRow key={c.id} ctx={ctx} ch={c} fav={favSet.has(c.id)} selected={ch && ch.id === c.id} onSelect={select} onMenu={menu} />
+      ))}
+      {!items.length && (
+        <div className="center-msg small">
+          {q.trim() ? `Nenhum canal encontrado para "${q.trim()}".` : sel === FAV ? 'Toque em Favoritar canal na prévia.' : sel === RECENT ? 'Os canais que você abrir aparecem aqui.' : 'Nenhum canal aqui.'}
+        </div>
+      )}
+      {items.length > 400 && <div className="muted small center">Use a busca para achar os outros {items.length - 400} canais.</div>}
+    </>
+  );
+  const preview = <Preview ctx={ctx} ch={off ? null : ch} paused={off} onFull={() => ch && full(ch)} />;
+
+  if (isPhone) {
+    const known = fixed.find(([id]) => id === sel);
+    const selName = known ? known[1] : cat.cats.live.find((c) => c.id === sel)?.name || '';
+    const pinned = !known && ctx.isPinned({ kind: 'live', id: sel });
+    return (
+      <div className={'page live-phone' + (typing ? ' typing' : '')}>
+        {preview}
+        <div className="lvp-top">
+          <div className="ctl-head">
+            {sel === ALL ? (
+              <h1>{selName}</h1>
+            ) : (
+              <button className="lp-back" onClick={() => (haptic('light'), pick(ALL))} aria-label={`${selName}. Voltar para Todos os canais`}>
+                <Icon name="chevronLeft" size={26} />
+                <span>{selName}</span>
+              </button>
+            )}
+            <span className="muted small lvp-count">{items.length === 1 ? '1 canal' : `${items.length.toLocaleString('pt-BR')} canais`}</span>
+            {!known && (
+              <button className="pill icon-only" onClick={() => ctx.togglePin({ kind: 'live', id: sel, name: selName })} aria-label={pinned ? 'Desfavoritar categoria' : 'Favoritar categoria'}>
+                <Icon name={pinned ? 'starFill' : 'star'} size={18} />
+              </button>
+            )}
+          </div>
+          <div
+            className="ctl-bar"
+            onFocus={(e) => {
+              if (e.target.tagName !== 'INPUT') return;
+              clearTimeout(typingT.current);
+              setTyping(true);
+            }}
+            onBlur={(e) => {
+              if (e.target.tagName === 'INPUT') typingT.current = setTimeout(() => setTyping(false), 200);
+            }}
+          >
+            <button className="ctl-cats glass" onClick={() => (haptic('light'), setDrawer(true))} aria-label="Categorias">
+              <Icon name="menu" size={21} />
+            </button>
+            <SearchField value={q} onChange={setQ} placeholder={known ? 'Buscar canal' : `Buscar em ${selName}`} />
+          </div>
+        </div>
+        <div className="lvp-rows" ref={rows}>
+          {list}
+        </div>
+        {drawer && (
+          <CatDrawer
+            label="Categorias"
+            onClose={() => {
+              setDrawer(false);
+              setCq('');
+            }}
+          >
+            {(close) => (
+              <>
+                <SearchField value={cq} onChange={setCq} placeholder="Buscar categoria" />
+                <div className="cat-list">
+                  {!cq &&
+                    fixed.map(([id, label]) => (
+                      <button key={id} className={'cat top' + (sel === id ? ' on' : '')} onClick={() => (pick(id), close())}>
+                        {label}
+                      </button>
+                    ))}
+                  {cats.map((c) => (
+                    <Hold key={c.id} className={'cat' + (sel === c.id ? ' on' : '')} onClick={() => (pick(c.id), close())} onLong={() => catMenu(c)}>
+                      <span className="cat-name">
+                        {ctx.isPinned({ kind: 'live', id: c.id }) && <Icon name="starFill" size={14} className="cat-star" />}
+                        {c.name}
+                      </span>
+                      <span>{counts.get(c.id)}</span>
+                    </Hold>
+                  ))}
+                  {!cats.length && <div className="center-msg small">Nenhuma categoria encontrada.</div>}
+                </div>
+              </>
+            )}
+          </CatDrawer>
+        )}
+      </div>
+    );
+  }
+
   return (
     <div className="page live3">
       <aside className="col glass">
@@ -271,12 +389,12 @@ export default function Live({ ctx }) {
         <div className="cat-list">
           {!cq &&
             fixed.map(([id, label]) => (
-              <button key={id} className={'cat live-cat' + (sel === id ? ' open' : '')} onClick={() => (setSel(id), setQ(''), setChosen(null))}>
+              <button key={id} className={'cat live-cat' + (sel === id ? ' open' : '')} onClick={() => pick(id)}>
                 {label}
               </button>
             ))}
           {cats.map((c) => (
-            <Hold key={c.id} className={'cat live-cat' + (sel === c.id ? ' open' : '')} onClick={() => (setSel(c.id), setQ(''), setChosen(null))} onLong={() => catMenu(c)}>
+            <Hold key={c.id} className={'cat live-cat' + (sel === c.id ? ' open' : '')} onClick={() => pick(c.id)} onLong={() => catMenu(c)}>
               {c.name} <span>{counts.get(c.id)}</span>
             </Hold>
           ))}
@@ -284,24 +402,11 @@ export default function Live({ ctx }) {
       </aside>
       <section className="col glass">
         <LupaField value={q} onChange={setQ} placeholder="Buscar canal" />
-        <div className="chan-scroll">
-          {items.slice(0, 400).map((c) => (
-            <ChannelRow key={c.id} ctx={ctx} ch={c} fav={favSet.has(c.id)} selected={ch && ch.id === c.id} onSelect={select} onMenu={menu} />
-          ))}
-          {!items.length && (
-            <div className="center-msg small">
-              {q.trim() ? `Nenhum canal encontrado para "${q.trim()}".` : sel === FAV ? 'Toque em Favoritar canal na prévia.' : sel === RECENT ? 'Os canais que você abrir aparecem aqui.' : 'Nenhum canal aqui.'}
-            </div>
-          )}
-          {items.length > 400 && <div className="muted small center">Use a busca para achar os outros {items.length - 400} canais.</div>}
+        <div className="chan-scroll" ref={rows}>
+          {list}
         </div>
       </section>
-      <Preview
-        ctx={ctx}
-        ch={off ? null : ch}
-        paused={off}
-        onFull={() => ch && full(ch)}
-      />
+      {preview}
     </div>
   );
 }
