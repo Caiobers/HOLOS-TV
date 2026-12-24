@@ -54,6 +54,7 @@ final class LivePreview {
         url = streamUrl;
         if (url == null || url.isEmpty()) {
             if (player != null) player.stop();
+            com.lumen.play.util.EpDur.setPreview(false);
             showCover(true);
             return;
         }
@@ -65,6 +66,7 @@ final class LivePreview {
 
     private void startNow() {
         if (url == null) return;
+        com.lumen.play.util.EpDur.setPreview(true);
         if (player == null) {
             player = Playback.create(c, true);
             http = Playback.http(c);
@@ -129,6 +131,7 @@ final class LivePreview {
             player.release();
             player = null;
         }
+        com.lumen.play.util.EpDur.setPreview(false);
         showCover(true);
     }
 }

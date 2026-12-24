@@ -31,7 +31,7 @@ que é o que dá o efeito sem custo de GPU.
 | `RIM` / `RIM_FOCUS` | `rgba(255,255,255,.12)` / `.65` | Borda especular de 1px (repouso / foco) |
 | `CARD` / `CARD_FOCUS` | `#1C1C21` / `#2A2A31` | Cards de logotipo (canais) |
 | `LIVE` | `#FF453A` | Ponto "ao vivo" |
-| Tipografia | Hero 46 · Large 30 · Title 21 · Headline 17 · Body 15 · Caption 12.5 · Micro 11 (sp) | Inter se estiver em `player/assets/fonts`, senão sans-serif do sistema; títulos com tracking negativo |
+| Tipografia | Hero 48 · Large 30 · Title 21 · Headline 17 · Body 15 · Caption 12.5 · Micro 11 (sp) | Inter (`player/assets/fonts`, licença OFL, só o alfabeto latino: 5 pesos, 270 KB); títulos com tracking negativo |
 | Raios | Card 16 · Pôster 14 · Painel 24 · Pílula total (dp) | |
 | Margem / espaço | Borda 64 · entre cards 22 (dp) | |
 | Mola (foco) | `PathInterpolator(.25,.9,.3,1.06)`, 240 ms | Ganhar foco: leve overshoot |
@@ -45,7 +45,10 @@ Componentes (`design/`):
 - `NavBar`: barra de abas flutuante (Início, TV ao Vivo, Filmes, Séries, Busca, Ajustes) + relógio; some ao rolar.
 - `Shelf`: fileira horizontal com rolagem animada e memória de foco (volta ao último card visitado).
 - `Cards`: pôster 2:3, card 16:9 com progresso e "faltam X min", card de canal com logotipo e programa atual.
-- `Ambient`: fundo com iluminação ambiente tingida pela cor da arte em destaque.
+- `Ambient`: fundo com iluminação ambiente em dois tons, tirados da arte em destaque. É uma imagem de 192x108 ampliada, não um degradê por quadro.
+- `Theme.panel`: vidro dos painéis e da barra, com brilho no alto e borda que apaga para baixo.
+- Fluidez: nada de desfoque ao vivo; o destaque vira camada pronta ao rolar e some nas fileiras; filme e série em tela cheia param de desenhar a tela de baixo.
+- Regras visuais: estrelas sempre brancas, seleção em amarelo suave (`Theme.CURRENT`), liga/desliga numa pílula só (`GlassButton.toggle`), voltar como "‹ Título", duração "1h 20 min" (`Cards.duration`), remover/ocultar em vermelho.
 - `Art`: arte gerada por código para os dados de exemplo (0 KB de imagens).
 
 ## Arquitetura de pastas
@@ -62,8 +65,9 @@ player/
     │   ├── Screen.java            ← contrato tela ↔ casca
     │   ├── HomeScreen.java        ← Top Shelf + fileiras (dados reais ou exemplo)
     │   ├── LiveScreen.java        ← categorias | canais | prévia com agora/a seguir
-    │   ├── CatalogScreen.java     ← Filmes e Séries: categorias + grade de pôsteres
+    │   ├── CatalogScreen.java     ← Filmes e Séries: grade de pôsteres + sidebar de categorias
     │   ├── SeriesScreen.java      ← temporadas e episódios
+    │   ├── SeasonMenu.java        ← menu de temporadas em pílula
     │   ├── SearchScreen.java      ← teclado em grade + resultados enquanto digita
     │   └── SettingsScreen.java    ← listas (perfis), cadastro, atualizar, formato
     ├── data/                      ← dados e cache local
@@ -87,6 +91,8 @@ player/
 - **↑** a partir do destaque leva à barra de abas; parar o foco numa aba troca a tela.
 - **Voltar**: dentro da Home volta ao topo; em outra aba volta ao Início; na barra de abas fecha o app.
 - **TV ao Vivo**: OK assiste; **→** vai ao botão **Favoritar canal** (ou segure OK / **Menu**). No player ao vivo, OK duas vezes também tem Favoritar.
+- **Filmes/Séries**: ← na 1ª coluna (ou a pílula com o nome da categoria) abre a sidebar de categorias, com a quantidade de
+  títulos; OK escolhe, → ou Voltar fecha. A pílula à direita muda a ordem (novidades, A–Z, Z–A, avaliação), guardada por pessoa.
 - **Filmes/Séries**: OK abre; segurar OK ou **Menu** põe na Minha Lista. Em Continuar Assistindo, segurar OK remove.
 - **Busca**: letras e números em grade; não precisa de acento ("acao" acha "Ação"). Segure ⌫ para limpar.
   Um teclado USB/Bluetooth também digita direto.

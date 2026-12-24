@@ -32,12 +32,16 @@ import com.lumen.play.util.Bg;
 import com.lumen.play.util.Images;
 
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 
 /**
- * Filmes ou Séries: categorias à esquerda e grade de pôsteres 2:3 (GridView reciclada, lida do SQLite).
+ * Filmes ou Séries: grade de pôsteres 2:3 na tela toda (GridView reciclada, lida do SQLite). As categorias ficam numa
+ * sidebar que desliza por cima das capas: ← na 1ª coluna (ou a pílula com a categoria) abre, OK escolhe, Voltar fecha.
+ * A grade não muda de tamanho nem de conteúdo enquanto a pessoa passeia pela lista.
  * O pôster selecionado ganha o foco tvOS (escala com mola, sombra, título embaixo).
  * OK abre (filme toca / série abre os episódios); segurar OK ou Menu = Minha Lista.
  */
@@ -59,7 +63,16 @@ public final class CatalogScreen implements Screen {
     private final TextView emptyTitle, emptyBody;
     private final GlassButton emptyBtn;
     private String currentCid = Db.CAT_ALL;
-    private int pendingCat = -1;
+    private final FrameLayout drawer;
+    private final View scrim;
+    private final GlassButton catBtn, sortBtn;
+    private boolean drawerOpen;
+    /** Títulos por categoria (aparece depois da lista: contar não segura a abertura da tela). */
+    private Map<String, Integer> counts = new HashMap<>();
+    /** Roda quando a grade recebe os títulos pedidos. */
+    private Runnable whenLoaded;
+    private static final String[] SORTS = {"Novidades", "A\u2013Z", "Z\u2013A", "Avaliação"};
+    private static final int DRAWER_W = 320, DRAWER_X = 26;
     private final Set<String> favs = new HashSet<>();
     private FocusCard activeCard;
     private boolean loaded;
@@ -71,7 +84,7 @@ public final class CatalogScreen implements Screen {
         root = new FrameLayout(c);
         body = new LinearLayout(c);
         body.setOrientation(LinearLayout.HORIZONTAL);
-        body.setPadding(Theme.dp(Theme.EDGE - 16), Theme.dp(100), Theme.dp(Theme.EDGE - 30), 0);
+        body.setPadding(Theme.dp(26), Theme.dp(100), Theme.dp(26), 0);
         body.setClipChildren(false);
         root.addView(body, new FrameLayout.LayoutParams(-1, -1));
 
@@ -85,10 +98,24 @@ public final class CatalogScreen implements Screen {
         cats.setClipToPadding(true); // a lista rola por baixo do campo de busca, sem passar por cima dele
         cats.setAdapter(catAdapter);
         catSearch = new CatSearch(c, cats, this::showCats);
-        View cf = CatSearch.column(c, catSearch, cats);
-        LinearLayout.LayoutParams cl = new LinearLayout.LayoutParams(Theme.dp(230), -1);
-        cl.bottomMargin = Theme.dp(28);
-        body.addView(cf, cl);
+        LinearLayout cf = CatSearch.column(c, catSearch, cats);
+        cf.setBackground(Theme.glass(0xFF16161B, Theme.RIM, Theme.R_PANEL)); // opaca: fica por cima das capas
+        cf.setClickable(true); // toque no vidro não fecha
+        drawer = new FrameLayout(c) {
+            /** Aberta, as setas não saem dela: → e Voltar fecham. */
+            @Override
+            public View focusSearch(View focused, int dir) {
+                View n = android.view.FocusFinder.getInstance().findNextFocus(this, focused, dir);
+                return n != null ? n : focused;
+            }
+        };
+        drawer.addView(cf, new FrameLayout.LayoutParams(-1, -1));
+        drawer.setVisibility(View.INVISIBLE);
+        scrim = new View(c);
+        scrim.setBackgroundColor(0x80000000);
+        scrim.setVisibility(View.INVISIBLE);
+        scrim.setFocusable(false);
+        scrim.setOnClickListener(v -> closeDrawer());
 
         grid = new GridView(c) {
             @Override
@@ -104,7 +131,7 @@ public final class CatalogScreen implements Screen {
         grid.setColumnWidth(Theme.dp(Cards.POSTER_W));
         grid.setNumColumns(GridView.AUTO_FIT);
         grid.setStretchMode(GridView.STRETCH_SPACING); // 1ª e última colunas rentes às bordas: alinham com a busca
-        grid.setHorizontalSpacing(Theme.dp(18));
+        grid.setHorizontalSpacing(Theme.dp(14)); // seis por fileira na TV
         grid.setVerticalSpacing(Theme.dp(10));
         grid.setSelector(new android.graphics.drawable.ColorDrawable(0));
         grid.setDrawSelectorOnTop(false);
@@ -124,13 +151,30 @@ public final class CatalogScreen implements Screen {
             query = q;
             loadItems();
         }, false); // em Filmes/Séries a busca fica sempre aberta
-        titleSearch.setScope(Db.SERIES.equals(kind) ? "Todas as séries" : "Todos os filmes");
+        titleSearch.setScope(titleAll());
         // Mesma largura da grade: começa no 1º pôster e termina no último (com o microfone na ponta).
         LinearLayout sr = new LinearLayout(c);
         sr.setOrientation(LinearLayout.HORIZONTAL);
         sr.setGravity(Gravity.CENTER_VERTICAL);
         sr.setClipChildren(false);
-        sr.addView(titleSearch, new LinearLayout.LayoutParams(0, -2, 1f));
+        catBtn = small(new GlassButton(c, titleAll())).icon(com.lumen.play.design.Icons.LIST, 18);
+        catBtn.setMaxWidth(Theme.dp(300));
+        catBtn.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        catBtn.setOnClickListener(v -> openDrawer());
+        catBtn.setOnFocusChangeListener((v, f) -> { if (f) settleFocus(); });
+        catBtn.setOnKeyListener((v, code, e) -> {
+            settled = true;
+            if (code != KeyEvent.KEYCODE_DPAD_LEFT) return false;
+            if (e.getAction() == KeyEvent.ACTION_DOWN && e.getRepeatCount() == 0) openDrawer();
+            return true;
+        });
+        sr.addView(catBtn, new LinearLayout.LayoutParams(-2, Theme.dp(40)));
+        LinearLayout.LayoutParams tsl = new LinearLayout.LayoutParams(0, Theme.dp(40), 1f);
+        tsl.leftMargin = tsl.rightMargin = Theme.dp(12);
+        sr.addView(titleSearch, tsl);
+        sortBtn = small(new GlassButton(c, SORTS[sort()])).iconEnd(com.lumen.play.design.Icons.DOWN, 18);
+        sortBtn.setOnClickListener(v -> sortMenu());
+        sr.addView(sortBtn, new LinearLayout.LayoutParams(-2, Theme.dp(40)));
         com.lumen.play.design.FocusCard mic = new com.lumen.play.design.FocusCard(c, Theme.R_PILL);
         mic.setFill(0x24FFFFFF, 0xFFFFFFFF);
         View micIcon = new View(c);
@@ -149,10 +193,14 @@ public final class CatalogScreen implements Screen {
         right.addView(sr, tl);
         right.addView(grid, new LinearLayout.LayoutParams(-1, 0, 1f));
         LinearLayout.LayoutParams gl = new LinearLayout.LayoutParams(0, -1, 1f);
-        gl.leftMargin = Theme.dp(6);
-        // A grade termina na mesma linha da coluna de categorias (28dp do fim, contando o respiro de 10dp).
         gl.bottomMargin = Theme.dp(18);
         body.addView(right, gl);
+        root.addView(scrim, new FrameLayout.LayoutParams(-1, -1));
+        FrameLayout.LayoutParams dl = new FrameLayout.LayoutParams(Theme.dp(DRAWER_W), -1);
+        dl.leftMargin = Theme.dp(DRAWER_X);
+        dl.topMargin = Theme.dp(92);
+        dl.bottomMargin = Theme.dp(18);
+        root.addView(drawer, dl);
 
         empty = new FrameLayout(c);
         LinearLayout ep = new LinearLayout(c);
@@ -178,18 +226,7 @@ public final class CatalogScreen implements Screen {
         empty.setClipChildren(false);
         root.addView(empty, new FrameLayout.LayoutParams(-1, -1));
 
-        cats.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
-            @Override
-            public void onItemSelected(AdapterView<?> p, View v, int pos, long id) {
-                if (!cats.hasFocus()) return; // a lista mudou pela busca: não troca a grade sozinha
-                pendingCat = pos;
-                cats.removeCallbacks(applyCat);
-                cats.postDelayed(applyCat, 220);
-            }
-
-            @Override public void onNothingSelected(AdapterView<?> p) {}
-        });
-        // Voltando dos títulos (←): o seletor cai na categoria aberta, não na que está na mesma altura do título.
+        // Abrindo a sidebar: o seletor cai na categoria aberta, não na que está na mesma altura do título.
         cats.setOnFocusChangeListener((v, f) -> {
             if (!f) return;
             // A ListView escolhe a linha pela altura de onde o foco veio depois deste aviso: corrige agora e de novo
@@ -206,12 +243,22 @@ public final class CatalogScreen implements Screen {
                 catMenu(cats.getSelectedItemPosition());
                 return true;
             }
+            if (code == KeyEvent.KEYCODE_DPAD_RIGHT && e.getAction() == KeyEvent.ACTION_DOWN) {
+                closeDrawer();
+                return true;
+            }
             return code == KeyEvent.KEYCODE_MENU;
         });
         cats.setOnItemClickListener((p, v, pos, id) -> {
-            pendingCat = pos;
-            applyCat.run();
-            grid.requestFocus();
+            // A sidebar sai quando os títulos chegam (ou logo depois, se demorarem): trocar as capas no meio da
+            // animação a faria engasgar.
+            Runnable close = this::closeDrawer;
+            whenLoaded = () -> {
+                root.removeCallbacks(close);
+                root.post(close);
+            };
+            if (applyCat(pos)) root.postDelayed(close, 250);
+            else whenLoaded.run();
         });
         grid.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
             @Override
@@ -220,8 +267,11 @@ public final class CatalogScreen implements Screen {
             @Override
             public void onNothingSelected(AdapterView<?> p) { activate(null); }
         });
-        grid.setOnFocusChangeListener((v, f) -> activate(f ? grid.getSelectedView() : null));
-        // ← na 1ª coluna: volta direto para a categoria aberta (sem a ListView escolher pela altura do título).
+        grid.setOnFocusChangeListener((v, f) -> {
+            if (f) settled = true;
+            activate(f ? grid.getSelectedView() : null);
+        });
+        // ← na 1ª coluna: abre a sidebar na categoria aberta.
         grid.setOnKeyListener((v, code, e) -> {
             // Menu: favoritar (um só OnKeyListener na grade: um segundo substituiria este).
             if (code == KeyEvent.KEYCODE_MENU) {
@@ -237,8 +287,7 @@ public final class CatalogScreen implements Screen {
             if (code != KeyEvent.KEYCODE_DPAD_LEFT || e.getAction() != KeyEvent.ACTION_DOWN) return false;
             int cols = Math.max(1, grid.getNumColumns());
             if (grid.getSelectedItemPosition() % cols != 0) return false;
-            for (int i = 0; i < catAdapter.getCount(); i++) if (catAdapter.cid(i).equals(currentCid)) cats.setSelection(i);
-            cats.requestFocus();
+            if (e.getRepeatCount() == 0) openDrawer(); // segurando ←, para na 1ª coluna
             return true;
         });
         grid.setOnScrollListener(new AbsListView.OnScrollListener() {
@@ -263,32 +312,151 @@ public final class CatalogScreen implements Screen {
         if (m == null) return;
         boolean fav = favs.contains(m.skey);
         String q = fav ? "Deseja remover " + m.title + " da Minha Lista?" : "Deseja adicionar " + m.title + " à Minha Lista?";
-        host.openPopup(new ConfirmScreen(c, host, q, fav ? "Remover" : "Adicionar", () -> toggleFav(pos)));
+        host.openPopup(new ConfirmScreen(c, host, q, fav ? "Remover" : "Adicionar", fav, () -> toggleFav(pos)));
     }
 
     private void activate(View cell) {
-        FocusCard next = cell == null ? null : ((Cell) cell.getTag()).card;
+        // Sem foco na grade nada fica marcado: senão o 1º pôster não acenderia quando ela o recebesse.
+        FocusCard next = cell == null || !grid.hasFocus() ? null : ((Cell) cell.getTag()).card;
         if (next == activeCard) return;
         if (activeCard != null) activeCard.setActive(false);
         activeCard = next;
-        if (next != null && grid.hasFocus()) next.setActive(true);
+        if (next != null) next.setActive(true);
     }
 
-    private final Runnable applyCat = () -> {
-        if (pendingCat < 0 || pendingCat >= catAdapter.getCount()) return;
-        String cid = catAdapter.cid(pendingCat);
-        if (cid.equals(currentCid) && gridAdapter.getCursor() != null) return;
+    /** Abre a categoria da linha. false = já era a aberta. */
+    private boolean applyCat(int pos) {
+        if (pos < 0 || pos >= catAdapter.getCount()) return false;
+        String cid = catAdapter.cid(pos);
+        if (cid.equals(currentCid) && gridAdapter.getCursor() != null) return false;
         currentCid = cid;
         catAdapter.notifyDataSetChanged();
         // Categoria nova: a busca recomeça e passa a valer para ela.
         titleSearch.clearSilently();
         query = "";
-        titleSearch.setScope(catAdapter.name(pendingCat));
+        titleSearch.setScope(catAdapter.name(pos));
         loadItems();
-    };
+        return true;
+    }
+
+    // ---------- sidebar de categorias ----------
+
+    /**
+     * Primeira abertura: com a grade ainda vazia (ou sem tamanho), o foco cai na pílula de categorias. Se ninguém
+     * mexeu no controle desde então, ele desce para o primeiro título assim que der.
+     */
+    private boolean settled;
+
+    private void settleFocus() {
+        if (settled || !catBtn.hasFocus() || grid.getCount() == 0) return;
+        grid.post(() -> { if (!settled && catBtn.hasFocus()) grid.requestFocus(); });
+    }
+
+    private void openDrawer() {
+        if (drawerOpen || body.getVisibility() != View.VISIBLE) return;
+        drawerOpen = true;
+        activate(null);
+        int row = 0;
+        for (int i = 0; i < catAdapter.getCount(); i++) if (catAdapter.cid(i).equals(currentCid)) row = i;
+        cats.setSelectionFromTop(row, row < 6 ? row * Theme.dp(48) : cats.getHeight() / 3);
+        drawer.animate().cancel();
+        scrim.animate().cancel();
+        if (drawer.getVisibility() != View.VISIBLE) {
+            drawer.setTranslationX(-Theme.dp(DRAWER_W + DRAWER_X));
+            scrim.setAlpha(0f);
+        }
+        drawer.setVisibility(View.VISIBLE);
+        scrim.setVisibility(View.VISIBLE);
+        drawer.animate().translationX(0).setDuration(Theme.DUR).setInterpolator(Theme.OUT).withLayer().start();
+        scrim.animate().alpha(1f).setDuration(Theme.DUR).setInterpolator(Theme.OUT).start();
+        cats.requestFocus();
+    }
+
+    /** Recolhe a sidebar e devolve o foco aos títulos. */
+    private void closeDrawer() {
+        if (!drawerOpen) return;
+        drawerOpen = false;
+        whenLoaded = null;
+        if (grid.getCount() > 0) grid.requestFocus();
+        else catBtn.requestFocus();
+        drawer.animate().cancel();
+        scrim.animate().cancel();
+        drawer.animate().translationX(-Theme.dp(DRAWER_W + DRAWER_X)).setDuration(Theme.DUR).setInterpolator(Theme.OUT).withLayer()
+                .withEndAction(this::drawerGone).start();
+        scrim.animate().alpha(0f).setDuration(Theme.DUR).setInterpolator(Theme.OUT).start();
+    }
+
+    private void drawerGone() {
+        if (drawerOpen) return;
+        drawer.setVisibility(View.INVISIBLE);
+        scrim.setVisibility(View.INVISIBLE);
+        catSearch.clear();
+    }
+
+    /** Sem animação (a aba saiu da tela ou a lista ficou vazia). */
+    private void dropDrawer() {
+        if (!drawerOpen) return;
+        drawerOpen = false;
+        whenLoaded = null;
+        drawer.animate().cancel();
+        scrim.animate().cancel();
+        drawerGone();
+    }
+
+    private String titleAll() { return Db.SERIES.equals(kind) ? "Todas as séries" : "Todos os filmes"; }
+
+    private static GlassButton small(GlassButton b) {
+        b.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, Theme.T_BODY);
+        b.setPadding(Theme.dp(16), 0, Theme.dp(16), 0);
+        return b;
+    }
+
+    /** Total da categoria: null enquanto não foi contado. */
+    private Integer count(String cid) {
+        if (Db.CAT_FAV.equals(cid)) return loaded ? (Integer) favs.size() : null;
+        if (!Db.CAT_ALL.equals(cid)) return counts.get(cid);
+        int n = 0;
+        for (int v : counts.values()) n += v;
+        return n == 0 ? null : (Integer) n;
+    }
+
+    private static String num(int n) { return java.text.NumberFormat.getIntegerInstance(new java.util.Locale("pt", "BR")).format(n); }
+
+    /** Pílula com a categoria aberta e o total: "Ação · 318". */
+    private void bindCatBtn() {
+        String name = titleAll();
+        for (String[] r : catSearch.all()) if (r[0].equals(currentCid)) name = Db.CAT_FAV.equals(currentCid) ? "Minha Lista" : r[1];
+        Integer n = count(currentCid);
+        catBtn.setText(n == null ? name : name + "  ·  " + num(n));
+    }
+
+    // ---------- ordem ----------
+
+    private int sort() { return Math.max(0, Math.min(SORTS.length - 1, com.lumen.play.data.Prefs.catSort(c, kind))); }
+
+    private void sortMenu() {
+        List<SeasonMenu.Row> rows = new ArrayList<>();
+        for (int i = 0; i < SORTS.length; i++) {
+            SeasonMenu.Row r = new SeasonMenu.Row();
+            r.season = String.valueOf(i);
+            r.label = SORTS[i];
+            rows.add(r);
+        }
+        int[] at = new int[2], base = new int[2];
+        sortBtn.getLocationInWindow(at);
+        root.getLocationInWindow(base);
+        int y = at[1] - base[1], x = at[0] - base[0] + sortBtn.getWidth() - Theme.dp(260);
+        host.openPopup(new SeasonMenu(c, host, rows, String.valueOf(sort()), x, y, y + sortBtn.getHeight(), s -> {
+            int v = Integer.parseInt(s);
+            if (v == sort()) return;
+            com.lumen.play.data.Prefs.setCatSort(c, kind, v);
+            loadItems();
+        }));
+    }
 
     @Override
     public boolean onVoice(String text) {
+        dropDrawer();
         titleSearch.setText(text);
         titleSearch.setSelection(titleSearch.length());
         grid.requestFocus();
@@ -299,6 +467,7 @@ public final class CatalogScreen implements Screen {
     private boolean focusGridOnLoad;
 
     public void openCategory(String cid) {
+        dropDrawer();
         focusGridOnLoad = true; // a grade ainda vai carregar: o foco vai para ela quando chegar
         currentCid = cid == null ? Db.CAT_ALL : cid;
         catSearch.clear();
@@ -360,7 +529,7 @@ public final class CatalogScreen implements Screen {
                             load();
                         });
                     })
-                }));
+                }).red(1));
     }
 
     /** Mostra a lista de categorias (completa ou filtrada) mantendo a categoria atual marcada. */
@@ -381,7 +550,7 @@ public final class CatalogScreen implements Screen {
         Bg.run(() -> {
             Db db = Db.get(c);
             List<String[]> list = new ArrayList<>();
-            list.add(new String[] {Db.CAT_ALL, Db.SERIES.equals(kind) ? "Todas as séries" : "Todos os filmes"});
+            list.add(new String[] {Db.CAT_ALL, titleAll()});
             list.add(new String[] {Db.CAT_FAV, "Minha Lista · " + Users.name(c, Users.active(c))});
             try (Cursor cu = db.categories(kind)) {
                 while (cu.moveToNext()) list.add(new String[] {cu.getString(1), cu.getString(2)});
@@ -421,28 +590,41 @@ public final class CatalogScreen implements Screen {
                 catSearch.setAll(list, 2);
                 loadItems();
             });
+            if (total == 0) return;
+            Map<String, Integer> n = db.countByCat(kind);
+            Bg.ui(() -> {
+                counts = n;
+                catAdapter.notifyDataSetChanged();
+                bindCatBtn();
+            });
         });
     }
 
     private void loadItems() {
         final String cid = currentCid, q = query;
+        final int sort = sort();
+        sortBtn.setText(SORTS[sort]);
+        bindCatBtn();
         Bg.run(() -> {
-            Cursor cu = Db.get(c).items(kind, cid, q);
+            Cursor cu = Db.get(c).titles(kind, cid, q, sort);
             int n = cu.getCount();
             Bg.ui(() -> {
-                if (!cid.equals(currentCid) || !q.equals(query)) {
+                if (!cid.equals(currentCid) || !q.equals(query) || sort != sort()) {
                     cu.close();
                     return;
                 }
                 if (n == 0 && !q.isEmpty()) host.hint("Nada encontrado para \"" + q + "\" aqui.");
+                else if (n == 0 && Db.CAT_FAV.equals(cid)) host.hint("Sua Minha Lista está vazia. Segure OK num título para guardar.");
                 activate(null);
                 Cursor old = gridAdapter.swapCursor(cu);
                 if (old != null) old.close();
                 grid.setSelection(0);
+                if (whenLoaded != null) whenLoaded.run();
                 if (focusGridOnLoad && n > 0) {
                     focusGridOnLoad = false;
                     grid.post(grid::requestFocus);
                 }
+                settleFocus();
             });
         });
     }
@@ -450,6 +632,7 @@ public final class CatalogScreen implements Screen {
     private void showEmpty(boolean on) {
         empty.setVisibility(on ? View.VISIBLE : View.GONE);
         body.setVisibility(on ? View.GONE : View.VISIBLE);
+        if (on) dropDrawer();
         if (!on) return;
         if (host.syncing()) {
             emptyTitle.setText("Baixando sua lista…");
@@ -488,6 +671,8 @@ public final class CatalogScreen implements Screen {
                 if (on) favs.add(m.skey);
                 else favs.remove(m.skey);
                 gridAdapter.notifyDataSetChanged();
+                catAdapter.notifyDataSetChanged();
+                bindCatBtn();
                 host.hint(on ? "＋  " + m.title + " na Minha Lista" : m.title + " saiu da Minha Lista");
                 if (Db.CAT_FAV.equals(currentCid)) loadItems();
             });
@@ -514,17 +699,25 @@ public final class CatalogScreen implements Screen {
 
         @Override
         public View getView(int pos, View v, ViewGroup parent) {
-            TextView t = (TextView) v;
-            if (t == null) {
-                t = Theme.text(c, "", Theme.T_BODY, Theme.TEXT2, Theme.MED);
-                t.setPadding(Theme.dp(16), Theme.dp(12), Theme.dp(16), Theme.dp(12));
+            LinearLayout row = (LinearLayout) v;
+            if (row == null) {
+                row = new LinearLayout(c);
+                row.setGravity(Gravity.CENTER_VERTICAL);
+                row.setPadding(Theme.dp(16), Theme.dp(12), Theme.dp(16), Theme.dp(12));
+                row.addView(Theme.text(c, "", Theme.T_BODY, Theme.TEXT2, Theme.MED), new LinearLayout.LayoutParams(0, -2, 1f));
+                LinearLayout.LayoutParams nl = new LinearLayout.LayoutParams(-2, -2);
+                nl.leftMargin = Theme.dp(10);
+                row.addView(Theme.text(c, "", Theme.T_CAPTION, Theme.TEXT3, Theme.MED), nl);
             }
+            TextView t = (TextView) row.getChildAt(0), n = (TextView) row.getChildAt(1);
             String[] it = items.get(pos);
             boolean cur = it[0].equals(currentCid);
-            t.setText(favCats.contains(it[0]) ? "★  " + it[1] : it[1]);
+            t.setText(favCats.contains(it[0]) ? Theme.starred(it[1]) : it[1]);
             t.setTextColor(cur ? Theme.CURRENT : Theme.TEXT2);
             t.setTypeface(cur ? Theme.BOLD : Theme.MED);
-            return t;
+            Integer total = count(it[0]);
+            n.setText(total == null ? "" : num(total));
+            return row;
         }
     }
 
@@ -593,7 +786,7 @@ public final class CatalogScreen implements Screen {
             boolean isNew = newSids.contains(cu.getString(Db.C_SID));
             if (isNew) badge = "Novo episódio";
             h.badge.setTextColor(isNew ? Theme.ON_ACCENT : Theme.TEXT);
-            h.badge.setBackground(isNew ? Theme.round(Theme.CURRENT, Theme.R_PILL) : Theme.glass(0xB3101014, Theme.RIM, Theme.R_PILL));
+            h.badge.setBackground(isNew ? Theme.round(Theme.ACCENT, Theme.R_PILL) : Theme.glass(0xB3101014, Theme.RIM, Theme.R_PILL));
             h.badge.setText(badge == null ? "" : badge);
             h.badge.setVisibility(badge == null ? View.GONE : View.VISIBLE);
         }
@@ -614,33 +807,25 @@ public final class CatalogScreen implements Screen {
     @Override public View view() { return root; }
 
     @Override
-    public View defaultFocus() { return empty.getVisibility() == View.VISIBLE ? emptyBtn : grid; }
+    public View defaultFocus() { return empty.getVisibility() == View.VISIBLE ? emptyBtn : gridAdapter.getCursor() != null && grid.getCount() == 0 ? catBtn : grid; }
 
     @Override
     public boolean onBack() {
-        // Voltar com a busca aberta: limpa e recolhe para a lupa, devolvendo o foco à lista.
-        if (catSearch.hasFocus()) {
-            catSearch.clear();
-            cats.requestFocus();
+        if (drawerOpen) {
+            // Com uma busca de categoria digitada, o primeiro Voltar limpa; o seguinte fecha a sidebar.
+            if (catSearch.clear()) cats.requestFocus();
+            else closeDrawer();
+            return true;
+        }
+        if (titleSearch.clearSilently()) {
+            query = "";
+            loadItems();
+            grid.requestFocus();
             return true;
         }
         if (titleSearch.hasFocus()) {
-            if (titleSearch.clearSilently()) {
-                query = "";
-                loadItems();
-            }
             if (grid.getCount() > 0) grid.requestFocus();
-            else cats.requestFocus();
-            return true;
-        }
-        if (cats.hasFocus() && catSearch.clear()) return true;
-        if ((grid.hasFocus() || titleSearch.hasFocus()) && titleSearch.clearSilently()) {
-            query = "";
-            loadItems();
-            return true;
-        }
-        if (grid.hasFocus() || titleSearch.hasFocus()) {
-            cats.requestFocus();
+            else catBtn.requestFocus();
             return true;
         }
         return false;
@@ -652,7 +837,7 @@ public final class CatalogScreen implements Screen {
         else onNewEpisodes(); // viu um episódio novo: o selo sai
     }
 
-    @Override public void onHide() {}
+    @Override public void onHide() { dropDrawer(); }
 
     @Override public void onCatalogChanged() { load(); }
 

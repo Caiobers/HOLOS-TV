@@ -29,12 +29,7 @@ public final class PairScreen implements Screen {
         panel.setClipToPadding(false);
         panel.setPadding(Theme.dp(52), Theme.dp(38), Theme.dp(52), Theme.dp(34));
         panel.setBackground(Theme.glass(0xF016161B, Theme.RIM, Theme.R_PANEL));
-        panel.addView(Theme.eyebrow(c, "Sincronizar com " + deviceName));
-        TextView t = Theme.text(c, "Digite este código no " + deviceName, Theme.T_TITLE + 2, Theme.TEXT, Theme.BOLD);
-        t.setGravity(Gravity.CENTER_HORIZONTAL);
-        LinearLayout.LayoutParams tl = new LinearLayout.LayoutParams(-2, -2);
-        tl.topMargin = Theme.dp(10);
-        panel.addView(t, tl);
+        panel.addView(Theme.sheetHead(c, "Digite este código no " + deviceName, null, 480), new LinearLayout.LayoutParams(-2, -2));
         TextView code = Theme.text(c, pin.substring(0, 3) + " " + pin.substring(3), 64, Theme.TEXT, Theme.BOLD);
         code.setLetterSpacing(0.12f);
         code.setGravity(Gravity.CENTER_HORIZONTAL);

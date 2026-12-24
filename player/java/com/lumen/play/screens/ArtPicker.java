@@ -42,12 +42,7 @@ final class ArtPicker implements Screen {
         col.setClipChildren(false);
         col.setClipToPadding(false);
         col.setPadding(Theme.dp(Theme.EDGE), Theme.dp(40), Theme.dp(Theme.EDGE), 0);
-        col.addView(Theme.eyebrow(c, "TROCAR CAPA"));
-        TextView t = Theme.text(c, m.title, Theme.T_LARGE, Theme.TEXT, Theme.BOLD);
-        t.setSingleLine(true);
-        LinearLayout.LayoutParams tl = new LinearLayout.LayoutParams(-2, -2);
-        tl.topMargin = Theme.dp(6);
-        col.addView(t, tl);
+        col.addView(Theme.sheetHead(c, "Trocar capa", m.title, 640), new LinearLayout.LayoutParams(-1, -2));
         LinearLayout head = new LinearLayout(c);
         head.setGravity(Gravity.CENTER_VERTICAL);
         head.setClipChildren(false);

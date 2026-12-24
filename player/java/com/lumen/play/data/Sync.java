@@ -381,6 +381,7 @@ public final class Sync {
         try {
             info = json(c, api(c, "get_vod_info") + "&vod_id=" + Uri.encode(m.sid)).optJSONObject("info");
             fillInfo(m, info);
+            m.cast = castOf(info);
         } finally {
             applyManualArt(c, m);
             logInfo("vod", m, info);
@@ -617,6 +618,41 @@ public final class Sync {
         return n.replaceAll("\\p{M}", "").replaceAll("[^a-z0-9]+", " ").trim();
     }
 
+    /** Duração em minutos: duration_secs ou, sem ele, duration ("00:42:10"). 0 = o servidor não informa. */
+    static int minutes(org.json.JSONObject info) {
+        long s = parseLong(first(info, "duration_secs"));
+        String d = first(info, "duration");
+        if (s <= 0 && d != null && d.matches("\\d{1,3}")) s = Long.parseLong(d) * 60; // só os minutos
+        else if (s <= 0 && d != null && d.matches("\\d+(:\\d+){1,2}")) for (String p : d.split(":")) s = s * 60 + Long.parseLong(p);
+        return (int) (s <= 0 ? 0 : Math.max(1, Math.round(s / 60.0)));
+    }
+
+    /** Os cinco primeiros nomes do elenco: "A, B, C". O servidor manda texto ou lista; null se não vier. */
+    static String castOf(org.json.JSONObject info) {
+        if (info == null) return null;
+        Object v = info.opt("cast");
+        if (v == null || v == org.json.JSONObject.NULL || v.toString().trim().isEmpty() || "[]".equals(v.toString())) v = info.opt("actors");
+        if (v == null || v == org.json.JSONObject.NULL) return null;
+        String all;
+        if (v instanceof org.json.JSONArray) {
+            StringBuilder j = new StringBuilder();
+            org.json.JSONArray a = (org.json.JSONArray) v;
+            for (int i = 0; i < a.length(); i++) j.append(a.optString(i, "")).append(',');
+            all = j.toString();
+        } else {
+            all = v.toString();
+        }
+        StringBuilder sb = new StringBuilder();
+        int n = 0;
+        for (String p : all.split("[,;|/]")) {
+            String s = p.trim();
+            if (s.isEmpty() || "null".equalsIgnoreCase(s) || "n/a".equalsIgnoreCase(s)) continue;
+            sb.append(n > 0 ? ", " : "").append(s);
+            if (++n == 5) break;
+        }
+        return n == 0 ? null : sb.toString();
+    }
+
     private static void fillInfo(Media m, org.json.JSONObject info) {
         if (info == null) return;
         m.synopsis = first(info, "plot");
@@ -626,8 +662,7 @@ public final class Sync {
         String date = first(info, "releasedate");
         if (date == null) date = first(info, "releaseDate");
         if (date != null && date.length() >= 4) m.year = date.substring(0, 4);
-        String secs = first(info, "duration_secs");
-        if (secs != null) m.durationMin = (int) (parseLong(secs) / 60);
+        m.durationMin = Math.max(m.durationMin, minutes(info));
         m.backdrop = first(info, "backdrop_path");
         if (com.lumen.play.util.Images.portrait(m.backdrop)) m.backdrop = null; // o servidor mandou a capa como fundo
         if (m.poster == null) m.poster = first(info, "movie_image");
@@ -658,7 +693,7 @@ public final class Sync {
     }
 
     /** Só os episódios de uma série, sem sinopse nem arte (checagem de novos episódios). */
-    static java.util.List<Media> episodes(Context c, String sid) throws IOException {
+    public static java.util.List<Media> episodes(Context c, String sid) throws IOException {
         return episodes(c, sid, json(c, api(c, "get_series_info") + "&series_id=" + Uri.encode(sid)));
     }
 
@@ -698,7 +733,7 @@ public final class Sync {
                 if (info != null) {
                     m.synopsis = first(info, "plot");
                     m.poster = first(info, "movie_image");
-                    m.durationMin = (int) (parseLong(first(info, "duration_secs")) / 60);
+                    m.durationMin = minutes(info);
                 }
                 out.add(m);
             }

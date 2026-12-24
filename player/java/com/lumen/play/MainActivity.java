@@ -540,12 +540,50 @@ public final class MainActivity extends Activity implements Screen.Host, NavBar.
         View v = overlay.view();
         root.addView(v, root.indexOfChild(hud), new FrameLayout.LayoutParams(-1, -1));
         v.setAlpha(0f);
-        v.animate().alpha(1f).setDuration(Theme.DUR).setInterpolator(Theme.OUT).start();
+        // Página que cobre tudo: depois de abrir, a TV deixa de desenhar a tela que ficou escondida embaixo.
+        v.animate().alpha(1f).setDuration(Theme.DUR).setInterpolator(Theme.OUT)
+                .withEndAction(covers(s) ? () -> { if (overlay == s || inStack(s)) stage.setAlpha(0f); } : null).start();
+        View card = card(v);
+        if (card != null) {
+            card.setScaleX(0.96f);
+            card.setScaleY(0.96f);
+            card.animate().scaleX(1f).scaleY(1f).setDuration(Theme.DUR).setInterpolator(Theme.OUT).start();
+        }
         nav.setVisibility(View.INVISIBLE);
         // Com uma janela aberta, as setas não podem chegar no que está por trás.
         stage.setDescendantFocusability(android.view.ViewGroup.FOCUS_BLOCK_DESCENDANTS);
         nav.setDescendantFocusability(android.view.ViewGroup.FOCUS_BLOCK_DESCENDANTS);
         v.post(() -> { if (overlay != null) overlay.defaultFocus().requestFocus(); });
+    }
+
+    /** Páginas opacas de tela cheia. */
+    private static boolean covers(Screen s) { return s instanceof SeriesScreen || s instanceof com.lumen.play.screens.MovieScreen; }
+
+    private boolean inStack(Screen s) {
+        for (Object[] u : under) if (u[0] == s) return true;
+        return false;
+    }
+
+    /** O cartão de uma janela (menu, confirmação, PIN); null numa página que ocupa a tela toda. */
+    private static View card(View v) {
+        View k = v instanceof android.view.ViewGroup && ((android.view.ViewGroup) v).getChildCount() == 1
+                ? ((android.view.ViewGroup) v).getChildAt(0) : null;
+        return k != null && k.getLayoutParams().width != FrameLayout.LayoutParams.MATCH_PARENT && k.getLayoutParams().height != FrameLayout.LayoutParams.MATCH_PARENT
+                ? k : null;
+    }
+
+    /** A janela já fechou (o foco está embaixo): só termina de sumir, pelo mesmo caminho da entrada. */
+    private void leave(View v) {
+        if (v.hasFocus()) { // ninguém embaixo pegou o foco: sai na hora, como o Android espera
+            root.removeView(v);
+            return;
+        }
+        if (v instanceof android.view.ViewGroup)
+            ((android.view.ViewGroup) v).setDescendantFocusability(android.view.ViewGroup.FOCUS_BLOCK_DESCENDANTS);
+        View card = card(v);
+        if (card != null) card.animate().scaleX(0.96f).scaleY(0.96f).setDuration(Theme.DUR).setInterpolator(Theme.OUT).start();
+        v.animate().cancel();
+        v.animate().alpha(0f).setDuration(Theme.DUR).setInterpolator(Theme.OUT).withEndAction(() -> root.removeView(v)).start();
     }
 
     private boolean closeOverlay() {
@@ -565,7 +603,7 @@ public final class MainActivity extends Activity implements Screen.Host, NavBar.
                 View d = overlay.defaultFocus();
                 if (d != null) d.requestFocus();
             }
-            root.removeView(ov);
+            leave(ov);
             o.onHide();
             overlay.onShow();
             return true;
@@ -574,6 +612,7 @@ public final class MainActivity extends Activity implements Screen.Host, NavBar.
         View ov = overlay.view();
         overlay = null;
         whoExits = false;
+        stage.setAlpha(1f);
         stage.setDescendantFocusability(android.view.ViewGroup.FOCUS_AFTER_DESCENDANTS);
         nav.setDescendantFocusability(android.view.ViewGroup.FOCUS_AFTER_DESCENDANTS);
         nav.setVisibility(View.VISIBLE);
@@ -585,7 +624,7 @@ public final class MainActivity extends Activity implements Screen.Host, NavBar.
             View d = current.defaultFocus();
             if (d != null) d.requestFocus();
         }
-        root.removeView(ov);
+        leave(ov);
         o.onHide();
         nav.setCasting(com.lumen.play.util.CastClient.current != null);
         if (o instanceof WhoScreen) stage.postDelayed(this::checkExpiry, 1200);
@@ -853,6 +892,7 @@ public final class MainActivity extends Activity implements Screen.Host, NavBar.
         super.onResume();
         com.lumen.play.util.Device.immersive(this);
         com.lumen.play.util.CastServer.onVisible(true);
+        com.lumen.play.util.EpDur.setVisible(this, true);
         com.lumen.play.util.LanSync.setUi(lanUi);
         if (lanChanged) {
             lanChanged = false;
@@ -863,10 +903,14 @@ public final class MainActivity extends Activity implements Screen.Host, NavBar.
         stage.postDelayed(this::checkExpiry, 2500);
         stage.removeCallbacks(newEpsLater);
         stage.postDelayed(newEpsLater, 4000);
+        stage.removeCallbacks(epTimesLater);
+        stage.postDelayed(epTimesLater, 8000);
     }
 
     /** Pouco depois de abrir ou de voltar do player, sem disputar com o carregamento da tela. */
     private final Runnable newEpsLater = this::checkNewEpisodes;
+    /** Tempos dos episódios das séries da Minha Lista, em segundo plano. */
+    private final Runnable epTimesLater = () -> com.lumen.play.util.EpDur.scan(this);
 
     /** Assinatura vence em até 7 dias (ou já venceu): avisa uma vez por dia, sem atrapalhar outra janela aberta. */
     private void checkExpiry() {
@@ -910,6 +954,8 @@ public final class MainActivity extends Activity implements Screen.Host, NavBar.
     protected void onPause() {
         super.onPause();
         com.lumen.play.util.CastServer.onVisible(false);
+        com.lumen.play.util.EpDur.setVisible(this, false);
+        stage.removeCallbacks(epTimesLater);
         com.lumen.play.util.LanSync.setUi(null);
         releaseRecognizer();
         if (current != null) current.onHide();

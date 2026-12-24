@@ -10,7 +10,6 @@ import android.view.ViewGroup;
 import android.widget.AdapterView;
 import android.widget.BaseAdapter;
 import android.widget.FrameLayout;
-import android.widget.HorizontalScrollView;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.GridView;
@@ -35,11 +34,11 @@ import java.util.Map;
 
 /**
  * Página de uma série como no iPad: arte larga no alto, pôster + SÉRIE/título/sinopse/ações, temporadas em
- * pílulas e episódios numa grade de 3 colunas (miniatura 16:9 + "1. Título" + sinopse). Descer para os
+ * um menu na pílula e episódios em 2 colunas (miniatura 16:9 + "1. Título" + sinopse). Descer para os
  * episódios recolhe o topo; subir até as ações o mostra de novo.
  */
 public final class SeriesScreen implements Screen {
-    private static final int HEADER_H = 318, SEASONS_H = 66, COLLAPSED_TOP = 22, GRID_PAD = 10;
+    private static final int HEADER_H = 318, SEASONS_H = 66, COLLAPSED_TOP = 22, GRID_PAD = 10, THUMB_W = 149, THUMB_H = 84;
     private final Context c;
     private final Host host;
     private final Media series;
@@ -48,12 +47,13 @@ public final class SeriesScreen implements Screen {
     private final ImageView backdrop;
     private final TextView title, meta, plot, status;
     private final LinearLayout seasons;
+    /** Pílula com a temporada atual (OK abre o menu) e, ao lado, "10 episódios · 8h 2 min". */
+    private final GlassButton pill;
+    private final TextView summary;
     private final GridView list;
     private final EpAdapter adapter = new EpAdapter();
     private final Map<String, List<Media>> bySeason = new LinkedHashMap<>();
     private final Map<String, Long> progress = new java.util.HashMap<>();
-    private final Map<String, GlassButton> seasonBtn = new LinkedHashMap<>();
-    private GlassButton firstSeason;
     private String curSeason;
     private final Actions actions;
     private final List<Media> allEps = new ArrayList<>();
@@ -75,15 +75,15 @@ public final class SeriesScreen implements Screen {
         heroBg = new FrameLayout(c);
         backdrop = new ImageView(c);
         backdrop.setScaleType(ImageView.ScaleType.CENTER_CROP);
-        backdrop.setAlpha(0.85f);
+        backdrop.setAlpha(0.95f);
         heroBg.addView(backdrop, new FrameLayout.LayoutParams(-1, -1));
         View side = new View(c);
         side.setBackground(new GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,
-                new int[] {0xE00A0A0C, 0x800A0A0C, 0x1A0A0A0C}));
+                new int[] {0xCC0A0A0C, 0x660A0A0C, 0x0D0A0A0C, 0x000A0A0C}));
         heroBg.addView(side, new FrameLayout.LayoutParams(-1, -1));
         View down = new View(c);
         down.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
-                new int[] {0x330A0A0C, 0x660A0A0C, 0xFF0A0A0C}));
+                new int[] {0x1A0A0A0C, 0x260A0A0C, 0xA60A0A0C, 0xFF0A0A0C}));
         heroBg.addView(down, new FrameLayout.LayoutParams(-1, -1));
         root.addView(heroBg, new FrameLayout.LayoutParams(-1, Theme.dp(HEADER_H + 40)));
 
@@ -101,35 +101,15 @@ public final class SeriesScreen implements Screen {
         top.setClipToPadding(false);
         pane.addView(top, new LinearLayout.LayoutParams(-1, Theme.dp(HEADER_H)));
 
-        FrameLayout poster = new FrameLayout(c);
-        poster.setBackground(new Art(Art.POSTER, s.seed, s.title));
-        poster.setClipToOutline(true);
-        poster.setElevation(Theme.dp(10));
-        poster.setOutlineProvider(new android.view.ViewOutlineProvider() {
-            @Override
-            public void getOutline(View v, android.graphics.Outline o) {
-                o.setRoundRect(0, 0, v.getWidth(), v.getHeight(), Theme.dp(Theme.R_POSTER));
-            }
-        });
-        ImageView pi = new ImageView(c);
-        pi.setScaleType(ImageView.ScaleType.CENTER_CROP);
-        poster.addView(pi, new FrameLayout.LayoutParams(-1, -1));
-        Images.load(pi, s.poster, Theme.dp(128), Theme.dp(192));
-        LinearLayout.LayoutParams pl = new LinearLayout.LayoutParams(Theme.dp(128), Theme.dp(192));
-        pl.bottomMargin = Theme.dp(4);
-        top.addView(poster, pl);
-
         LinearLayout info = new LinearLayout(c);
         info.setOrientation(LinearLayout.VERTICAL);
         info.setClipChildren(false);
         info.setClipToPadding(false);
         LinearLayout.LayoutParams il = new LinearLayout.LayoutParams(0, -2, 1f);
-        il.leftMargin = Theme.dp(32);
         top.addView(info, il);
         info.addView(Theme.eyebrow(c, "Série"));
-        title = Theme.text(c, s.title, Theme.T_LARGE + 6, Theme.TEXT, Theme.HEAVY);
-        title.setSingleLine(true);
-        title.setEllipsize(TextUtils.TruncateAt.END);
+        title = Theme.text(c, s.title, Theme.T_HERO - 4, Theme.TEXT, Theme.HEAVY);
+        Theme.fitTitle(title, s.title, Theme.T_HERO - 4, 830, 1); // o topo tem altura fixa: sempre uma linha
         info.addView(title, lp(-1, 6));
         meta = Theme.text(c, "", Theme.T_BODY - 1, Theme.TEXT2, Theme.MED);
         info.addView(meta, lp(-1, 6));
@@ -158,23 +138,32 @@ public final class SeriesScreen implements Screen {
             });
         }
 
-        HorizontalScrollView hs = new HorizontalScrollView(c);
-        hs.setHorizontalScrollBarEnabled(false);
-        hs.setClipChildren(false);
-        hs.setClipToPadding(false);
-        hs.setPadding(0, Theme.dp(9), 0, Theme.dp(9));
         seasons = new LinearLayout(c);
         seasons.setOrientation(LinearLayout.HORIZONTAL);
+        seasons.setGravity(Gravity.CENTER_VERTICAL);
         seasons.setClipChildren(false);
-        hs.addView(seasons);
+        seasons.setClipToPadding(false);
+        seasons.setPadding(0, Theme.dp(9), 0, Theme.dp(9));
+        pill = new GlassButton(c, "Temporada").iconEnd(com.lumen.play.design.Icons.DOWN, 20);
+        pill.setId(View.generateViewId());
+        pill.setNextFocusUpId(actions.play.getId());
+        pill.setNextFocusRightId(pill.getId()); // → fica na pílula (não pula para a grade)
+        pill.setOnClickListener(v -> seasonMenu());
+        seasons.addView(pill);
+        summary = Theme.text(c, "", Theme.T_BODY - 1, Theme.TEXT2, Theme.MED);
+        LinearLayout.LayoutParams suml = new LinearLayout.LayoutParams(-2, -2);
+        suml.leftMargin = Theme.dp(18);
+        seasons.addView(summary, suml);
+        seasons.setVisibility(View.INVISIBLE);
         LinearLayout.LayoutParams hl = new LinearLayout.LayoutParams(-1, -2);
         hl.topMargin = Theme.dp(12);
-        pane.addView(hs, hl);
+        pane.addView(seasons, hl);
         status = Theme.text(c, "Carregando episódios…", Theme.T_BODY, Theme.TEXT2, Theme.MED);
         pane.addView(status, lp(-2, 4));
 
         list = new GridView(c);
-        list.setNumColumns(3);
+        list.setId(View.generateViewId());
+        list.setNumColumns(2);
         list.setStretchMode(GridView.STRETCH_COLUMN_WIDTH);
         list.setHorizontalSpacing(Theme.dp(16));
         list.setVerticalSpacing(Theme.dp(14));
@@ -220,12 +209,10 @@ public final class SeriesScreen implements Screen {
             }
         });
         list.setOnKeyListener((v, code, e) -> {
-            // ↑ na 1ª fileira: volta para a pílula da temporada aberta (não para a que estiver na mesma altura).
+            // ↑ na 1ª fileira: volta para a pílula da temporada (ou para Assistir, numa série de temporada única).
             if (code != KeyEvent.KEYCODE_DPAD_UP || e.getAction() != KeyEvent.ACTION_DOWN) return false;
             if (list.getSelectedItemPosition() >= list.getNumColumns()) return false;
-            GlassButton b = curSeason == null ? null : seasonBtn.get(curSeason);
-            if (b == null) return false;
-            b.requestFocus();
+            (pill.isFocusable() ? pill : actions.play).requestFocus();
             return true;
         });
 
@@ -259,10 +246,10 @@ public final class SeriesScreen implements Screen {
     private void setCollapsed(boolean on) {
         if (on == collapsed) return;
         collapsed = on;
-        float y = on ? -Theme.dp(HEADER_H + 12 - COLLAPSED_TOP) : 0f;
+        float y = on ? collapsedY() : 0f;
         pane.animate().translationY(y).setDuration(Theme.DUR_SLOW).setInterpolator(Theme.OUT).start();
         top.animate().alpha(on ? 0f : 1f).setDuration(Theme.DUR).setInterpolator(Theme.OUT).start();
-        heroBg.animate().translationY(y * 0.6f).alpha(on ? 0.35f : 1f).setDuration(Theme.DUR_SLOW).setInterpolator(Theme.OUT).start();
+        heroBg.animate().withLayer().translationY(y * 0.6f).alpha(on ? 0.35f : 1f).setDuration(Theme.DUR_SLOW).setInterpolator(Theme.OUT).start();
     }
 
     private void activate(View cell) {
@@ -275,17 +262,47 @@ public final class SeriesScreen implements Screen {
 
     private void showSeason(String season) {
         if (season == null || season.equals(curSeason)) return;
-        GlassButton old = curSeason == null ? null : seasonBtn.get(curSeason);
-        if (old != null) old.setOn(false);
         curSeason = season;
-        GlassButton b = seasonBtn.get(season);
-        if (b != null) {
-            b.setOn(true);
-            // ↓ das ações cai na temporada aberta (não na pílula que estiver mais perto do botão).
-            for (View a : new View[] {actions.play, actions.list, actions.like, actions.dislike}) a.setNextFocusDownId(b.getId());
-        }
+        pill.setText("Temporada " + season);
+        summary.setText(summary(bySeason.get(season)));
         adapter.set(bySeason.get(season));
     }
+
+    /** "10 episódios · 8h 2 min". Sem o tempo de todos, só a quantidade: uma soma parcial enganaria. */
+    static String summary(List<Media> eps) {
+        String n = eps.size() + (eps.size() == 1 ? " episódio" : " episódios");
+        int min = 0;
+        for (Media e : eps) {
+            if (e.durationMin <= 0) return n;
+            min += e.durationMin;
+        }
+        return n + "  ·  " + Cards.duration(min);
+    }
+
+    private void seasonMenu() {
+        List<SeasonMenu.Row> rows = new ArrayList<>();
+        for (Map.Entry<String, List<Media>> s : bySeason.entrySet()) {
+            SeasonMenu.Row r = new SeasonMenu.Row();
+            r.season = s.getKey();
+            r.sub = summary(s.getValue());
+            int n = 0;
+            for (Media e : s.getValue()) if (seen.contains(e.skey)) n++;
+            r.all = n == s.getValue().size();
+            r.seen = n == 0 ? null : r.all ? "Assistida" : n + " de " + s.getValue().size();
+            rows.add(r);
+        }
+        // Onde a pílula vai estar quando o topo terminar de recolher.
+        int[] at = new int[2], base = new int[2];
+        pill.getLocationInWindow(at);
+        root.getLocationInWindow(base);
+        int y = at[1] - base[1] - Math.round(pane.getTranslationY()) + (collapsed ? collapsedY() : 0);
+        host.openPopup(new SeasonMenu(c, host, rows, curSeason, Theme.dp(Theme.EDGE), y, y + pill.getHeight(), s -> {
+            showSeason(s);
+            if (!list.isInTouchMode()) list.requestFocus();
+        }));
+    }
+
+    private static int collapsedY() { return -Theme.dp(HEADER_H + 12 - COLLAPSED_TOP); }
 
     /** O último episódio começado e não terminado; senão o seguinte ao último visto; senão o primeiro. */
     private Media nextEpisode() {
@@ -424,7 +441,7 @@ public final class SeriesScreen implements Screen {
                 if (p > 0) prog.put(e.skey, p);
             }
             final java.util.Set<String> fs = db.seenOf(keys), nw = freshKeys();
-            for (Media e : eps) if (e.durationMin <= 0) e.durationMin = com.lumen.play.util.EpDur.get(c, e.skey);
+            com.lumen.play.util.EpDur.fill(c, eps);
             final boolean inList = series.skey != null && db.isFav(series.skey);
             final List<Media> fe = eps;
             final String ferr = err;
@@ -438,13 +455,7 @@ public final class SeriesScreen implements Screen {
                 if (series.rating != null) m.append(m.length() > 0 ? "  ·  " : "").append("★ ").append(series.rating);
                 meta.setText(m);
                 plot.setText(series.synopsis == null || series.synopsis.isEmpty() ? "Sem sinopse." : series.synopsis);
-                if (series.backdrop != null && !Images.portrait(series.backdrop)) {
-                    Images.load(backdrop, series.backdrop, Theme.dp(640), Theme.dp(360));
-                } else if (series.poster != null) {
-                    // Sem arte larga: a capa em baixa resolução fica desfocada de fundo (o iPad faz o mesmo).
-                    backdrop.setAlpha(0.6f);
-                    Images.load(backdrop, series.poster, Theme.dp(36), Theme.dp(54));
-                }
+                Images.wide(backdrop, series.backdrop, series.poster);
                 for (Media e : fe) {
                     List<Media> l = bySeason.get(e.year);
                     if (l == null) bySeason.put(e.year, l = new ArrayList<>());
@@ -455,24 +466,15 @@ public final class SeriesScreen implements Screen {
                     return;
                 }
                 status.setVisibility(View.GONE);
-                for (String season : bySeason.keySet()) {
-                    GlassButton b = new GlassButton(c, "Temporada " + season);
-                    LinearLayout.LayoutParams l = new LinearLayout.LayoutParams(-2, -2);
-                    if (seasons.getChildCount() > 0) l.leftMargin = Theme.dp(10);
-                    seasons.addView(b, l);
-                    seasonBtn.put(season, b);
-                    b.setId(View.generateViewId());
-                    b.setNextFocusUpId(actions.play.getId());
-                    b.setOnFocusChangeListener((v, f) -> { if (f) showSeason(season); });
-                    b.setOnClickListener(v -> {
-                        showSeason(season);
-                        if (!v.isInTouchMode()) list.requestFocus();
-                    });
-                    if (firstSeason == null) firstSeason = b;
+                if (bySeason.size() < 2) {
+                    // Temporada única: não há o que escolher, a pílula é só o nome.
+                    pill.setCompoundDrawablesRelative(null, null, null, null);
+                    pill.setFocusable(false);
+                    pill.setClickable(false);
                 }
-                // → na última temporada fica nela (não pula para a grade).
-                View lastB = seasons.getChildAt(seasons.getChildCount() - 1);
-                lastB.setNextFocusRightId(lastB.getId());
+                seasons.setVisibility(View.VISIBLE);
+                for (View a : new View[] {actions.play, actions.list, actions.like, actions.dislike})
+                    a.setNextFocusDownId(bySeason.size() < 2 ? list.getId() : pill.getId());
                 allEps.clear();
                 allEps.addAll(fe);
                 updatePlayLabel();
@@ -480,7 +482,7 @@ public final class SeriesScreen implements Screen {
                 if (series.goSeason != null && bySeason.containsKey(series.goSeason)) showSeason(series.goSeason);
                 else showSeason(next != null && bySeason.containsKey(next.year) ? next.year : bySeason.keySet().iterator().next());
                 actions.play.requestFocus();
-                if (inList) measureDurations(fe);
+                if (inList) readTimes();
             });
         });
     }
@@ -534,13 +536,13 @@ public final class SeriesScreen implements Screen {
                 FrameLayout.LayoutParams gl = new FrameLayout.LayoutParams(Theme.dp(22), Theme.dp(22), Gravity.TOP | Gravity.END);
                 gl.setMargins(0, Theme.dp(6), Theme.dp(6), 0);
                 thumb.addView(badge, gl);
-                row.addView(thumb, new LinearLayout.LayoutParams(Theme.dp(124), Theme.dp(70)));
+                row.addView(thumb, new LinearLayout.LayoutParams(Theme.dp(THUMB_W), Theme.dp(THUMB_H)));
                 LinearLayout txt = new LinearLayout(c);
                 txt.setOrientation(LinearLayout.VERTICAL);
-                TextView t = Theme.text(c, "", Theme.T_CAPTION + 1, Theme.TEXT, Theme.SEMI);
+                TextView t = Theme.text(c, "", Theme.T_BODY, Theme.TEXT, Theme.SEMI);
                 t.setEllipsize(TextUtils.TruncateAt.END);
-                TextView sub = Theme.text(c, "", Theme.T_MICRO, Theme.TEXT2, Theme.MED);
-                TextView d = Theme.text(c, "", Theme.T_MICRO, Theme.TEXT2, Theme.REG);
+                TextView sub = Theme.text(c, "", Theme.T_CAPTION, Theme.TEXT2, Theme.MED);
+                TextView d = Theme.text(c, "", Theme.T_CAPTION, Theme.TEXT2, Theme.REG);
                 d.setSingleLine(false);
                 d.setMaxLines(2);
                 d.setEllipsize(TextUtils.TruncateAt.END);
@@ -554,7 +556,7 @@ public final class SeriesScreen implements Screen {
                 LinearLayout.LayoutParams tl = new LinearLayout.LayoutParams(0, -2, 1f);
                 tl.leftMargin = Theme.dp(12);
                 row.addView(txt, tl);
-                card.setLayoutParams(new android.widget.AbsListView.LayoutParams(-1, Theme.dp(84)));
+                card.setLayoutParams(new android.widget.AbsListView.LayoutParams(-1, Theme.dp(THUMB_H + 14)));
                 card.setTag(new View[] {thumb, img, bar, t, d, card, sub, badge});
                 v = card;
             }
@@ -564,7 +566,7 @@ public final class SeriesScreen implements Screen {
             card.reset();
             Media e = items.get(pos);
             h[0].setBackground(new Art(Art.STILL, e.seed, null));
-            Images.load((ImageView) h[1], e.poster != null ? e.poster : series.backdrop, Theme.dp(124), Theme.dp(70));
+            Images.load((ImageView) h[1], e.poster != null ? e.poster : series.backdrop, Theme.dp(THUMB_W), Theme.dp(THUMB_H));
             Long p = progress.get(e.skey);
             long dur = e.durationMin * 60_000L;
             boolean watched = seen.contains(e.skey);
@@ -575,7 +577,7 @@ public final class SeriesScreen implements Screen {
             badge.setVisibility(watched || isNew ? View.VISIBLE : View.GONE);
             badge.setText(isNew ? "Novo" : "✓");
             badge.setTextColor(isNew ? Theme.ON_ACCENT : Theme.TEXT);
-            badge.setBackground(isNew ? Theme.round(Theme.CURRENT, Theme.R_PILL) : Theme.glass(0xB3101014, Theme.RIM, Theme.R_PILL));
+            badge.setBackground(isNew ? Theme.round(Theme.ACCENT, Theme.R_PILL) : Theme.glass(0xB3101014, Theme.RIM, Theme.R_PILL));
             badge.getLayoutParams().width = Theme.dp(isNew ? 44 : 22);
             badge.requestLayout();
             ((TextView) h[3]).setText(e.number + ". " + epTitle(e));
@@ -622,8 +624,8 @@ public final class SeriesScreen implements Screen {
             list.setSelection(0);
             return true;
         }
-        if (list.hasFocus() && curSeason != null && seasonBtn.get(curSeason) != null) {
-            seasonBtn.get(curSeason).requestFocus();
+        if (list.hasFocus() && curSeason != null) {
+            (pill.isFocusable() ? pill : actions.play).requestFocus();
             return true;
         }
         if (seasons.hasFocus()) {
@@ -660,28 +662,15 @@ public final class SeriesScreen implements Screen {
         });
     }
 
-    @Override public void onHide() { measuring = false; }
+    @Override public void onHide() { com.lumen.play.util.EpDur.unfocus(); }
 
-    /** Página aberta e série na Minha Lista: mede, um por vez, a duração dos episódios sem ela. */
-    private volatile boolean measuring;
-
-    private void measureDurations(List<Media> eps) {
-        measuring = true;
-        final String ua = com.lumen.play.data.Store.ua(c);
-        new Thread(() -> {
-            for (Media e : eps) {
-                if (!measuring) return;
-                if (e.durationMin > 0 || e.url == null) continue;
-                while (com.lumen.play.util.EpDur.paused && measuring) {
-                    try { Thread.sleep(2000); } catch (InterruptedException ie) { return; }
-                }
-                if (!measuring) return;
-                int m = com.lumen.play.util.EpDur.measure(c, e.skey, e.url, ua);
-                if (m > 0) Bg.ui(() -> {
-                    e.durationMin = m;
-                    adapter.notifyDataSetChanged();
-                });
-            }
-        }, "ep-dur").start();
+    /** Página aberta e série na Minha Lista: lê primeiro os tempos da temporada escolhida e depois os das outras. */
+    private void readTimes() {
+        List<Media> eps = new ArrayList<>(bySeason.get(curSeason));
+        for (Map.Entry<String, List<Media>> s : bySeason.entrySet()) if (!s.getKey().equals(curSeason)) eps.addAll(s.getValue());
+        com.lumen.play.util.EpDur.focus(c, eps, () -> {
+            summary.setText(summary(bySeason.get(curSeason)));
+            adapter.notifyDataSetChanged();
+        });
     }
 }

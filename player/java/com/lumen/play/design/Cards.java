@@ -234,7 +234,7 @@ public final class Cards {
     private static TextView newBadge(Context c) {
         TextView b = Theme.text(c, "Novo episódio", Theme.T_MICRO, Theme.ON_ACCENT, Theme.BOLD);
         b.setPadding(Theme.dp(8), Theme.dp(3), Theme.dp(8), Theme.dp(3));
-        b.setBackground(Theme.round(Theme.CURRENT, Theme.R_PILL));
+        b.setBackground(Theme.round(Theme.ACCENT, Theme.R_PILL));
         return b;
     }
 
@@ -332,8 +332,9 @@ public final class Cards {
         return lp;
     }
 
+    /** "48 min", "1h 20 min", "2h": o mesmo formato no app todo. */
     public static String duration(int min) {
         if (min < 60) return min + " min";
-        return (min / 60) + "h " + (min % 60 < 10 ? "0" : "") + (min % 60) + "min";
+        return min / 60 + "h" + (min % 60 > 0 ? " " + min % 60 + " min" : "");
     }
 }

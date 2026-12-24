@@ -14,7 +14,6 @@ import com.lumen.play.data.Db;
 import com.lumen.play.data.Media;
 import com.lumen.play.data.Sync;
 import com.lumen.play.design.Actions;
-import com.lumen.play.design.Art;
 import com.lumen.play.design.GlassButton;
 import com.lumen.play.design.Theme;
 import com.lumen.play.util.Bg;
@@ -29,8 +28,8 @@ public final class MovieScreen implements Screen {
     private final Host host;
     private final Media m;
     private final FrameLayout root;
-    private final ImageView backdrop, poster;
-    private final TextView title, meta, plot;
+    private final ImageView backdrop;
+    private final TextView title, meta, plot, cast;
     private final Actions actions;
     private GlassButton dl;
     private TextView dlLabel;
@@ -63,55 +62,36 @@ public final class MovieScreen implements Screen {
 
         backdrop = new ImageView(c);
         backdrop.setScaleType(ImageView.ScaleType.CENTER_CROP);
-        backdrop.setAlpha(0.85f);
+        backdrop.setAlpha(0.95f);
         root.addView(backdrop, new FrameLayout.LayoutParams(-1, -1));
         View shade = new View(c);
         shade.setBackground(new GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,
-                new int[] {0xE60A0A0C, 0x8C0A0A0C, 0x1A0A0A0C}));
+                new int[] {0xCC0A0A0C, 0x660A0A0C, 0x0D0A0A0C, 0x000A0A0C}));
         root.addView(shade, new FrameLayout.LayoutParams(-1, -1));
         View bottom = new View(c);
         bottom.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
-                new int[] {0x000A0A0C, 0xB30A0A0C, 0xFF0A0A0C}));
+                new int[] {0x000A0A0C, 0x8C0A0A0C, 0xE60A0A0C, 0xFF0A0A0C}));
         root.addView(bottom, new FrameLayout.LayoutParams(-1, Theme.dp(330), Gravity.BOTTOM));
 
         LinearLayout body = new LinearLayout(c);
         body.setOrientation(LinearLayout.HORIZONTAL);
-        // Como no iPad: arte larga em cima e pôster + informações embaixo, à esquerda.
+        // Como no iPad e no Pro: a arte toma a tela e as informações ficam embaixo, à esquerda, sem o pôster.
         body.setGravity(Gravity.BOTTOM);
         body.setClipChildren(false);
         body.setClipToPadding(false);
         body.setPadding(Theme.dp(Theme.EDGE), Theme.dp(40), Theme.dp(Theme.EDGE), Theme.dp(52));
         root.addView(body, new FrameLayout.LayoutParams(-1, -1));
 
-        FrameLayout pf = new FrameLayout(c);
-        pf.setBackground(new Art(Art.POSTER, m.seed, m.title));
-        pf.setClipToOutline(true);
-        pf.setElevation(Theme.dp(10));
-        pf.setOutlineProvider(new android.view.ViewOutlineProvider() {
-            @Override
-            public void getOutline(View v, android.graphics.Outline o) {
-                o.setRoundRect(0, 0, v.getWidth(), v.getHeight(), Theme.dp(Theme.R_POSTER));
-            }
-        });
-        poster = new ImageView(c);
-        poster.setScaleType(ImageView.ScaleType.CENTER_CROP);
-        pf.addView(poster, new FrameLayout.LayoutParams(-1, -1));
-        LinearLayout.LayoutParams pfl = new LinearLayout.LayoutParams(Theme.dp(150), Theme.dp(225));
-        pfl.bottomMargin = Theme.dp(4);
-        body.addView(pf, pfl);
-
         LinearLayout info = new LinearLayout(c);
         info.setOrientation(LinearLayout.VERTICAL);
         info.setClipChildren(false);
         info.setClipToPadding(false);
         LinearLayout.LayoutParams il = new LinearLayout.LayoutParams(0, -2, 1f);
-        il.leftMargin = Theme.dp(32);
         body.addView(info, il);
 
         info.addView(Theme.eyebrow(c, "FILME"));
-        title = Theme.text(c, m.title, Theme.T_LARGE + 6, Theme.TEXT, Theme.HEAVY);
-        title.setSingleLine(true);
-        title.setEllipsize(TextUtils.TruncateAt.END);
+        title = Theme.text(c, m.title, Theme.T_HERO - 4, Theme.TEXT, Theme.HEAVY);
+        Theme.fitTitle(title, m.title, Theme.T_HERO - 4, 640, 2);
         info.addView(title, lp(6));
         meta = Theme.text(c, "", Theme.T_BODY, Theme.TEXT2, Theme.MED);
         info.addView(meta, lp(6));
@@ -123,6 +103,13 @@ public final class MovieScreen implements Screen {
         LinearLayout.LayoutParams pl = new LinearLayout.LayoutParams(Theme.dp(600), -2);
         pl.topMargin = Theme.dp(10);
         info.addView(plot, pl);
+        cast = Theme.text(c, "", Theme.T_CAPTION, Theme.TEXT2, Theme.MED);
+        cast.setSingleLine(true);
+        cast.setEllipsize(TextUtils.TruncateAt.END);
+        cast.setVisibility(View.GONE);
+        LinearLayout.LayoutParams cl = new LinearLayout.LayoutParams(Theme.dp(600), -2);
+        cl.topMargin = Theme.dp(10);
+        info.addView(cast, cl);
 
         actions = new Actions(c, true);
         info.addView(actions, lp(18));
@@ -142,7 +129,6 @@ public final class MovieScreen implements Screen {
             refreshDl();
         }
 
-        Images.load(poster, m.poster, Theme.dp(150), Theme.dp(225));
         bindMeta();
         load();
     }
@@ -157,11 +143,7 @@ public final class MovieScreen implements Screen {
         StringBuilder s = new StringBuilder();
         if (m.year != null) s.append(m.year);
         if (m.genre != null) s.append(s.length() > 0 ? "  ·  " : "").append(m.genre);
-        if (m.durationMin > 0) {
-            s.append(s.length() > 0 ? "  ·  " : "");
-            if (m.durationMin >= 60) s.append(m.durationMin / 60).append(" h ");
-            s.append(m.durationMin % 60).append(" min");
-        }
+        if (m.durationMin > 0) s.append(s.length() > 0 ? "  ·  " : "").append(com.lumen.play.design.Cards.duration(m.durationMin));
         if (m.rating != null) s.append(s.length() > 0 ? "  ·  " : "").append("★ ").append(m.rating);
         if (m.age != null) s.append(s.length() > 0 ? "  ·  " : "").append(m.age.equals("L") ? "Livre" : m.age + " anos");
         meta.setText(s);
@@ -193,14 +175,9 @@ public final class MovieScreen implements Screen {
                 } else {
                     plot.setText("Sem sinopse.");
                 }
-                if (m.backdrop != null && !Images.portrait(m.backdrop)) {
-                    Images.load(backdrop, m.backdrop, Theme.dp(640), Theme.dp(360));
-                } else if (m.poster != null) {
-                    // Sem arte larga: a capa em baixa resolução vira um fundo desfocado (como no iPad).
-                    backdrop.setAlpha(0.6f);
-                    Images.load(backdrop, m.poster, Theme.dp(36), Theme.dp(54));
-                }
-                Images.load(poster, m.poster, Theme.dp(150), Theme.dp(225));
+                cast.setText(m.cast == null ? "" : "Elenco: " + m.cast);
+                cast.setVisibility(m.cast == null ? View.GONE : View.VISIBLE);
+                Images.wide(backdrop, m.backdrop, m.poster);
             });
         });
     }

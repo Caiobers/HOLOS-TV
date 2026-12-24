@@ -65,7 +65,7 @@ public class FocusCard extends FrameLayout {
     private void setAmt(float a) {
         amt = a;
         fill.setColor(Theme.lerp(fillN, fillF, a));
-        int w = Math.round(Theme.hairline() + a * (Theme.dp(1.5f) - Theme.hairline()));
+        int w = Math.round(Theme.hairline() + a * (Theme.dp(2.25f) - Theme.hairline()));
         ring.setStroke(Math.max(1, w), Theme.lerp(Theme.RIM, Theme.RIM_FOCUS, a));
     }
 

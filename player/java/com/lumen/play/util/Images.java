@@ -266,6 +266,64 @@ public final class Images {
         return BitmapFactory.decodeByteArray(data, 0, data.length, o2);
     }
 
+    /**
+     * Destaque de um título que só tem a capa em pé: fundo desfocado com as cores dela e a capa à direita, dissolvida na
+     * borda. Tudo numa imagem só, pronta: a TV desenha uma camada, sem desfoque nem máscara ao vivo.
+     */
+    public static Bitmap wideFromCover(Bitmap cover, int w, int h) {
+        android.graphics.Paint p = new android.graphics.Paint(android.graphics.Paint.FILTER_BITMAP_FLAG | android.graphics.Paint.ANTI_ALIAS_FLAG
+                | android.graphics.Paint.DITHER_FLAG);
+        // Reduzir a 32x18 e ampliar em duas etapas já dá o desfoque.
+        int cw = cover.getWidth(), ch = Math.min(cover.getHeight(), cw * h / w), top = (cover.getHeight() - ch) / 3;
+        Bitmap mid = Bitmap.createBitmap(cover, 0, top, cw, Math.max(1, ch));
+        for (int s = 256; s >= 32; s /= 2) mid = Bitmap.createScaledBitmap(mid, s, s * 9 / 16, true);
+        mid = Bitmap.createScaledBitmap(mid, 128, 72, true);
+        Bitmap out = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
+        android.graphics.Canvas c = new android.graphics.Canvas(out);
+        android.graphics.Rect all = new android.graphics.Rect(0, 0, w, h);
+        c.drawBitmap(mid, null, all, p);
+        c.drawColor(0x730A0A0C);
+        int pw = Math.round(cover.getWidth() * (h / (float) cover.getHeight()));
+        android.graphics.Rect at = new android.graphics.Rect(w - pw, 0, w, h);
+        c.saveLayer(at.left, 0, w, h, null);
+        c.drawBitmap(cover, null, at, p);
+        android.graphics.Paint fade = new android.graphics.Paint();
+        fade.setXfermode(new android.graphics.PorterDuffXfermode(android.graphics.PorterDuff.Mode.DST_IN));
+        fade.setShader(new android.graphics.LinearGradient(at.left, 0, at.left + pw * 0.55f, 0,
+                new int[] {0x00000000, 0x4D000000, 0xFF000000}, null, android.graphics.Shader.TileMode.CLAMP));
+        c.drawRect(at, fade);
+        c.restore();
+        return out;
+    }
+
+    /** Põe a arte larga do título (ou a montada com a capa, sem arte larga) numa página, com fade. */
+    public static void wide(ImageView iv, String backdrop, String poster) {
+        Context c = iv.getContext();
+        int w = Math.min(1280, c.getResources().getDisplayMetrics().widthPixels), h = w * 9 / 16;
+        if (backdrop != null && !portrait(backdrop)) {
+            load(iv, backdrop, w, h);
+            return;
+        }
+        if (poster == null || poster.isEmpty()) return;
+        get(c, poster, 780, 1170, b -> {
+            if (b == null) return;
+            Bg.run(() -> {
+                Bitmap m;
+                try {
+                    m = b.getHeight() > b.getWidth() ? wideFromCover(b, w, h) : b;
+                } catch (OutOfMemoryError e) {
+                    return;
+                }
+                Bg.ui(() -> {
+                    float a = iv.getAlpha();
+                    iv.setImageBitmap(m);
+                    iv.setAlpha(0f);
+                    iv.animate().alpha(a).setDuration(300).start();
+                });
+            });
+        });
+    }
+
     /** Cor média da imagem, levemente saturada (iluminação ambiente). */
     public static int ambient(Bitmap b) {
         Bitmap one = Bitmap.createScaledBitmap(b, 1, 1, true);

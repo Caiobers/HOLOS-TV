@@ -5,7 +5,6 @@ import android.view.Gravity;
 import android.view.View;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
-import android.widget.TextView;
 
 import com.lumen.play.design.GlassButton;
 import com.lumen.play.design.Theme;
@@ -15,7 +14,12 @@ public final class ConfirmScreen implements Screen {
     private final FrameLayout root;
     private final GlassButton no;
 
+    /** Quase toda confirmação é para apagar ou remover: o botão da ação fica vermelho. */
     public ConfirmScreen(Context c, Host host, String question, String yesLabel, Runnable onYes) {
+        this(c, host, question, yesLabel, true, onYes);
+    }
+
+    public ConfirmScreen(Context c, Host host, String question, String yesLabel, boolean danger, Runnable onYes) {
         root = new FrameLayout(c);
         root.setBackgroundColor(0xB3000000);
         root.setClickable(true);
@@ -26,15 +30,12 @@ public final class ConfirmScreen implements Screen {
         panel.setClipToPadding(false);
         panel.setPadding(Theme.dp(44), Theme.dp(36), Theme.dp(44), Theme.dp(32));
         panel.setBackground(Theme.glass(0xF016161B, Theme.RIM, Theme.R_PANEL));
-        TextView q = Theme.text(c, question, Theme.T_TITLE + 2, Theme.TEXT, Theme.BOLD);
-        q.setSingleLine(false);
-        q.setMaxLines(3);
-        q.setGravity(Gravity.CENTER_HORIZONTAL);
-        panel.addView(q, new LinearLayout.LayoutParams(Theme.dp(460), -2));
+        panel.addView(Theme.sheetHead(c, question, null, 460), new LinearLayout.LayoutParams(-2, -2));
         LinearLayout row = new LinearLayout(c);
         row.setClipChildren(false);
         row.setClipToPadding(false);
         GlassButton yes = new GlassButton(c, yesLabel);
+        if (danger) yes.danger();
         no = new GlassButton(c, "Cancelar");
         yes.setOnClickListener(v -> {
             host.closePopup();

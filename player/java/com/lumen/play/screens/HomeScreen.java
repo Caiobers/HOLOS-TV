@@ -103,10 +103,10 @@ public final class HomeScreen implements Screen {
             arts.addView(backs[i], new FrameLayout.LayoutParams(-1, -1));
         }
         // 2) Véus: base escurecendo até o fundo, lateral esquerda (texto) e topo (barra de abas).
-        heroBg.addView(scrim(GradientDrawable.Orientation.TOP_BOTTOM, new int[] {0x00000000, 0x4D0A0A0C, 0xE60A0A0C, 0xF20A0A0C}),
+        heroBg.addView(scrim(GradientDrawable.Orientation.TOP_BOTTOM, new int[] {0x000A0A0C, 0x1F0A0A0C, 0x8C0A0A0C, 0xF20A0A0C, 0xFF0A0A0C}),
                 new FrameLayout.LayoutParams(-1, -1));
-        heroBg.addView(scrim(GradientDrawable.Orientation.LEFT_RIGHT, new int[] {0xD90A0A0C, 0x730A0A0C, 0x000A0A0C}),
-                new FrameLayout.LayoutParams(Math.round(c.getResources().getDisplayMetrics().widthPixels * 0.62f), -1));
+        heroBg.addView(scrim(GradientDrawable.Orientation.LEFT_RIGHT, new int[] {0xCC0A0A0C, 0x800A0A0C, 0x330A0A0C, 0x000A0A0C}),
+                new FrameLayout.LayoutParams(Math.round(c.getResources().getDisplayMetrics().widthPixels * 0.70f), -1));
         heroBg.addView(scrim(GradientDrawable.Orientation.TOP_BOTTOM, new int[] {0x990A0A0C, 0x000A0A0C}),
                 new FrameLayout.LayoutParams(-1, Theme.dp(120)));
 
@@ -449,37 +449,8 @@ public final class HomeScreen implements Screen {
                 else if (kind == 4 || kind == 10) host.openSeries(fm);
                 else host.playChannel(cid == null ? Db.CAT_ALL : cid, fm.id);
             });
-            if (kind == 2 && Db.CAT_FAV.equals(cid)) slot.card.setOnLongClickListener(v -> {
-                host.openPopup(new ConfirmScreen(c, host, "Deseja remover " + fm.title + " dos Favoritos?", "Remover", () ->
-                        Bg.run(() -> {
-                            if (Db.get(c).isFav(fm.skey)) Db.get(c).toggleFav(fm.skey, Db.LIVE);
-                            Bg.ui(() -> {
-                                host.hint(fm.title + " saiu dos Favoritos");
-                                reload();
-                            });
-                        })));
-                return true;
-            });
-            if (kind == 2 && Db.CAT_RECENT.equals(cid)) slot.card.setOnLongClickListener(v -> {
-                boolean fav = Db.get(c).isFav(fm.skey);
-                host.openPopup(new OptionsScreen(c, host, fm.title, null,
-                        new String[] {"Remover do Histórico", fav ? "Remover dos Favoritos" : "Favoritar"},
-                        new Runnable[] {
-                            () -> Bg.run(() -> {
-                                Db.get(c).removeHistory(fm.skey);
-                                Bg.ui(() -> {
-                                    host.hint(fm.title + " saiu do histórico");
-                                    reload();
-                                });
-                            }),
-                            () -> Bg.run(() -> {
-                                boolean on = Db.get(c).toggleFav(fm.skey, Db.LIVE);
-                                Bg.ui(() -> {
-                                    host.hint(on ? "★  " + fm.title + " nos Favoritos" : fm.title + " saiu dos Favoritos");
-                                    reload();
-                                });
-                            })
-                        }));
+            if (kind == 1 || kind == 2) slot.card.setOnLongClickListener(v -> {
+                TitleMenu.channel(c, host, fm, Db.CAT_RECENT.equals(cid), this::reload, this::reload);
                 return true;
             });
             if (kind == 0) slot.card.setOnLongClickListener(v -> {
@@ -547,7 +518,7 @@ public final class HomeScreen implements Screen {
 
     private void showHeroEmpty() {
         eyebrow.setText(host.syncing() ? "BAIXANDO SUA LISTA" : "HOLOS TV");
-        title.setText(host.syncing() ? "Quase lá…" : "Bem-vindo");
+        Theme.fitTitle(title, host.syncing() ? "Quase lá…" : "Bem-vindo", Theme.T_HERO, 600, 2);
         synopsis.setText(host.syncing() ? host.syncStatus()
                 : "Seus filmes recentes aparecem aqui em destaque assim que a lista terminar de baixar.");
         meta.removeAllViews();
@@ -568,13 +539,29 @@ public final class HomeScreen implements Screen {
         }
         Images.get(c, url, w, h, bmp -> {
             if (bmp == null || featured.isEmpty() || featured.get(heroIndex) != m) return;
-            // Só a capa em pé: inteira à direita, na altura da tela, em vez de esticada e borrada na tela toda.
-            target.setScaleType(m.backdrop == null && bmp.getHeight() > bmp.getWidth()
-                    ? android.widget.ImageView.ScaleType.FIT_END : android.widget.ImageView.ScaleType.CENTER_CROP);
-            target.setImageBitmap(bmp);
-            target.setAlpha(target == backs[front] ? target.getAlpha() : target.getAlpha());
+            if (m.backdrop != null || bmp.getHeight() <= bmp.getWidth()) {
+                paint(target, bmp);
+            } else {
+                // Só a capa em pé: inteira à direita, na altura da tela, dissolvida num fundo com as cores dela.
+                android.util.DisplayMetrics d = c.getResources().getDisplayMetrics();
+                Bg.run(() -> {
+                    final android.graphics.Bitmap all;
+                    try {
+                        all = Images.wideFromCover(bmp, Math.min(1920, d.widthPixels), Math.min(1920, d.widthPixels) * d.heightPixels / d.widthPixels);
+                    } catch (OutOfMemoryError e) {
+                        return; // fica a arte gerada
+                    }
+                    Bg.ui(() -> { if (!featured.isEmpty() && featured.get(heroIndex) == m) paint(target, all); });
+                });
+            }
             host.setAmbient(Images.ambient(bmp));
         });
+    }
+
+    /** A imagem cobre tudo: a arte gerada que segurava o lugar sai de baixo, para não ser pintada à toa. */
+    private static void paint(android.widget.ImageView target, android.graphics.Bitmap b) {
+        target.setImageBitmap(b);
+        target.setBackground(null);
     }
 
     @Override
@@ -670,7 +657,7 @@ public final class HomeScreen implements Screen {
         list.setCompoundDrawablesRelative(null, null, null, null);
         list.icon(mine ? com.lumen.play.design.Icons.CHECK : com.lumen.play.design.Icons.ADD, 22);
         list.setOn(mine);
-        title.setText(m.title);
+        Theme.fitTitle(title, m.title, Theme.T_HERO, 600, 2);
         synopsis.setText(m.synopsis == null ? "" : m.synopsis);
         if (real && m.rating != null && m.badges.length == 0) m.badges = new String[] {"★ " + m.rating};
         meta.removeAllViews();
@@ -717,7 +704,10 @@ public final class HomeScreen implements Screen {
 
     private void onScroll(int y) {
         float t = Math.min(1f, y / (float) heroH);
-        heroBg.setAlpha(1f - Math.min(0.92f, t * 1.2f));
+        // Enquanto rola, o destaque vira uma imagem pronta na GPU e some por inteiro: nas fileiras a TV só pinta o fundo.
+        int layer = t > 0f && t < 0.84f ? View.LAYER_TYPE_HARDWARE : View.LAYER_TYPE_NONE;
+        if (heroBg.getLayerType() != layer) heroBg.setLayerType(layer, null);
+        heroBg.setAlpha(Math.max(0f, 1f - t * 1.2f));
         heroBg.setTranslationY(-y * 0.25f);
         host.setNavHidden(y > Theme.dp(24));
     }
