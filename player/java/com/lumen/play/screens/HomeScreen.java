@@ -133,7 +133,7 @@ public final class HomeScreen implements Screen {
 
         eyebrow = Theme.eyebrow(c, "");
         info.addView(eyebrow);
-        title = Theme.text(c, "", Theme.T_HERO - 12, Theme.TEXT, Theme.HEAVY);
+        title = Theme.text(c, "", Theme.T_HERO, Theme.TEXT, Theme.HEAVY);
         title.setShadowLayer(Theme.dp(12), 0, Theme.dp(2), 0x66000000);
         info.addView(title, lp(-2, -2, 10));
         meta = new LinearLayout(c);
@@ -518,7 +518,7 @@ public final class HomeScreen implements Screen {
 
     private void showHeroEmpty() {
         eyebrow.setText(host.syncing() ? "BAIXANDO SUA LISTA" : "HOLOS TV");
-        title.setText(host.syncing() ? "Quase lá…" : "Bem-vindo");
+        Theme.fitTitle(title, host.syncing() ? "Quase lá…" : "Bem-vindo", Theme.T_HERO, 600, 2);
         synopsis.setText(host.syncing() ? host.syncStatus()
                 : "Seus filmes recentes aparecem aqui em destaque assim que a lista terminar de baixar.");
         meta.removeAllViews();
@@ -657,7 +657,7 @@ public final class HomeScreen implements Screen {
         list.setCompoundDrawablesRelative(null, null, null, null);
         list.icon(mine ? com.lumen.play.design.Icons.CHECK : com.lumen.play.design.Icons.ADD, 22);
         list.setOn(mine);
-        title.setText(m.title);
+        Theme.fitTitle(title, m.title, Theme.T_HERO, 600, 2);
         synopsis.setText(m.synopsis == null ? "" : m.synopsis);
         if (real && m.rating != null && m.badges.length == 0) m.badges = new String[] {"★ " + m.rating};
         meta.removeAllViews();

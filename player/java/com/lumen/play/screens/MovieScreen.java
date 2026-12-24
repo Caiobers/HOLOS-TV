@@ -91,8 +91,7 @@ public final class MovieScreen implements Screen {
 
         info.addView(Theme.eyebrow(c, "FILME"));
         title = Theme.text(c, m.title, Theme.T_HERO - 4, Theme.TEXT, Theme.HEAVY);
-        title.setSingleLine(true);
-        title.setEllipsize(TextUtils.TruncateAt.END);
+        Theme.fitTitle(title, m.title, Theme.T_HERO - 4, 640, 2);
         info.addView(title, lp(6));
         meta = Theme.text(c, "", Theme.T_BODY, Theme.TEXT2, Theme.MED);
         info.addView(meta, lp(6));

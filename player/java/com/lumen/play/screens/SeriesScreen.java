@@ -109,8 +109,7 @@ public final class SeriesScreen implements Screen {
         top.addView(info, il);
         info.addView(Theme.eyebrow(c, "Série"));
         title = Theme.text(c, s.title, Theme.T_HERO - 4, Theme.TEXT, Theme.HEAVY);
-        title.setSingleLine(true);
-        title.setEllipsize(TextUtils.TruncateAt.END);
+        Theme.fitTitle(title, s.title, Theme.T_HERO - 4, 830, 1); // o topo tem altura fixa: sempre uma linha
         info.addView(title, lp(-1, 6));
         meta = Theme.text(c, "", Theme.T_BODY - 1, Theme.TEXT2, Theme.MED);
         info.addView(meta, lp(-1, 6));

@@ -95,6 +95,35 @@ public final class Theme {
         return t;
     }
 
+    /**
+     * Nome de filme ou série: no tamanho padrão quando cabe em uma linha de widthDp. Longo, diminui até 70% e, se ainda
+     * não couber, quebra em duas linhas equilibradas (lines = 2) ou diminui mais um pouco (lines = 1).
+     */
+    public static void fitTitle(TextView t, CharSequence s, float sp, int widthDp, int lines) {
+        int w = dp(widthDp);
+        android.text.TextPaint p = new android.text.TextPaint(t.getPaint());
+        float px = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, 1, t.getResources().getDisplayMetrics());
+        String str = s == null ? "" : s.toString();
+        float size = sp, min = sp * (lines > 1 ? 0.7f : 0.62f);
+        p.setTextSize(size * px);
+        while (size > min && p.measureText(str) > w) p.setTextSize((size = Math.max(min, size - 1)) * px);
+        boolean two = lines > 1 && p.measureText(str) > w;
+        if (two) {
+            // Duas linhas: só diminui mais se nem assim couber inteiro.
+            float floor = sp * 0.58f;
+            while (size > floor && android.text.StaticLayout.Builder.obtain(str, 0, str.length(), p, w).build().getLineCount() > 2) {
+                p.setTextSize((size = Math.max(floor, size - 1)) * px);
+            }
+        }
+        t.setTextSize(TypedValue.COMPLEX_UNIT_SP, size);
+        t.setSingleLine(!two);
+        t.setMaxLines(two ? 2 : 1);
+        t.setBreakStrategy(android.text.Layout.BREAK_STRATEGY_BALANCED);
+        t.setEllipsize(TextUtils.TruncateAt.END);
+        t.setMaxWidth(w);
+        t.setText(str);
+    }
+
     /** Rótulo de seção em caixa alta com tracking aberto ("EM DESTAQUE"). */
     public static TextView eyebrow(Context c, CharSequence s) {
         TextView t = text(c, s.toString().toUpperCase(java.util.Locale.ROOT), T_MICRO, TEXT2, SEMI);
