@@ -29,7 +29,7 @@ public final class MovieScreen implements Screen {
     private final Media m;
     private final FrameLayout root;
     private final ImageView backdrop;
-    private final TextView title, meta, plot;
+    private final TextView title, meta, plot, cast;
     private final Actions actions;
     private GlassButton dl;
     private TextView dlLabel;
@@ -104,6 +104,13 @@ public final class MovieScreen implements Screen {
         LinearLayout.LayoutParams pl = new LinearLayout.LayoutParams(Theme.dp(600), -2);
         pl.topMargin = Theme.dp(10);
         info.addView(plot, pl);
+        cast = Theme.text(c, "", Theme.T_CAPTION, Theme.TEXT2, Theme.MED);
+        cast.setSingleLine(true);
+        cast.setEllipsize(TextUtils.TruncateAt.END);
+        cast.setVisibility(View.GONE);
+        LinearLayout.LayoutParams cl = new LinearLayout.LayoutParams(Theme.dp(600), -2);
+        cl.topMargin = Theme.dp(10);
+        info.addView(cast, cl);
 
         actions = new Actions(c, true);
         info.addView(actions, lp(18));
@@ -169,6 +176,8 @@ public final class MovieScreen implements Screen {
                 } else {
                     plot.setText("Sem sinopse.");
                 }
+                cast.setText(m.cast == null ? "" : "Elenco: " + m.cast);
+                cast.setVisibility(m.cast == null ? View.GONE : View.VISIBLE);
                 Images.wide(backdrop, m.backdrop, m.poster);
             });
         });

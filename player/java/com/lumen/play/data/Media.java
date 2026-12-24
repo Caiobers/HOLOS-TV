@@ -7,6 +7,8 @@ public final class Media {
     public int kind;
     public long id, seed;
     public String title, subtitle, genre, year, age, synopsis, logo;
+    /** Elenco principal, separado por vírgulas (só na página do filme, se o servidor mandar). */
+    public String cast;
     /** Episódio: id (Xtream) da série e o nome dela (para o próximo episódio). */
     public String parent, seriesTitle;
     /** Selos técnicos: "4K", "HDR", "Dolby Vision", "5.1"... */

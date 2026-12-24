@@ -65,7 +65,7 @@ player/
     │   ├── Screen.java            ← contrato tela ↔ casca
     │   ├── HomeScreen.java        ← Top Shelf + fileiras (dados reais ou exemplo)
     │   ├── LiveScreen.java        ← categorias | canais | prévia com agora/a seguir
-    │   ├── CatalogScreen.java     ← Filmes e Séries: categorias + grade de pôsteres
+    │   ├── CatalogScreen.java     ← Filmes e Séries: grade de pôsteres + sidebar de categorias
     │   ├── SeriesScreen.java      ← temporadas e episódios
     │   ├── SeasonMenu.java        ← menu de temporadas em pílula
     │   ├── SearchScreen.java      ← teclado em grade + resultados enquanto digita
@@ -91,6 +91,8 @@ player/
 - **↑** a partir do destaque leva à barra de abas; parar o foco numa aba troca a tela.
 - **Voltar**: dentro da Home volta ao topo; em outra aba volta ao Início; na barra de abas fecha o app.
 - **TV ao Vivo**: OK assiste; **→** vai ao botão **Favoritar canal** (ou segure OK / **Menu**). No player ao vivo, OK duas vezes também tem Favoritar.
+- **Filmes/Séries**: ← na 1ª coluna (ou a pílula com o nome da categoria) abre a sidebar de categorias, com a quantidade de
+  títulos; OK escolhe, → ou Voltar fecha. A pílula à direita muda a ordem (novidades, A–Z, Z–A, avaliação), guardada por pessoa.
 - **Filmes/Séries**: OK abre; segurar OK ou **Menu** põe na Minha Lista. Em Continuar Assistindo, segurar OK remove.
 - **Busca**: letras e números em grade; não precisa de acento ("acao" acha "Ação"). Segure ⌫ para limpar.
   Um teclado USB/Bluetooth também digita direto.

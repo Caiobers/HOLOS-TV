@@ -20,6 +20,12 @@ public final class Prefs {
     public static String tmdbKey(Context c) { return sp(c).getString("tmdb_key", ""); }
     public static void setTmdbKey(Context c, String k) { sp(c).edit().putString("tmdb_key", k == null ? "" : k.trim()).apply(); }
 
+    // ---------- Filmes e Séries ----------
+
+    /** Ordem dos títulos (Db.SORT_*), de cada pessoa, separada para filmes e séries. */
+    public static int catSort(Context c, String kind) { return sp(c).getInt("cat_sort_" + kind + "_" + Users.active(c), 0); }
+    public static void setCatSort(Context c, String kind, int v) { set(c, "cat_sort_" + kind + "_" + Users.active(c), v); }
+
     // ---------- legendas ----------
 
     public static final String[] SUB_COLORS = {"Branca", "Amarela", "Ciano", "Verde"};

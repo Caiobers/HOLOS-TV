@@ -64,6 +64,9 @@ public final class CatSearch extends GlassField {
         apply();
     }
 
+    /** A lista completa, sem o filtro. */
+    public List<String[]> all() { return all; }
+
     public boolean filtering() { return value().length() > 0; }
 
     /** Voltar com texto digitado limpa a busca. true = consumido. */

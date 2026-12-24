@@ -279,6 +279,46 @@ public final class Db extends SQLiteOpenHelper {
         return getReadableDatabase().rawQuery(sql, args.toArray(new String[0]));
     }
 
+    /** Ordem dos títulos em Filmes e Séries (Prefs.catSort). */
+    public static final int SORT_NEW = 0, SORT_AZ = 1, SORT_ZA = 2, SORT_RATING = 3;
+
+    /** p = apelido da tabela ("i."). A nota vem de 0 a 10 ou de 0 a 100; sem nota vai para o fim. */
+    private static String sortBy(int sort, String p) {
+        switch (sort) {
+            case SORT_AZ: return p + "norm, " + p + "_id";
+            case SORT_ZA: return p + "norm DESC, " + p + "_id";
+            case SORT_RATING:
+                String r = "CAST(" + p + "rating AS REAL)";
+                return "CASE WHEN " + r + " > 10 THEN " + r + " / 10 ELSE " + r + " END DESC, " + p + "norm, " + p + "_id";
+            default: return p + "added DESC, " + p + "_id";
+        }
+    }
+
+    /** Títulos de Filmes ou Séries na ordem escolhida. Na Minha Lista, "novidades" = o que foi guardado ou visto por último. */
+    public Cursor titles(String kind, String cid, String q, int sort) {
+        List<String> args = new ArrayList<>();
+        String sql = filtered(kind, cid, q, args);
+        if (sql == null) {
+            if (CAT_FAV.equals(cid)) return favorites(kind, -1, sort);
+            boolean all = cid == null || CAT_ALL.equals(cid);
+            args.add(kind);
+            if (!all) args.add(cid);
+            sql = "SELECT " + ITEM_COLS + " FROM item WHERE kind=?" + (all ? "" : " AND cid=?") + safe("item.") + " ORDER BY _id";
+        }
+        sql = sql.substring(0, sql.lastIndexOf(" ORDER BY ")) + " ORDER BY " + sortBy(sort, "");
+        return getReadableDatabase().rawQuery(sql, args.toArray(new String[0]));
+    }
+
+    /** Quantos títulos visíveis há em cada categoria: cid → total. */
+    public java.util.Map<String, Integer> countByCat(String kind) {
+        java.util.Map<String, Integer> out = new java.util.HashMap<>();
+        try (Cursor c = getReadableDatabase().rawQuery("SELECT cid, COUNT(*) FROM item WHERE kind=?" + safe("item.") + " GROUP BY cid",
+                new String[] {kind})) {
+            while (c.moveToNext()) if (c.getString(0) != null) out.put(c.getString(0), c.getInt(1));
+        }
+        return out;
+    }
+
     /** SQL de itens da categoria filtrados pelo texto; null se a busca estiver vazia. */
     private String filtered(String kind, String cid, String q, List<String> args) {
         String n = q == null ? "" : norm(q).replace("%", "").replace("_", "").trim();
@@ -376,12 +416,15 @@ public final class Db extends SQLiteOpenHelper {
     private static final String RECENT = "MAX(f.ts, COALESCE((SELECT MAX(h.ts) FROM hist h WHERE h.usr=? AND (h.skey=i.skey "
             + "OR (i.kind='series' AND h.skey IN (SELECT e.skey FROM epi e WHERE e.series=i.sid)))), 0))";
 
-    public Cursor favorites(String kind, int limit) {
+    public Cursor favorites(String kind, int limit) { return favorites(kind, limit, SORT_NEW); }
+
+    private Cursor favorites(String kind, int limit, int sort) {
+        boolean live = LIVE.equals(kind), recent = !live && sort == SORT_NEW;
         return getReadableDatabase().rawQuery("SELECT " + prefixed("i").replace("i.logo", "COALESCE(a.poster, i.logo) AS logo")
                 + " FROM item i JOIN fav f ON f.skey=i.skey AND f.usr=? LEFT JOIN art a ON a.skey=i.skey "
-                + "WHERE i.kind=?" + safe("i.") + " GROUP BY i.skey ORDER BY " + (LIVE.equals(kind) ? "f.ts" : RECENT) + " DESC, f.ts DESC"
+                + "WHERE i.kind=?" + safe("i.") + " GROUP BY i.skey ORDER BY " + (live ? "f.ts DESC" : recent ? RECENT + " DESC, f.ts DESC" : sortBy(sort, "i."))
                 + (limit > 0 ? " LIMIT " + limit : ""),
-                LIVE.equals(kind) ? new String[] {u(), kind} : new String[] {u(), kind, u()});
+                recent ? new String[] {u(), kind, u()} : new String[] {u(), kind});
     }
 
     // ---------- capas melhores e "Já assistidos" ----------

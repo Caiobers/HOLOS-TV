@@ -21,18 +21,23 @@ import java.util.function.Consumer;
  */
 final class SeasonMenu implements Screen {
     static final class Row {
+        /** Fora das temporadas (ex.: a ordem dos títulos): o nome da linha; season é só a chave. */
+        String label;
         String season, sub;
         /** "Assistida", "4 de 10" ou null. */
         String seen;
         boolean all;
     }
 
-    private static final int W = 380, ROW_H = 58, PAD = 8, MAX_H = 384;
+    private static final int W = 380, PAD = 8, MAX_H = 384;
+    private final int ROW_H; // só o nome: linha mais baixa
     private final FrameLayout root;
     private final ListView list;
 
     /** x, top e bottom: a pílula na tela (px). Sem espaço embaixo, abre para cima. */
     SeasonMenu(Context c, Host host, List<Row> rows, String current, int x, int top, int bottom, Consumer<String> pick) {
+        ROW_H = rows.get(0).sub == null ? 48 : 58;
+        int w = rows.get(0).sub == null ? 260 : W;
         root = new FrameLayout(c);
         root.setBackgroundColor(0x80000000);
         root.setOnClickListener(v -> host.closePopup());
@@ -56,12 +61,13 @@ final class SeasonMenu implements Screen {
 
             @Override
             public View getView(int pos, View v, ViewGroup parent) {
-                if (v == null) v = row(c);
+                if (v == null) v = row(c, ROW_H);
                 TextView[] t = (TextView[]) v.getTag();
                 Row r = rows.get(pos);
                 t[0].setText(r.season.equals(current) ? "✓" : "");
-                t[1].setText("Temporada " + r.season);
+                t[1].setText(r.label != null ? r.label : "Temporada " + r.season);
                 t[2].setText(r.sub);
+                t[2].setVisibility(r.sub == null ? View.GONE : View.VISIBLE);
                 t[3].setText(r.seen == null ? "" : r.seen);
                 t[3].setTextColor(r.all ? Theme.CURRENT : Theme.TEXT2);
                 return v;
@@ -76,7 +82,7 @@ final class SeasonMenu implements Screen {
         int below = screen - bottom - gap - edge, above = top - gap - edge;
         boolean up = below < Math.min(want, Theme.dp(220)) && above > below;
         int h = Math.min(want, Math.max(Theme.dp(ROW_H) * 2, up ? above : below));
-        FrameLayout.LayoutParams l = new FrameLayout.LayoutParams(Theme.dp(W), h, Gravity.TOP | Gravity.START);
+        FrameLayout.LayoutParams l = new FrameLayout.LayoutParams(Theme.dp(w), h, Gravity.TOP | Gravity.START);
         l.leftMargin = x;
         l.topMargin = up ? top - gap - h : bottom + gap;
         root.addView(list, l);
@@ -87,7 +93,7 @@ final class SeasonMenu implements Screen {
             if (rows.get(i).season.equals(current)) list.setSelectionFromTop(i, Math.max(0, (h - Theme.dp(ROW_H)) / 2 - Theme.dp(PAD)));
     }
 
-    private static View row(Context c) {
+    private static View row(Context c, int rowH) {
         LinearLayout r = new LinearLayout(c);
         r.setGravity(Gravity.CENTER_VERTICAL);
         r.setPadding(Theme.dp(10), 0, Theme.dp(16), 0);
@@ -109,7 +115,7 @@ final class SeasonMenu implements Screen {
         LinearLayout.LayoutParams nl = new LinearLayout.LayoutParams(-2, -2);
         nl.leftMargin = Theme.dp(12);
         r.addView(seen, nl);
-        r.setLayoutParams(new android.widget.AbsListView.LayoutParams(-1, Theme.dp(ROW_H)));
+        r.setLayoutParams(new android.widget.AbsListView.LayoutParams(-1, Theme.dp(rowH)));
         r.setTag(new TextView[] {check, name, sub, seen});
         return r;
     }
