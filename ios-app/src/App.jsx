@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { DialogHost, Icon, NavBar, Options, PersonSwitcher, Spinner, dialog, haptic } from './components/ui.jsx';
-import { deviceName, isPhone, isTouch } from './lib/device.js';
+import { deviceName, isTouch } from './lib/device.js';
 import { Leaving } from './lib/leave.jsx';
 import WebPlayer from './components/WebPlayer.jsx';
 import ArtPicker from './components/ArtPicker.jsx';
@@ -977,7 +977,7 @@ export default function App() {
   } else {
     body = (
       <>
-        {tab !== 'Início' && tab !== 'Ajustes' && !(tab === 'Minha Lista' && listPage) && !(isTouch && (tab === 'Filmes' || tab === 'Séries')) && !(isPhone && tab === 'TV ao Vivo') && <h1 className="large-title page">{tab === 'Busca' ? 'Buscar' : tab}</h1>}
+        {tab !== 'Início' && tab !== 'Ajustes' && !(tab === 'Minha Lista' && listPage) && !(isTouch && (tab === 'Filmes' || tab === 'Séries' || tab === 'TV ao Vivo')) && <h1 className="large-title page">{tab === 'Busca' ? 'Buscar' : tab}</h1>}
         {tab === 'Início' && <Home ctx={ctx} />}
         {tab === 'Minha Lista' && <MyList ctx={ctx} />}
         {tab === 'Filmes' && <Catalog ctx={ctx} kind="movie" key="movie" target={catTarget.movie} />}

@@ -1165,8 +1165,8 @@ html.tv [tabindex], html.tv button { scroll-margin: 140px 56px 48px; }
 .phone .who-name { font-size: 16px; }
 
 /* TV ao Vivo no celular: a tela não rola; a prévia fica presa de ponta a ponta e só a lista de canais anda. */
-.phone .main:has(.live-phone) { overflow: hidden; padding-bottom: 0; }
-.live-phone { height: 100%; display: flex; flex-direction: column; }
+.main:has(.live-touch) { overflow: hidden; padding-bottom: 0; }
+.live-touch { height: 100%; display: flex; flex-direction: column; }
 .live-phone .preview { flex: none; margin: 0 calc(-1 * (var(--sar) + var(--edge))) 0 calc(-1 * (var(--sal) + var(--edge))); border: 0; border-radius: 0; background: none; box-shadow: none; -webkit-backdrop-filter: none; backdrop-filter: none; }
 .live-phone .preview::before, .live-phone .preview::after { content: none; }
 .live-phone .empty-prev { height: auto; aspect-ratio: 16 / 9; background: #000; }
@@ -1188,7 +1188,7 @@ html.tv [tabindex], html.tv button { scroll-margin: 140px 56px 48px; }
 .lvp-top .search-fixed { flex: 1; }
 .lvp-rows {
   flex: 1; min-height: 0; overflow-y: auto; -webkit-overflow-scrolling: touch; scrollbar-width: none; display: flex; flex-direction: column; gap: 2px;
-  padding: 12px 0 calc(var(--tabbar-top) + 20px);
+  padding: 12px 0 calc(var(--tabbar-top, var(--sab)) + 20px); /* no tablet não há barra embaixo */
   -webkit-mask-image: linear-gradient(transparent, #000 14px); mask-image: linear-gradient(transparent, #000 14px);
 }
 .lvp-rows::-webkit-scrollbar { display: none; }
@@ -1206,7 +1206,7 @@ html.tv [tabindex], html.tv button { scroll-margin: 140px 56px 48px; }
   .live-phone .prev-video { max-height: 26vh; }
   .live-phone:not(.typing) :is(.prev-now, .prev-info > .muted, .track) { display: none; }
 }
-.phone.kbd .lvp-rows { padding-bottom: 20px !important; } /* no Android a página já encolheu */
+.kbd .lvp-rows { padding-bottom: 20px !important; } /* no Android a página já encolheu */
 /* iPhone deitado: barra mais baixa. */
 @media (orientation: landscape) and (max-height: 500px) {
   .phone { --tabbar-h: 46px; }
@@ -1217,6 +1217,49 @@ html.tv [tabindex], html.tv button { scroll-margin: 140px 56px 48px; }
   .live-phone .prev-video { max-height: 44vh; border-radius: 12px; overflow: hidden; }
   .live-phone .prev-info { padding: 8px 0 0; }
   .phone:has(.lp-menu) .tabs, .phone:has(.lp-menu) .nav::after { opacity: 0; pointer-events: none; } /* o menu de ordem precisa dessa altura */
+}
+
+/* TV ao Vivo no tablet. Em pé: prévia em cima e canais em duas colunas. */
+.live-pad .preview { flex: none; border: 0; border-radius: 0; background: none; box-shadow: none; -webkit-backdrop-filter: none; backdrop-filter: none; }
+.live-pad .preview::before, .live-pad .preview::after { content: none; }
+.live-pad .prev-video, .live-pad .empty-prev { border-radius: 22px; overflow: hidden; box-shadow: inset 0 0 0 1px var(--rim); }
+.live-pad .empty-prev { height: auto; aspect-ratio: 16 / 9; background: #000; }
+.live-pad :is(.prev-video, .empty-prev) { max-height: 40vh; }
+.live-pad .prev-info { padding: 14px 4px 0; }
+.live-pad .prev-head h2 { font-size: 28px; }
+.live-pad .prev-title { min-width: 0; }
+.live-pad .prev-next { display: none; }
+.live-pad .lvp-top { margin-top: 12px; }
+.live-pad .lvp-top .ctl-head h1, .live-pad .lvp-top .lp-back span { font-size: 34px; }
+.live-pad .lvp-top .ctl-bar { margin-top: 8px; }
+.live-pad .ctl-cats { width: 46px; padding: 0; }
+.live-pad .search-fixed { height: 46px; }
+.live-pad .lvp-rows { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr)); align-content: start; column-gap: 12px; margin: 0 -8px; padding-top: 16px; }
+.live-pad .lvp-rows > :not(.chrow) { grid-column: 1 / -1; }
+.live-pad .chrow { min-width: 0; }
+.live-pad .chrow-track { max-width: none; }
+.live-pad.typing .lvp-rows { padding-bottom: 50vh; } /* o teclado passa por cima da lista */
+@media (orientation: portrait) {
+  .live-pad.typing .preview { flex-direction: row; align-items: center; }
+  .live-pad.typing :is(.prev-video, .empty-prev) { width: 220px; flex: none; border-radius: 14px; }
+  .live-pad.typing .prev-info { flex: 1; min-width: 0; padding: 0 0 0 18px; }
+  .live-pad.typing .prev-full { display: none; }
+}
+/* Deitado: canais à esquerda, prévia grande à direita com a programação embaixo. */
+@media (orientation: landscape) {
+  .live-pad { display: grid; grid-template-columns: minmax(280px, 35%) minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); column-gap: 32px; }
+  .live-pad .lvp-top { grid-area: 1 / 1; margin-top: 0; }
+  .live-pad .lvp-top .lp-back span { font-size: 26px; } /* nomes longos cabem na coluna */
+  .live-pad .lvp-rows { grid-area: 2 / 1; grid-template-columns: minmax(0, 1fr); }
+  .live-pad .preview { grid-area: 1 / 2 / 3 / 3; align-self: stretch; overflow: hidden auto; scrollbar-width: none; padding: 8px 0 calc(var(--sab) + 20px); }
+  .live-pad .preview::-webkit-scrollbar { display: none; }
+  .live-pad .preview.empty-prev { align-self: start; padding: 0; margin-top: 8px; }
+  .live-pad :is(.prev-video, .empty-prev) { flex: none; max-height: none; }
+  .live-pad .prev-info { padding: 18px 4px 0; }
+  .live-pad .prev-next { display: flex; gap: 0; margin-top: 10px; }
+  .live-pad .prev-next .eyebrow { margin-bottom: 6px; }
+  .live-pad .prev-next-row { font-size: 16px; padding: 9px 0; border-top: 1px solid rgba(255, 255, 255, 0.09); }
+  .live-pad .prev-next-row .muted { display: inline-block; min-width: 58px; }
 }
 
 /* ---------- Catálogo com categorias no menu lateral (iPhone e iPad) ---------- */
