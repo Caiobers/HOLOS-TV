@@ -408,6 +408,11 @@ function Diagnose({ ctx }) {
       }
       setLines([...out]);
     }
+    const log = isNativeIOS() ? await VlcPlayer.playerLog().catch(() => null) : null;
+    if (log && log.lines && log.lines.length) {
+      out.push({ k: 'Paradas do vídeo', v: 'mais recentes primeiro', head: true });
+      for (const l of log.lines.slice(-20).reverse()) out.push({ k: l.split('|')[0], v: l.split('|').slice(1).join('|') });
+    }
     setLines(out);
   };
   return (

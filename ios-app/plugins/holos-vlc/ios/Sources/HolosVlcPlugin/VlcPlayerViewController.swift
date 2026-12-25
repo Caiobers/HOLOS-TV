@@ -956,7 +956,7 @@ final class VlcPlayerViewController: UIViewController, UIGestureRecognizerDelega
         frozenTicks = 0
         stalledTicks = 0
         lastTimeMs = -1
-        NSLog("HolosPlayer VLC: reabrindo (\(reason)), tentativa \(reopens)")
+        HolosLog.add("Vídeo reaberto em \(fmt(resumePos)): \(reason), tentativa \(reopens)")
         if !spinner.isAnimating { spinner.startAnimating() }
         let m = makeMedia(startAt: opts.live ? 0 : resumePos)
         media = m
@@ -1020,6 +1020,9 @@ final class VlcPlayerViewController: UIViewController, UIGestureRecognizerDelega
         // Travado: o usuário não pausou, mas o tempo não anda há 15 s (servidor parou de mandar).
         if everPlayed && st != .paused && !scrubbing && timeMs == lastTimeMs {
             frozenTicks += 1
+            // 3 s carregando: troca só a conexão com o servidor e o vídeo segue. Um servidor lento, que manda
+            // aos poucos, fazia o tempo andar um pouquinho e a reabertura dos 15 s nunca chegava.
+            if frozenTicks == 6 || frozenTicks == 18 { HolosProxy.shared.renew(opts.url) }
             if frozenTicks >= 30 && reopen("parado carregando") { return }
         } else {
             frozenTicks = 0
