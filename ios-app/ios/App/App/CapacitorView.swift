@@ -574,14 +574,14 @@ public class NativePlayerPlugin: CAPPlugin, CAPBridgedPlugin, AVPlayerViewContro
     }
 }
 
-/// Avisa quando o usuário fechou o player e soma o gesto de brilho na metade esquerda.
+/// Avisa quando o usuário fechou o player e soma os gestos das laterais (brilho à esquerda, volume à direita).
 class HolosPlayerViewController: AVPlayerViewController {
     var onClose: (() -> Void)?
-    private var brightness: BrightnessGesture?
+    private var sideGestures: [SideGesture] = []
 
     override func viewDidLoad() {
         super.viewDidLoad()
-        brightness = BrightnessGesture(in: view)
+        sideGestures = [SideGesture(.brightness, in: view), SideGesture(.volume, in: view)]
     }
 
     override func viewDidDisappear(_ animated: Bool) {
