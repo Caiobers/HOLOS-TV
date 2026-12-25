@@ -8,7 +8,7 @@ import { CastControl, CastPicker } from './components/Cast.jsx';
 import { castNow, castTo, initCast, openCastHub, openCastPicker, setCompatOffer, useCast } from './lib/cast.js';
 import { nextEpisodeOf, playEpisode, seasonsOf } from './lib/actions.js';
 import { peekInfo } from './lib/infocache.js';
-import { dismissNext } from './lib/continue.js';
+import { dismissNext, keepDur } from './lib/continue.js';
 import { useContinue } from './lib/useContinue.js';
 import { indexCatalog, loadCatalog, cachedCatalog } from './lib/catalog.js';
 import { NativePlayer, VlcPlayer, isNativeIOS, isNativeAndroid, unsupportedOnIOS } from './lib/player.js';
@@ -442,9 +442,9 @@ export default function App() {
     (meta, r) => {
       if (!meta || !r) return;
       const pos = Number(r.position) || 0;
-      const dur = Number(r.duration) || 0;
       if (pos < 5) return;
       update((d) => {
+        const dur = keepDur(d.history, meta, Number(r.duration) || 0);
         const rec = { ...meta, pos, dur, at: Date.now() };
         d.history[meta.key] = rec;
         if (meta.epId) {

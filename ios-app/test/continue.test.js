@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { continueList, dismissNext, nextToWatch } from '../src/lib/continue.js';
+import { continueList, dismissNext, keepDur, nextToWatch } from '../src/lib/continue.js';
 
 // lansync.js lê o localStorage ao carregar.
 globalThis.localStorage = { getItem: () => null, setItem() {}, removeItem() {} };
@@ -75,4 +75,13 @@ test('sincronização: nada do próximo episódio vai para a TV, e episódio ter
   const tv = { hist: { 'ep:102': { t: 90, pos: 1000, dur: 1000, series: '7', name: 'Dark', s: 1, e: 2, ext: 'mkv' } }, seen: { 'ep:102': 90 } };
   const [x] = list(applyDoc(d, tv).history);
   assert.deepEqual([x.epId, x.at, x.next], ['103', 90, true]);
+});
+
+test('sair com o vídeo travado (sem duração) mantém a duração conhecida do mesmo episódio ou filme', () => {
+  const m5 = { key: 'series:7', epId: '105' };
+  assert.equal(keepDur({ 'ep:105': { pos: 600, dur: 3000 } }, m5, 0), 3000);
+  assert.equal(keepDur({ 'series:7': { epId: '104', dur: 2000 } }, m5, 0), 0);
+  assert.equal(keepDur({ 'series:7': { epId: '105', dur: 2000 } }, m5, 0), 2000);
+  assert.equal(keepDur({ 'movie:1': { dur: 5400 } }, { key: 'movie:1' }, 0), 5400);
+  assert.equal(keepDur({ 'ep:105': { dur: 3000 } }, m5, 3100), 3100);
 });
