@@ -33,16 +33,17 @@ import com.lumen.play.util.Images;
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
 import java.util.Date;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Set;
 
 /**
- * TV ao Vivo: à esquerda, o painel grande com a prévia do canal, programa atual, próximo e progresso;
- * à direita, categorias e canais em colunas estreitas (lista virtualizada direto do SQLite).
- * Na categoria: OK ou → entra nos canais dela. Nos canais: ← volta para a categoria.
- * OK assiste; segurar OK ou Menu favorita.
+ * TV ao Vivo, como no iPad: canais à esquerda (lista virtualizada direto do SQLite) e prévia grande à direita, com o
+ * programa atual e o próximo embaixo. As categorias ficam na sidebar, igual a Filmes e Séries: ← na lista (ou a pílula
+ * com a categoria) abre, OK escolhe, → e Voltar fecham. Nos canais, OK assiste; segurar OK ou Menu favorita.
  */
 public final class LiveScreen implements Screen {
     private final Context c;
@@ -63,6 +64,9 @@ public final class LiveScreen implements Screen {
     // painel de informações
     private final ImageView infoLogo;
     private final View infoArt;
+    /** Altura reservada embaixo da prévia: nome, no ar, barra e a seguir. */
+    private static final int INFO_H = 112;
+    private int infoPos;
     private final LivePreview preview;
     private final TextView infoName, infoNum, nowTitle, nowTime, nextTitle;
     private final Cards.Bar nowBar;
@@ -70,7 +74,12 @@ public final class LiveScreen implements Screen {
     /** Depois de uma busca por voz: foco na lista quando os canais chegarem (ou no campo, se nada achou). */
     private boolean focusAfterLoad;
     private String currentCid = Db.CAT_FAV; // abre sempre em Favoritos
-    private int pendingCat = -1;
+    private final com.lumen.play.design.SideDrawer drawer;
+    private final GlassButton catBtn;
+    /** Canais por categoria (aparece depois da lista: contar não segura a abertura da tela). */
+    private Map<String, Integer> counts = new HashMap<>();
+    /** Roda quando a lista recebe os canais pedidos. */
+    private Runnable whenLoaded;
     private final Set<String> favs = new HashSet<>();
     private long epgFor = -1;
     private boolean loaded, shown;
@@ -81,15 +90,16 @@ public final class LiveScreen implements Screen {
         root = new FrameLayout(c);
         body = new LinearLayout(c);
         body.setOrientation(LinearLayout.HORIZONTAL);
-        body.setPadding(Theme.dp(Theme.EDGE - 16), Theme.dp(100), Theme.dp(Theme.EDGE - 16), Theme.dp(28));
+        body.setPadding(Theme.dp(Theme.EDGE - 24), Theme.dp(96), Theme.dp(Theme.EDGE - 16), 0);
         body.setClipChildren(false);
+        body.setClipToPadding(false); // Favoritar cresce no foco sem cortar na borda
         root.addView(body, new FrameLayout.LayoutParams(-1, -1));
 
         // categorias
         cats = list();
         cats.setAdapter(catAdapter);
         catSearch = new CatSearch(c, cats, this::showCats);
-        View catCol = CatSearch.column(c, catSearch, cats);
+        drawer = new com.lumen.play.design.SideDrawer(c, CatSearch.column(c, catSearch, cats), this::closeDrawer, catSearch::clear);
         // canais
         chanAdapter = new ChanAdapter();
         chans = list();
@@ -97,31 +107,69 @@ public final class LiveScreen implements Screen {
         chanSearch = new com.lumen.play.design.TitleSearch(c, chans, q -> {
             query = q;
             loadChannels();
-        });
+        }, false); // sempre aberta, como em Filmes e Séries
         chanSearch.setScope("Favoritos");
-        // Busca de canais com o microfone na ponta: a lupa recolhida fica à esquerda, o microfone à direita.
-        FrameLayout chanHead = new FrameLayout(c);
-        chanHead.setClipChildren(false);
-        FrameLayout.LayoutParams csl = new FrameLayout.LayoutParams(-1, -2, Gravity.START | Gravity.CENTER_VERTICAL);
-        csl.rightMargin = Theme.dp(44);
-        chanHead.addView(chanSearch, csl);
-        chanHead.addView(com.lumen.play.design.MicButton.create(c, () -> host.voiceSearch()),
-                new FrameLayout.LayoutParams(Theme.dp(36), Theme.dp(36), Gravity.END | Gravity.CENTER_VERTICAL));
-        View chanCol = CatSearch.column(c, chanHead, chans);
-        // painel do canal: prévia grande de ponta a ponta no topo, dados do canal embaixo
-        LinearLayout info = new LinearLayout(c);
-        info.setOrientation(LinearLayout.VERTICAL);
-        info.setBackground(Theme.glass(0x8C16161B, Theme.RIM, Theme.R_PANEL));
-        info.setOutlineProvider(new android.view.ViewOutlineProvider() {
-            @Override
-            public void getOutline(View v, android.graphics.Outline out) {
-                out.setRoundRect(0, 0, v.getWidth(), v.getHeight(), Theme.dp(Theme.R_PANEL));
-            }
+        // Em cima da lista: a pílula com a categoria aberta e o microfone; embaixo dela, a busca de canais.
+        catBtn = new GlassButton(c, "Favoritos").icon(com.lumen.play.design.Icons.LIST, 18);
+        catBtn.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, Theme.T_BODY);
+        catBtn.setPadding(Theme.dp(16), 0, Theme.dp(16), 0);
+        catBtn.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
+        catBtn.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        catBtn.setOnClickListener(v -> openDrawer());
+        catBtn.setOnFocusChangeListener((v, f) -> {
+            if (f) settleFocus();
+            else leaving();
         });
-        info.setClipToOutline(true); // a prévia segue os cantos arredondados do painel
+        catBtn.setOnKeyListener((v, code, e) -> {
+            settled = true;
+            if (code != KeyEvent.KEYCODE_DPAD_LEFT) return false;
+            if (e.getAction() == KeyEvent.ACTION_DOWN && e.getRepeatCount() == 0) openDrawer();
+            return true;
+        });
+        LinearLayout chanHead = new LinearLayout(c);
+        chanHead.setOrientation(LinearLayout.HORIZONTAL);
+        chanHead.setClipChildren(false);
+        chanHead.addView(catBtn, new LinearLayout.LayoutParams(0, Theme.dp(38), 1f));
+        LinearLayout.LayoutParams ml = new LinearLayout.LayoutParams(Theme.dp(38), Theme.dp(38));
+        ml.leftMargin = Theme.dp(10);
+        chanHead.addView(com.lumen.play.design.MicButton.create(c, () -> host.voiceSearch()), ml);
+        LinearLayout chanCol = new LinearLayout(c);
+        chanCol.setOrientation(LinearLayout.VERTICAL);
+        chanCol.setClipChildren(false);
+        // As linhas têm 8dp de respiro para o seletor: a pílula e a busca recuam o mesmo tanto e tudo se alinha.
+        LinearLayout.LayoutParams hl = new LinearLayout.LayoutParams(-1, -2);
+        hl.leftMargin = hl.rightMargin = Theme.dp(8);
+        chanCol.addView(chanHead, hl);
+        LinearLayout.LayoutParams sl = new LinearLayout.LayoutParams(-1, Theme.dp(38));
+        sl.leftMargin = sl.rightMargin = Theme.dp(8);
+        sl.topMargin = Theme.dp(10);
+        chanCol.addView(chanSearch, sl);
+        LinearLayout.LayoutParams cll = new LinearLayout.LayoutParams(-1, 0, 1f);
+        cll.topMargin = Theme.dp(4);
+        chanCol.addView(chans, cll);
+        // painel do canal: prévia grande de ponta a ponta no topo, dados do canal embaixo
+        LinearLayout info = new LinearLayout(c) {
+            // Prévia sempre em 16:9, do tamanho que o painel tiver. Em tela baixa (celular deitado) ela encolhe
+            // para o nome do canal, o Favoritar e a programação continuarem aparecendo embaixo.
+            @Override
+            protected void onMeasure(int ws, int hs) {
+                int w = MeasureSpec.getSize(ws), room = MeasureSpec.getSize(hs) - Theme.dp(INFO_H);
+                if (w > 0 && room > 0 && getChildCount() > 0) {
+                    int h = Math.round(w * 9f / 16f);
+                    if (h > room) h = Math.max(1, room - Theme.dp(12));
+                    ViewGroup.LayoutParams box = getChildAt(0).getLayoutParams();
+                    box.height = h;
+                    box.width = Math.min(w, Math.round(h * 16f / 9f));
+                }
+                super.onMeasure(ws, hs);
+            }
+        };
+        info.setOrientation(LinearLayout.VERTICAL);
+        info.setClipChildren(false);
         // Caixa 16:9: vídeo da prévia por baixo, logo do canal por cima (some quando o vídeo começa).
         FrameLayout logoBox = new FrameLayout(c);
-        logoBox.setBackgroundColor(0xFF000000);
+        logoBox.setBackground(Theme.round(0xFF000000, 20));
+        logoBox.setClipToOutline(true); // o vídeo segue os cantos arredondados
         android.view.TextureView video = new android.view.TextureView(c);
         logoBox.addView(video, new FrameLayout.LayoutParams(-1, -1));
         FrameLayout cover = new FrameLayout(c);
@@ -142,18 +190,12 @@ public final class LiveScreen implements Screen {
         cover.addView(noSignal, nsl);
         logoBox.addView(cover, new FrameLayout.LayoutParams(-1, -1));
         preview = new LivePreview(c, video, cover, noSignal);
-        info.addView(logoBox, new LinearLayout.LayoutParams(-1, Theme.dp(260)));
-        // Prévia sempre em 16:9, do tamanho que o painel tiver.
-        logoBox.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
-            int want = Math.round((r - l) * 9f / 16f);
-            if (want > 0 && Math.abs(v.getLayoutParams().height - want) > 2) {
-                v.getLayoutParams().height = want;
-                v.post(v::requestLayout);
-            }
-        });
+        LinearLayout.LayoutParams pl = new LinearLayout.LayoutParams(-1, Theme.dp(260));
+        pl.gravity = Gravity.CENTER_HORIZONTAL;
+        info.addView(logoBox, pl);
         LinearLayout text = new LinearLayout(c);
         text.setOrientation(LinearLayout.VERTICAL);
-        text.setPadding(Theme.dp(18), Theme.dp(12), Theme.dp(18), Theme.dp(12));
+        text.setPadding(Theme.dp(2), Theme.dp(10), Theme.dp(2), Theme.dp(10));
         // O botão Favoritar cresce ao ganhar foco: não pode ser cortado pela linha nem pela margem do painel.
         text.setClipChildren(false);
         text.setClipToPadding(false);
@@ -165,17 +207,18 @@ public final class LiveScreen implements Screen {
         nameRow.setClipChildren(false);
         nameRow.setClipToPadding(false);
         infoNum = Theme.text(c, "", Theme.T_CAPTION, Theme.TEXT3, Theme.SEMI);
-        nameRow.addView(infoNum);
+        LinearLayout.LayoutParams inl = new LinearLayout.LayoutParams(-2, -2);
+        inl.rightMargin = Theme.dp(10);
+        nameRow.addView(infoNum, inl);
         infoName = Theme.text(c, "", Theme.T_HEADLINE + 2, Theme.TEXT, Theme.BOLD);
         infoName.setSingleLine(true);
         infoName.setEllipsize(android.text.TextUtils.TruncateAt.END);
         LinearLayout.LayoutParams nl = new LinearLayout.LayoutParams(0, -2, 1f);
-        nl.leftMargin = Theme.dp(10);
         nameRow.addView(infoName, nl);
         favBtn = new GlassButton(c, "☆  Favoritar canal");
         favBtn.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, Theme.T_CAPTION + 1);
         favBtn.setPadding(Theme.dp(14), Theme.dp(7), Theme.dp(14), Theme.dp(7));
-        favBtn.setOnClickListener(v -> toggleFav(chans.getSelectedItemPosition()));
+        favBtn.setOnClickListener(v -> toggleFav(current()));
         favBtn.setOnKeyListener((v, code, e) -> {
             if (code == KeyEvent.KEYCODE_DPAD_LEFT && e.getAction() == KeyEvent.ACTION_DOWN) {
                 chans.requestFocus();
@@ -198,12 +241,12 @@ public final class LiveScreen implements Screen {
         nowTime = Theme.text(c, "", Theme.T_CAPTION, Theme.TEXT3, Theme.MED);
         LinearLayout.LayoutParams tl = new LinearLayout.LayoutParams(-2, -2);
         tl.leftMargin = Theme.dp(10);
+        tl.rightMargin = Theme.dp(12);
         nowRow.addView(nowTime, tl);
         nowTitle = Theme.text(c, "", Theme.T_BODY, Theme.TEXT, Theme.SEMI);
         nowTitle.setSingleLine(true);
         nowTitle.setEllipsize(android.text.TextUtils.TruncateAt.END);
         LinearLayout.LayoutParams ntl = new LinearLayout.LayoutParams(0, -2, 1f);
-        ntl.leftMargin = Theme.dp(12);
         nowRow.addView(nowTitle, ntl);
         text.addView(nowRow, lp(8));
         nowBar = (Cards.Bar) Cards.progress(c, 0, 3);
@@ -211,22 +254,17 @@ public final class LiveScreen implements Screen {
         bl.topMargin = Theme.dp(10);
         text.addView(nowBar, bl);
         nextTitle = Theme.text(c, "", Theme.T_CAPTION, Theme.TEXT2, Theme.MED);
-        nextTitle.setSingleLine(false);
-        nextTitle.setMaxLines(3);
+        nextTitle.setSingleLine(true);
         nextTitle.setEllipsize(android.text.TextUtils.TruncateAt.END);
-        nextTitle.setLineSpacing(Theme.dp(3), 1f);
-        LinearLayout.LayoutParams xl = new LinearLayout.LayoutParams(-1, 0, 1f);
+        LinearLayout.LayoutParams xl = new LinearLayout.LayoutParams(-1, -2);
         xl.topMargin = Theme.dp(8);
         text.addView(nextTitle, xl);
 
-        // Categorias e canais em colunas estreitas à esquerda; prévia grande à direita.
-        body.addView(catCol, new LinearLayout.LayoutParams(Theme.dp(180), -1));
-        LinearLayout.LayoutParams cl = new LinearLayout.LayoutParams(Theme.dp(278), -1);
-        cl.leftMargin = Theme.dp(12);
-        body.addView(chanCol, cl);
+        body.addView(chanCol, new LinearLayout.LayoutParams(Theme.dp(286), -1));
         LinearLayout.LayoutParams il = new LinearLayout.LayoutParams(0, -1, 1f);
         il.leftMargin = Theme.dp(14);
         body.addView(info, il);
+        drawer.addTo(root);
 
         // estado vazio (sem lista / baixando)
         empty = new FrameLayout(c);
@@ -254,18 +292,7 @@ public final class LiveScreen implements Screen {
         root.addView(empty, new FrameLayout.LayoutParams(-1, -1));
 
         // comportamento
-        cats.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
-            @Override
-            public void onItemSelected(AdapterView<?> p, View v, int pos, long id) {
-                if (!cats.hasFocus()) return; // a lista mudou pela busca: não troca os canais sozinha
-                pendingCat = pos;
-                cats.removeCallbacks(applyCat);
-                cats.postDelayed(applyCat, 220);
-            }
-
-            @Override public void onNothingSelected(AdapterView<?> p) {}
-        });
-        // Voltando dos canais: o seletor cai na categoria aberta, não na que está na mesma altura.
+        // Abrindo a sidebar: o seletor cai na categoria aberta, não na que está na mesma altura do canal.
         cats.setOnFocusChangeListener((v, f) -> {
             if (!f) return;
             // A ListView escolhe a linha pela altura de onde o foco veio depois deste aviso: corrige agora e de novo
@@ -279,14 +306,7 @@ public final class LiveScreen implements Screen {
         });
         cats.setOnKeyListener((v, code, e) -> {
             if (code == KeyEvent.KEYCODE_DPAD_RIGHT && e.getAction() == KeyEvent.ACTION_DOWN) {
-                // → na categoria marcada: abre os canais dela e entra na lista.
-                int pos = cats.getSelectedItemPosition();
-                if (pos >= 0) {
-                    pendingCat = pos;
-                    cats.removeCallbacks(applyCat);
-                    applyCat.run();
-                }
-                chans.requestFocus();
+                closeDrawer();
                 return true;
             }
             if (code == KeyEvent.KEYCODE_MENU && e.getAction() == KeyEvent.ACTION_UP) {
@@ -296,9 +316,15 @@ public final class LiveScreen implements Screen {
             return code == KeyEvent.KEYCODE_MENU;
         });
         cats.setOnItemClickListener((p, v, pos, id) -> {
-            pendingCat = pos;
-            applyCat.run();
-            chans.requestFocus();
+            // A sidebar sai quando os canais chegam (ou logo depois, se demorarem): trocar a lista no meio da
+            // animação a faria engasgar.
+            Runnable close = this::closeDrawer;
+            whenLoaded = () -> {
+                root.removeCallbacks(close);
+                root.post(close);
+            };
+            if (applyCat(pos)) root.postDelayed(close, 250);
+            else whenLoaded.run();
         });
         chans.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
             @Override
@@ -310,9 +336,12 @@ public final class LiveScreen implements Screen {
             preview.release(); // libera a conexão antes da tela cheia (limite de telas do plano)
             host.playChannel(currentCid, id);
         });
+        favBtn.setOnFocusChangeListener((v, f) -> { if (!f) leaving(); });
         chans.setOnFocusChangeListener((v, f) -> {
-            if (f) showInfo(chans.getSelectedItemPosition());
-            else if (!favBtn.hasFocus()) chans.post(() -> { if (!favBtn.hasFocus() && !chans.hasFocus()) preview.select(null); });
+            if (f) {
+                settled = true;
+                showInfo(current());
+            } else leaving();
         });
         chans.setOnItemLongClickListener((p, v, pos, id) -> {
             chanMenu(pos);
@@ -320,9 +349,7 @@ public final class LiveScreen implements Screen {
         });
         chans.setOnKeyListener((v, code, e) -> {
             if (code == KeyEvent.KEYCODE_DPAD_LEFT && e.getAction() == KeyEvent.ACTION_DOWN) {
-                // ← volta para as categorias, na categoria que está aberta.
-                for (int i = 0; i < catAdapter.getCount(); i++) if (catAdapter.cid(i).equals(currentCid)) cats.setSelection(i);
-                cats.requestFocus();
+                if (e.getRepeatCount() == 0) openDrawer();
                 return true;
             }
             if (code == KeyEvent.KEYCODE_DPAD_RIGHT && e.getAction() == KeyEvent.ACTION_DOWN) {
@@ -360,12 +387,66 @@ public final class LiveScreen implements Screen {
         return l;
     }
 
-    View column(View v) {
-        FrameLayout f = new FrameLayout(c);
-        f.setBackground(Theme.glass(0x8C16161B, Theme.RIM, Theme.R_PANEL));
-        f.setPadding(Theme.dp(4), Theme.dp(6), Theme.dp(4), Theme.dp(6));
-        f.addView(v, new FrameLayout.LayoutParams(-1, -1));
-        return f;
+    // ---------- sidebar de categorias ----------
+
+    /**
+     * Primeira abertura: com a lista ainda vazia, o foco cai na pílula de categorias. Se ninguém mexeu no controle
+     * desde então, ele desce para o primeiro canal assim que der.
+     */
+    private boolean settled;
+
+    private void settleFocus() {
+        if (settled || !catBtn.hasFocus() || chans.getCount() == 0) return;
+        chans.post(() -> { if (!settled && catBtn.hasFocus()) chans.requestFocus(); });
+    }
+
+    /** O foco saiu de um ponto da tela: a prévia só para se ele saiu da tela toda (barra de abas, janela aberta). */
+    private void leaving() {
+        chans.post(() -> { if (!body.hasFocus() && !drawer.isOpen()) preview.select(null); });
+    }
+
+    private void openDrawer() {
+        if (drawer.isOpen() || body.getVisibility() != View.VISIBLE) return;
+        int row = 0;
+        for (int i = 0; i < catAdapter.getCount(); i++) if (catAdapter.cid(i).equals(currentCid)) row = i;
+        cats.setSelectionFromTop(row, row < 6 ? row * Theme.dp(48) : cats.getHeight() / 3);
+        drawer.open(); // a prévia continua tocando atrás
+        cats.requestFocus();
+    }
+
+    /** Recolhe a sidebar e devolve o foco aos canais. */
+    private void closeDrawer() {
+        if (!drawer.isOpen()) return;
+        whenLoaded = null;
+        if (chans.getCount() > 0) chans.requestFocus();
+        else catBtn.requestFocus();
+        drawer.close();
+    }
+
+    /** Sem animação (a aba saiu da tela, busca por voz ou lista vazia). */
+    private void dropDrawer() {
+        if (!drawer.isOpen()) return;
+        whenLoaded = null;
+        drawer.drop();
+    }
+
+    /** Total da categoria: null enquanto não foi contado (Vistos recentemente não mostra). */
+    private Integer count(String cid) {
+        if (Db.CAT_FAV.equals(cid)) return loaded ? (Integer) favs.size() : null;
+        if (!Db.CAT_ALL.equals(cid)) return counts.get(cid);
+        int n = 0;
+        for (int v : counts.values()) n += v;
+        return n == 0 ? null : (Integer) n;
+    }
+
+    private static String num(int n) { return java.text.NumberFormat.getIntegerInstance(new Locale("pt", "BR")).format(n); }
+
+    /** Pílula com a categoria aberta e o total: "Esportes · 48". */
+    private void bindCatBtn() {
+        String name = "Todos os canais";
+        for (String[] r : catSearch.all()) if (r[0].equals(currentCid)) name = r[1];
+        Integer n = count(currentCid);
+        catBtn.setText(n == null ? name : name + "  ·  " + num(n));
     }
 
     /** Segurar OK (ou Menu) numa categoria: vira uma fileira no Início. */
@@ -425,17 +506,19 @@ public final class LiveScreen implements Screen {
         cats.setSelection(sel);
     }
 
-    private final Runnable applyCat = () -> {
-        if (pendingCat < 0 || pendingCat >= catAdapter.getCount()) return;
-        String cid = catAdapter.cid(pendingCat);
-        if (cid.equals(currentCid) && chanAdapter.getCursor() != null) return;
+    /** Abre a categoria da linha. false = já era a aberta. */
+    private boolean applyCat(int pos) {
+        if (pos < 0 || pos >= catAdapter.getCount()) return false;
+        String cid = catAdapter.cid(pos);
+        if (cid.equals(currentCid) && chanAdapter.getCursor() != null) return false;
         currentCid = cid;
         catAdapter.notifyDataSetChanged();
         chanSearch.clearSilently();
         query = "";
-        chanSearch.setScope(catAdapter.name(pendingCat));
+        chanSearch.setScope(catAdapter.name(pos));
         loadChannels();
-    };
+        return true;
+    }
 
     // ---------- dados ----------
 
@@ -484,11 +567,19 @@ public final class LiveScreen implements Screen {
                 catSearch.setAll(list, 3);
                 loadChannels();
             });
+            if (total == 0) return;
+            Map<String, Integer> n = db.countByCat(Db.LIVE);
+            Bg.ui(() -> {
+                counts = n;
+                catAdapter.notifyDataSetChanged();
+                bindCatBtn();
+            });
         });
     }
 
     private void loadChannels() {
         final String cid = currentCid;
+        bindCatBtn();
         Bg.run(() -> {
             Cursor cu = Db.get(c).liveItems(cid, query);
             cu.getCount(); // executa a consulta fora da thread principal
@@ -506,6 +597,9 @@ public final class LiveScreen implements Screen {
                     if (cu.getCount() > 0) chans.requestFocus();
                     else chanSearch.requestFocus();
                 }
+                if (whenLoaded != null) whenLoaded.run();
+                // Sem canais (ou ainda sem tamanho) a lista não segura o foco: ele não pode se perder.
+                if (shown && cu.getCount() > 0) settleFocus();
             });
         });
     }
@@ -513,6 +607,7 @@ public final class LiveScreen implements Screen {
     private void showEmpty(boolean on) {
         empty.setVisibility(on ? View.VISIBLE : View.GONE);
         body.setVisibility(on ? View.GONE : View.VISIBLE);
+        if (on) dropDrawer();
         if (!on) return;
         if (host.syncing()) {
             emptyTitle.setText("Baixando sua lista…");
@@ -535,7 +630,14 @@ public final class LiveScreen implements Screen {
         return Db.media(cu);
     }
 
+    /** Canal em destaque; no toque a lista não tem seleção, então vale o último mostrado. */
+    private int current() {
+        int pos = chans.getSelectedItemPosition();
+        return pos >= 0 ? pos : infoPos;
+    }
+
     private void showInfo(int pos) {
+        infoPos = Math.max(0, pos);
         Media m = at(pos);
         if (m == null) {
             // Categoria vazia: limpa o painel (nada do canal anterior).
@@ -544,7 +646,8 @@ public final class LiveScreen implements Screen {
             boolean searching = query != null && !query.trim().isEmpty();
             infoName.setText(searching ? "Nenhum canal encontrado" : "Nenhum canal aqui");
             live.setVisibility(View.GONE);
-            infoNum.setText("");
+            nowTime.setVisibility(View.GONE);
+            infoNum.setVisibility(View.GONE);
             infoLogo.setImageDrawable(null);
             infoArt.setBackground(null);
             favBtn.setVisibility(View.INVISIBLE);
@@ -557,11 +660,13 @@ public final class LiveScreen implements Screen {
         }
         favBtn.setVisibility(View.VISIBLE);
         live.setVisibility(View.VISIBLE);
+        nowTime.setVisibility(View.VISIBLE);
         infoName.setText(m.title);
         markFav(m);
         // Prévia só quando o seletor está na lista de canais (não ao abrir a aba).
-        preview.select(chans.hasFocus() && shown ? m.url : null);
+        preview.select((chans.hasFocus() || drawer.isOpen()) && shown ? m.url : null);
         infoNum.setText(m.number > 0 ? String.valueOf(m.number) : "");
+        infoNum.setVisibility(m.number > 0 ? View.VISIBLE : View.GONE);
         infoArt.setBackground(m.poster == null ? new Art(Art.LOGO, m.seed, m.title) : null);
         Images.load(infoLogo, m.poster, Theme.dp(228), Theme.dp(98));
         nowTitle.setText("Carregando programação…");
@@ -591,15 +696,14 @@ public final class LiveScreen implements Screen {
                 } catch (Exception ignored) {
                     // sem horário
                 }
-                // Guia local: lista os próximos com horário; sem ele, só o "a seguir" do Xtream.
-                StringBuilder sb = new StringBuilder();
+                // Guia local: o próximo com horário; sem ele, o "a seguir" do Xtream. Os outros já estão no guia do player.
+                String next = e[1];
                 for (String[] p : later) {
                     if (Long.parseLong(p[1]) <= System.currentTimeMillis()) continue;
-                    if (sb.length() > 0) sb.append('\n');
-                    sb.append(f.format(new Date(Long.parseLong(p[1])))).append("   ").append(p[0]);
+                    next = f.format(new Date(Long.parseLong(p[1]))) + "  ·  " + p[0];
+                    break;
                 }
-                if (sb.length() > 0) nextTitle.setText("A SEGUIR\n" + sb);
-                else nextTitle.setText(e[1] == null ? "" : "A seguir: " + e[1]);
+                nextTitle.setText(next == null ? "" : "A seguir   " + next);
             });
         });
         chans.postDelayed(epgTask, 450);
@@ -632,6 +736,7 @@ public final class LiveScreen implements Screen {
                 }
             }
         }
+        dropDrawer();
         focusAfterLoad = true;
         chanSearch.setText(text);
         chanSearch.setSelection(chanSearch.length());
@@ -660,6 +765,8 @@ public final class LiveScreen implements Screen {
         if (on) favs.add(m.skey);
         else favs.remove(m.skey);
         chanAdapter.notifyDataSetChanged();
+        catAdapter.notifyDataSetChanged();
+        bindCatBtn();
         markFav(m);
         if (Db.CAT_FAV.equals(currentCid)) loadChannels();
     }
@@ -684,18 +791,26 @@ public final class LiveScreen implements Screen {
 
         @Override
         public View getView(int pos, View v, ViewGroup parent) {
-            TextView t = (TextView) v;
-            if (t == null) {
-                t = Theme.text(c, "", Theme.T_BODY, Theme.TEXT2, Theme.MED);
-                t.setPadding(Theme.dp(13), Theme.dp(12), Theme.dp(13), Theme.dp(12));
+            LinearLayout row = (LinearLayout) v;
+            if (row == null) {
+                row = new LinearLayout(c);
+                row.setGravity(Gravity.CENTER_VERTICAL);
+                row.setPadding(Theme.dp(16), Theme.dp(12), Theme.dp(16), Theme.dp(12));
+                row.addView(Theme.text(c, "", Theme.T_BODY, Theme.TEXT2, Theme.MED), new LinearLayout.LayoutParams(0, -2, 1f));
+                LinearLayout.LayoutParams nl = new LinearLayout.LayoutParams(-2, -2);
+                nl.leftMargin = Theme.dp(10);
+                row.addView(Theme.text(c, "", Theme.T_CAPTION, Theme.TEXT3, Theme.MED), nl);
             }
+            TextView t = (TextView) row.getChildAt(0), n = (TextView) row.getChildAt(1);
             String[] it = items.get(pos);
             boolean cur = it[0].equals(currentCid);
             t.setText(favCats.contains(it[0]) ? Theme.starred(it[1]) : it[1]);
             // Categoria aberta em amarelo; o foco é o vidro do seletor (assim dá para ver os dois).
             t.setTextColor(cur ? Theme.CURRENT : Theme.TEXT2);
             t.setTypeface(cur ? Theme.BOLD : Theme.MED);
-            return t;
+            Integer total = count(it[0]);
+            n.setText(total == null ? "" : num(total));
+            return row;
         }
     }
 
@@ -818,37 +933,28 @@ public final class LiveScreen implements Screen {
     @Override public View view() { return root; }
 
     @Override
-    public View defaultFocus() { return empty.getVisibility() == View.VISIBLE ? emptyBtn : chans; }
+    public View defaultFocus() { return empty.getVisibility() == View.VISIBLE ? emptyBtn : chans.getCount() == 0 ? catBtn : chans; }
 
-    /** ↓ a partir da aba: começa pelas categorias. */
+    /** ↓ a partir da aba: direto nos canais (o vizinho mais próximo poderia ser o botão Favoritar). */
     @Override
-    public View focusFromNav() { return empty.getVisibility() == View.VISIBLE ? emptyBtn : cats; }
+    public View focusFromNav() { return defaultFocus(); }
 
     @Override
     public boolean onBack() {
-        // Voltar com a busca aberta: limpa e recolhe para a lupa, devolvendo o foco à lista.
-        if (catSearch.hasFocus()) {
-            catSearch.clear();
-            cats.requestFocus();
+        if (drawer.isOpen()) {
+            // Com uma busca de categoria digitada, o primeiro Voltar limpa; o seguinte fecha a sidebar.
+            if (catSearch.clear()) cats.requestFocus();
+            else closeDrawer();
             return true;
         }
-        if (chanSearch.hasFocus()) {
-            if (chanSearch.clearSilently()) {
-                query = "";
-                loadChannels();
-            }
-            if (chans.getCount() > 0) chans.requestFocus();
-            else cats.requestFocus();
-            return true;
-        }
-        if (cats.hasFocus() && catSearch.clear()) return true;
-        if ((chans.hasFocus() || chanSearch.hasFocus()) && chanSearch.clearSilently()) {
+        if (chanSearch.clearSilently()) {
             query = "";
+            focusAfterLoad = true;
             loadChannels();
             return true;
         }
-        if (chans.hasFocus() || chanSearch.hasFocus()) {
-            cats.requestFocus();
+        if (chanSearch.hasFocus()) {
+            defaultFocus().requestFocus();
             return true;
         }
         return false;
@@ -890,6 +996,7 @@ public final class LiveScreen implements Screen {
     @Override
     public void onHide() {
         shown = false;
+        dropDrawer();
         root.removeCallbacks(tick);
         preview.release();
     }
@@ -911,7 +1018,7 @@ public final class LiveScreen implements Screen {
                 }
                 Cursor old = chanAdapter.swapCursor(cu);
                 if (old != null) old.close();
-                showInfo(chans.getSelectedItemPosition());
+                showInfo(current());
             });
         });
     }
