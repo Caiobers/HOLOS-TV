@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import CatDrawer from '../components/CatDrawer.jsx';
 import { ChannelLogo, Hold, Icon, LupaField, SearchField, haptic, matchWords } from '../components/ui.jsx';
 import { playLive, recentChannels } from '../lib/actions.js';
-import { isPhone } from '../lib/device.js';
+import { isPhone, isTouch } from '../lib/device.js';
 import { holdTimes } from '../lib/epTimes.js';
 import { isNativeIOS, kindOf, liveSources } from '../lib/player.js';
 
@@ -192,8 +192,10 @@ const FAV = '__fav';
 const RECENT = '__recent';
 
 /**
- * TV ao Vivo. iPad e TV: categorias e canais estreitos à esquerda, prévia grande à direita.
- * Celular: prévia presa no topo, categorias na gaveta do ☰ (a mesma de Filmes e Séries) e só a lista rola.
+ * TV ao Vivo. Celular e tablet: categorias na gaveta do ☰ (a mesma de Filmes e Séries) e só a lista rola.
+ *  - celular: prévia presa no topo, de ponta a ponta;
+ *  - tablet: deitado, canais à esquerda e prévia grande à direita; em pé, prévia em cima e canais em duas colunas.
+ * TV: três colunas (categorias, canais e prévia), guiadas pelo controle remoto.
  */
 export default function Live({ ctx }) {
   const { cat, pdata } = ctx;
@@ -204,7 +206,7 @@ export default function Live({ ctx }) {
   const [chosen, setChosen] = useState(null);
   const [drawer, setDrawer] = useState(false);
   const rows = useRef(null);
-  // Celular: pesquisando, a prévia encolhe. A volta espera um instante para o toque num canal não errar o alvo.
+  // Celular e tablet em pé: pesquisando, a prévia encolhe. A volta espera um instante para o toque num canal não errar o alvo.
   const [typing, setTyping] = useState(false);
   const typingT = useRef(0);
   useEffect(() => () => clearTimeout(typingT.current), []);
@@ -301,19 +303,19 @@ export default function Live({ ctx }) {
   );
   const preview = <Preview ctx={ctx} ch={off ? null : ch} paused={off} onFull={() => ch && full(ch)} />;
 
-  if (isPhone) {
+  if (isTouch) {
     const known = fixed.find(([id]) => id === sel);
     const selName = known ? known[1] : cat.cats.live.find((c) => c.id === sel)?.name || '';
     const pinned = !known && ctx.isPinned({ kind: 'live', id: sel });
     return (
-      <div className={'page live-phone' + (typing ? ' typing' : '')}>
+      <div className={'page live-touch ' + (isPhone ? 'live-phone' : 'live-pad') + (typing ? ' typing' : '')}>
         {preview}
         <div className="lvp-top">
           <div className="ctl-head">
             {sel === ALL ? (
-              <h1>{selName}</h1>
+              <h1>{isPhone ? selName : 'TV ao Vivo'}</h1>
             ) : (
-              <button className="lp-back" onClick={() => (haptic('light'), pick(ALL))} aria-label={`${selName}. Voltar para Todos os canais`}>
+              <button className="lp-back" onClick={() => (haptic('light'), pick(ALL))} aria-label={`${selName}. Voltar para todos os canais`}>
                 <Icon name="chevronLeft" size={26} />
                 <span>{selName}</span>
               </button>
