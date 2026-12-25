@@ -63,16 +63,13 @@ public final class CatalogScreen implements Screen {
     private final TextView emptyTitle, emptyBody;
     private final GlassButton emptyBtn;
     private String currentCid = Db.CAT_ALL;
-    private final FrameLayout drawer;
-    private final View scrim;
+    private final com.lumen.play.design.SideDrawer drawer;
     private final GlassButton catBtn, sortBtn;
-    private boolean drawerOpen;
     /** Títulos por categoria (aparece depois da lista: contar não segura a abertura da tela). */
     private Map<String, Integer> counts = new HashMap<>();
     /** Roda quando a grade recebe os títulos pedidos. */
     private Runnable whenLoaded;
     private static final String[] SORTS = {"Novidades", "A\u2013Z", "Z\u2013A", "Avaliação"};
-    private static final int DRAWER_W = 320, DRAWER_X = 26;
     private final Set<String> favs = new HashSet<>();
     private FocusCard activeCard;
     private boolean loaded;
@@ -99,23 +96,7 @@ public final class CatalogScreen implements Screen {
         cats.setAdapter(catAdapter);
         catSearch = new CatSearch(c, cats, this::showCats);
         LinearLayout cf = CatSearch.column(c, catSearch, cats);
-        cf.setBackground(Theme.glass(0xFF16161B, Theme.RIM, Theme.R_PANEL)); // opaca: fica por cima das capas
-        cf.setClickable(true); // toque no vidro não fecha
-        drawer = new FrameLayout(c) {
-            /** Aberta, as setas não saem dela: → e Voltar fecham. */
-            @Override
-            public View focusSearch(View focused, int dir) {
-                View n = android.view.FocusFinder.getInstance().findNextFocus(this, focused, dir);
-                return n != null ? n : focused;
-            }
-        };
-        drawer.addView(cf, new FrameLayout.LayoutParams(-1, -1));
-        drawer.setVisibility(View.INVISIBLE);
-        scrim = new View(c);
-        scrim.setBackgroundColor(0x80000000);
-        scrim.setVisibility(View.INVISIBLE);
-        scrim.setFocusable(false);
-        scrim.setOnClickListener(v -> closeDrawer());
+        drawer = new com.lumen.play.design.SideDrawer(c, cf, this::closeDrawer, catSearch::clear);
 
         grid = new GridView(c) {
             @Override
@@ -195,12 +176,7 @@ public final class CatalogScreen implements Screen {
         LinearLayout.LayoutParams gl = new LinearLayout.LayoutParams(0, -1, 1f);
         gl.bottomMargin = Theme.dp(18);
         body.addView(right, gl);
-        root.addView(scrim, new FrameLayout.LayoutParams(-1, -1));
-        FrameLayout.LayoutParams dl = new FrameLayout.LayoutParams(Theme.dp(DRAWER_W), -1);
-        dl.leftMargin = Theme.dp(DRAWER_X);
-        dl.topMargin = Theme.dp(92);
-        dl.bottomMargin = Theme.dp(18);
-        root.addView(drawer, dl);
+        drawer.addTo(root);
 
         empty = new FrameLayout(c);
         LinearLayout ep = new LinearLayout(c);
@@ -353,54 +329,29 @@ public final class CatalogScreen implements Screen {
     }
 
     private void openDrawer() {
-        if (drawerOpen || body.getVisibility() != View.VISIBLE) return;
-        drawerOpen = true;
+        if (drawer.isOpen() || body.getVisibility() != View.VISIBLE) return;
         activate(null);
         int row = 0;
         for (int i = 0; i < catAdapter.getCount(); i++) if (catAdapter.cid(i).equals(currentCid)) row = i;
         cats.setSelectionFromTop(row, row < 6 ? row * Theme.dp(48) : cats.getHeight() / 3);
-        drawer.animate().cancel();
-        scrim.animate().cancel();
-        if (drawer.getVisibility() != View.VISIBLE) {
-            drawer.setTranslationX(-Theme.dp(DRAWER_W + DRAWER_X));
-            scrim.setAlpha(0f);
-        }
-        drawer.setVisibility(View.VISIBLE);
-        scrim.setVisibility(View.VISIBLE);
-        drawer.animate().translationX(0).setDuration(Theme.DUR).setInterpolator(Theme.OUT).withLayer().start();
-        scrim.animate().alpha(1f).setDuration(Theme.DUR).setInterpolator(Theme.OUT).start();
+        drawer.open();
         cats.requestFocus();
     }
 
     /** Recolhe a sidebar e devolve o foco aos títulos. */
     private void closeDrawer() {
-        if (!drawerOpen) return;
-        drawerOpen = false;
+        if (!drawer.isOpen()) return;
         whenLoaded = null;
         if (grid.getCount() > 0) grid.requestFocus();
         else catBtn.requestFocus();
-        drawer.animate().cancel();
-        scrim.animate().cancel();
-        drawer.animate().translationX(-Theme.dp(DRAWER_W + DRAWER_X)).setDuration(Theme.DUR).setInterpolator(Theme.OUT).withLayer()
-                .withEndAction(this::drawerGone).start();
-        scrim.animate().alpha(0f).setDuration(Theme.DUR).setInterpolator(Theme.OUT).start();
-    }
-
-    private void drawerGone() {
-        if (drawerOpen) return;
-        drawer.setVisibility(View.INVISIBLE);
-        scrim.setVisibility(View.INVISIBLE);
-        catSearch.clear();
+        drawer.close();
     }
 
     /** Sem animação (a aba saiu da tela ou a lista ficou vazia). */
     private void dropDrawer() {
-        if (!drawerOpen) return;
-        drawerOpen = false;
+        if (!drawer.isOpen()) return;
         whenLoaded = null;
-        drawer.animate().cancel();
-        scrim.animate().cancel();
-        drawerGone();
+        drawer.drop();
     }
 
     private String titleAll() { return Db.SERIES.equals(kind) ? "Todas as séries" : "Todos os filmes"; }
@@ -811,7 +762,7 @@ public final class CatalogScreen implements Screen {
 
     @Override
     public boolean onBack() {
-        if (drawerOpen) {
+        if (drawer.isOpen()) {
             // Com uma busca de categoria digitada, o primeiro Voltar limpa; o seguinte fecha a sidebar.
             if (catSearch.clear()) cats.requestFocus();
             else closeDrawer();
