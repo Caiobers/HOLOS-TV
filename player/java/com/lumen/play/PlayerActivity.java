@@ -1030,15 +1030,18 @@ public final class PlayerActivity extends Activity {
             syl.topMargin = Theme.dp(18);
             panel.addView(sy, syl);
             syncLabel = note(syncText());
+            syncLabel.setSingleLine(false); // a dica explica qual botão usar: não pode aparecer cortada
             panel.addView(syncLabel);
             LinearLayout row = new LinearLayout(this);
             row.setOrientation(LinearLayout.HORIZONTAL);
             LinearLayout.LayoutParams rl = new LinearLayout.LayoutParams(-1, -2);
-            rl.topMargin = Theme.dp(4);
+            rl.topMargin = Theme.dp(10);
             panel.addView(row, rl);
-            syncButton(row, "−0,5 s", -500);
-            syncButton(row, "0", 0);
-            syncButton(row, "+0,5 s", 500);
+            syncButton(row, "Adiantar 0,5 s", -500);
+            syncButton(row, "Atrasar 0,5 s", 500);
+            if (firstBtn == null) firstBtn = row.getChildAt(0);
+            // Fora da fileira: no meio dela, era onde o foco caía ao descer, e o OK não mudava nada.
+            optionKeep("Voltar ao tempo original", () -> setSync(0));
         }
         if (pipSupported()) {
             TextView pt = Theme.eyebrow(this, "Tela");
@@ -1211,7 +1214,7 @@ public final class PlayerActivity extends Activity {
 
     private String syncText() {
         long o = onlinePick == null ? 0 : onlinePick.offsetMs;
-        if (o == 0) return "No tempo original. Se a fala vier antes da cena, aperte +0,5 s; se vier depois, −0,5 s.";
+        if (o == 0) return "No tempo original. Se a fala vier antes da cena, use Atrasar; se vier depois, use Adiantar.";
         return String.format(new Locale("pt", "BR"), "Legenda %s %.1f s", o > 0 ? "atrasada" : "adiantada", Math.abs(o) / 1000f);
     }
 
@@ -1230,16 +1233,22 @@ public final class PlayerActivity extends Activity {
         });
         t.setOnClickListener(v -> {
             if (onlinePick == null) return;
-            onlinePick.offsetMs = step == 0 ? 0 : Math.max(-120_000, Math.min(120_000, onlinePick.offsetMs + step));
-            OnlineSubs.savePick(this, onlineKey, onlinePick);
-            if (syncLabel != null) syncLabel.setText(syncText());
-            subs.removeCallbacks(onlineTick);
-            subs.post(onlineTick);
+            setSync(Math.max(-120_000, Math.min(120_000, onlinePick.offsetMs + step)));
             armPanelTimer();
         });
         LinearLayout.LayoutParams l = new LinearLayout.LayoutParams(0, -2, 1f);
         if (row.getChildCount() > 0) l.leftMargin = Theme.dp(8);
         row.addView(t, l);
+    }
+
+    /** Aplica na hora e guarda para este título. */
+    private void setSync(long ms) {
+        if (onlinePick == null) return;
+        onlinePick.offsetMs = ms;
+        OnlineSubs.savePick(this, onlineKey, onlinePick);
+        if (syncLabel != null) syncLabel.setText(syncText());
+        subs.removeCallbacks(onlineTick);
+        subs.post(onlineTick);
     }
 
     /** Lista de legendas do OpenSubtitles para o título, no mesmo painel. */

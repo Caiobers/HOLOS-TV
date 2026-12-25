@@ -44,6 +44,8 @@ final class VlcPlayerViewController: UIViewController, UIGestureRecognizerDelega
     private var subApplied = false
     private var subTouched = false
     private var subFile = ""
+    /// Legenda e sincronia na hora da queda: ao reabrir, o VLC volta sem legenda e com atraso zero.
+    private var subKeep: (off: Bool, name: String, delay: Int)?
     private weak var tracksButton: UIButton?
     private var flashWork: DispatchWorkItem?
     private var media: VLCMedia?
@@ -579,6 +581,20 @@ final class VlcPlayerViewController: UIViewController, UIGestureRecognizerDelega
         }
     }
 
+    /// Depois de reabrir: devolve a legenda e a sincronia que estavam em uso.
+    private func restoreSubs() {
+        guard let k = subKeep else { return }
+        subKeep = nil
+        if k.off {
+            player.currentVideoSubTitleIndex = -1
+        } else if !subFile.isEmpty {
+            player.addPlaybackSlave(HolosSubs.url(for: subFile), type: .subtitle, enforce: true)
+        } else if let id = subPairs().first(where: { $0.1 == k.name })?.0 {
+            player.currentVideoSubTitleIndex = id
+        }
+        player.currentVideoSubTitleDelay = k.delay
+    }
+
     private func searchOnline() {
         guard !subCfg.key.isEmpty else {
             let a = UIAlertController(title: "Legendas online", message: "Adicione a chave do OpenSubtitles em Ajustes › Legendas (é grátis em opensubtitles.com).", preferredStyle: .alert)
@@ -929,6 +945,10 @@ final class VlcPlayerViewController: UIViewController, UIGestureRecognizerDelega
         if !reopening {
             let t = Double(player.time.intValue) / 1000
             if t > 2 { resumePos = t }
+            if subApplied && !opts.live {
+                let idx = player.currentVideoSubTitleIndex
+                subKeep = (idx < 0, subPairs().first(where: { $0.0 == idx })?.1 ?? "", player.currentVideoSubTitleDelay)
+            }
         }
         reopens += 1
         lastReopen = Date()
@@ -986,6 +1006,7 @@ final class VlcPlayerViewController: UIViewController, UIGestureRecognizerDelega
             if playing && timeMs > 0 && lastTimeMs >= 0 && timeMs != lastTimeMs {
                 reopening = false
                 spinner.stopAnimating()
+                restoreSubs()
             } else {
                 lastTimeMs = timeMs
                 if st == .error || Date().timeIntervalSince(reopenStarted) > 25 {
