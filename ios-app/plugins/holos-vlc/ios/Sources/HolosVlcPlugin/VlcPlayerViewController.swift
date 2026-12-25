@@ -64,7 +64,7 @@ final class VlcPlayerViewController: UIViewController, UIGestureRecognizerDelega
     private let titleLabel = UILabel()
     private let liveBadge = UILabel()
     private let skipFlash = UILabel()
-    private var brightness: BrightnessGesture?
+    private var sideGestures: [SideGesture] = []
     private weak var closeSwipe: UISwipeGestureRecognizer?
 
     private var tick: Timer?
@@ -666,13 +666,12 @@ final class VlcPlayerViewController: UIViewController, UIGestureRecognizerDelega
         let hideTap = UITapGestureRecognizer(target: self, action: #selector(tapped))
         hideTap.delegate = self
         controls.addGestureRecognizer(hideTap)
-        let light = BrightnessGesture(in: view)
-        light.onBegin = { [weak self] in self?.hideControls() }
-        brightness = light
+        sideGestures = [SideGesture(.brightness, in: view), SideGesture(.volume, in: view)]
+        sideGestures.forEach { $0.onBegin = { [weak self] in self?.hideControls() } }
     }
 
     func gestureRecognizer(_ g: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
-        if g === closeSwipe { return !BrightnessGesture.owns(touch.location(in: view), in: view) }
+        if g === closeSwipe { return SideGesture.owner(of: touch.location(in: view), in: view) == nil }
         var v = touch.view
         while let cur = v {
             if cur is UIControl || cur is UIVisualEffectView || cur is AVRoutePickerView { return false }
