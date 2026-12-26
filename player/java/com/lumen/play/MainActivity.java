@@ -890,6 +890,7 @@ public final class MainActivity extends Activity implements Screen.Host, NavBar.
     @Override
     protected void onResume() {
         super.onResume();
+        com.lumen.play.data.Hero.back(System.currentTimeMillis());
         com.lumen.play.util.Device.immersive(this);
         com.lumen.play.util.CastServer.onVisible(true);
         com.lumen.play.util.EpDur.setVisible(this, true);
@@ -959,6 +960,12 @@ public final class MainActivity extends Activity implements Screen.Host, NavBar.
         com.lumen.play.util.LanSync.setUi(null);
         releaseRecognizer();
         if (current != null) current.onHide();
+    }
+
+    @Override
+    protected void onStop() {
+        super.onStop();
+        com.lumen.play.data.Hero.leave(System.currentTimeMillis());
     }
 
     @Override

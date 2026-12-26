@@ -14,6 +14,7 @@ import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
 
+import com.lumen.play.data.Hero;
 import com.lumen.play.data.Media;
 import com.lumen.play.data.Db;
 import com.lumen.play.design.NavBar;
@@ -70,6 +71,10 @@ public final class HomeScreen implements Screen {
     private final java.util.Map<String, com.lumen.play.data.NewEps.Row> newsRows = new java.util.HashMap<>();
     /** Destaques que estão na Minha Lista da pessoa ativa. */
     private final java.util.Set<String> myList = new java.util.HashSet<>();
+    /** O sorteio completo; featured pode ter menos (só os que têm imagem larga). */
+    private List<Media> picked = new ArrayList<>();
+    /** Abertura e pessoa do sorteio que está na tela. */
+    private String drawn = "";
     private int heroIndex;
     private int heroH;
     private boolean shown, artRunning;
@@ -252,6 +257,8 @@ public final class HomeScreen implements Screen {
             return;
         }
         loading = true;
+        final String draw = Hero.seed() + "|" + com.lumen.play.data.Users.active(c);
+        final String keep = draw.equals(drawn) && !featured.isEmpty() ? featured.get(heroIndex).skey : null;
         Bg.run(() -> {
             Db db = Db.get(c);
             List<Media> cw = db.continueWatching(15);
@@ -266,16 +273,6 @@ public final class HomeScreen implements Screen {
             // Canais: só os favoritos e os vistos por último.
             List<Media> chans = db.list(db.recentChannels(20));
             List<Media> others = db.list(db.favorites(Db.LIVE, 30));
-            // Destaques: Minha Lista (filmes e séries) e os recém-chegados em "Lançamentos".
-            List<Media> feat = new ArrayList<>();
-            java.util.Set<String> seen = new java.util.HashSet<>();
-            for (Media m : db.list(db.favorites(Db.VOD, 5))) if (seen.add(m.skey)) feat.add(m);
-            for (Media m : db.list(db.favorites(Db.SERIES, 3))) if (seen.add(m.skey)) feat.add(m);
-            List<Media> rel = db.list(db.releases(Db.VOD, 8));
-            if (rel.isEmpty()) rel = recent;
-            for (Media m : rel) if (feat.size() < 12 && seen.add(m.skey)) feat.add(m);
-            final java.util.Set<String> mine = new java.util.HashSet<>();
-            for (Media m : feat) if (db.isFav(m.skey)) mine.add(m.skey);
             final List<Media> fchans = chans;
             java.util.Set<String> hide = com.lumen.play.data.HomeLayout.hidden(c);
             // Séries acompanhadas com episódio novo: fileira própria e selo nas capas.
@@ -286,9 +283,21 @@ public final class HomeScreen implements Screen {
             com.lumen.play.data.NewEps.mark(mySer, fresh.keySet());
             com.lumen.play.data.NewEps.mark(ser, fresh.keySet());
             for (List<Media> l : catItems.values()) com.lumen.play.data.NewEps.mark(l, fresh.keySet());
-            final com.lumen.play.data.Recs.Row recs = hide.contains("recs") ? new com.lumen.play.data.Recs.Row() : com.lumen.play.data.Recs.current(c);
+            final com.lumen.play.data.Recs.Row recs = com.lumen.play.data.Recs.current(c);
             final String who = com.lumen.play.data.Users.name(c, com.lumen.play.data.Users.active(c));
             com.lumen.play.data.NewEps.mark(recs.items, fresh.keySet());
+            // Destaques: sorteio entre Novidades, Minha Lista e Recomendados, novo a cada abertura do app.
+            List<Media> newSer = new ArrayList<>();
+            for (com.lumen.play.data.NewEps.Row r : news) newSer.add(r.series);
+            List<Media> listed = db.list(db.favorites(Db.VOD, 0));
+            listed.addAll(db.list(db.favorites(Db.SERIES, 0)));
+            List<Media> arrived = Hero.why(Hero.RELEASE, db.list(db.releases(Db.VOD, 20)));
+            if (arrived.isEmpty()) arrived.addAll(Hero.why(Hero.RECENT, recent));
+            arrived.addAll(Hero.why(Hero.RECENT_SERIES, ser));
+            final List<Media> feat = Hero.pick(Hero.why(Hero.NEW_EP, newSer), Hero.why(Hero.LIST, listed),
+                    Hero.why("Recomendado para " + who, recs.items), arrived, draw, keep);
+            final java.util.Set<String> mine = new java.util.HashSet<>();
+            for (Media m : feat) if (db.isFav(m.skey)) mine.add(m.skey);
             Bg.ui(() -> {
                 loading = false;
                 myList.clear();
@@ -328,22 +337,49 @@ public final class HomeScreen implements Screen {
                 setShelf("addcat", cats.isEmpty() ? "Suas categorias" : "Mais categorias", hc ? none : ADD_CAT, 5, null);
                 setShelf("ch", "Canais Assistidos Recentemente", hid.contains("ch") ? none : fchans, 2, Db.CAT_RECENT);
                 setShelf("other", "Canais Favoritos", hid.contains("other") ? none : others, 2, Db.CAT_FAV);
-                if (!sameKeys(featured, feat) && !feat.isEmpty()) {
-                    featured = feat;
-                    buildDots();
-                    showHero(0, 0);
+                boolean again0 = !draw.equals(drawn);
+                if (!feat.isEmpty() && (again0 || !sameKeys(picked, feat))) {
+                    drawn = draw;
+                    setFeatured(feat, !again0);
+                    picked = new ArrayList<>(featured);
                     enrichFeatured();
                 } else if (feat.isEmpty() && featured.isEmpty()) {
                     showHeroEmpty();
                 }
                 com.lumen.play.data.NextEps.refresh(c, this::reload);
-                if (!hid.contains("recs")) com.lumen.play.data.Recs.refresh(c, this::reload);
+                com.lumen.play.data.Recs.refresh(c, this::reload); // também alimenta os destaques
                 if (again) {
                     again = false;
                     reload();
                 }
             });
         });
+    }
+
+    /** Troca a lista de destaques. stay: o título que está na tela continua nela, sem piscar, se ainda foi escolhido. */
+    private void setFeatured(List<Media> next, boolean stay) {
+        Media cur = stay && !featured.isEmpty() ? featured.get(heroIndex) : null;
+        next = new ArrayList<>(next);
+        // Quem já foi completado (sinopse, arte larga) não precisa ir ao servidor de novo.
+        for (int i = 0; stay && i < next.size(); i++) {
+            Media m = next.get(i);
+            int o = Hero.indexOf(featured, m.skey);
+            if (o < 0) continue;
+            Media old = featured.get(o);
+            if (old != cur && !java.util.Objects.equals(old.poster, m.poster)) continue;
+            old.why = m.why;
+            next.set(i, old);
+        }
+        int at = cur == null ? -1 : next.indexOf(cur);
+        featured = next;
+        buildDots();
+        if (at < 0) {
+            showHero(cur == null ? 0 : Math.min(heroIndex, next.size() - 1), 0);
+            return;
+        }
+        heroIndex = at;
+        paintDots();
+        bindInfo(cur);
     }
 
     private static boolean sameKeys(List<Media> a, List<Media> b) {
@@ -377,9 +413,7 @@ public final class HomeScreen implements Screen {
             if (wide.size() >= 2 && wide.size() < list.size()) {
                 Bg.ui(() -> {
                     if (featured != list) return;
-                    featured = wide;
-                    buildDots();
-                    showHero(0, 0);
+                    setFeatured(wide, true);
                 });
             }
         });
@@ -638,6 +672,12 @@ public final class HomeScreen implements Screen {
             }).start();
         }
         host.setAmbient(art.ambient());
+        paintDots();
+        root.removeCallbacks(rotate);
+        root.postDelayed(rotate, ROTATE_MS);
+    }
+
+    private void paintDots() {
         for (int i = 0; i < dots.getChildCount(); i++) {
             View d = dots.getChildAt(i);
             boolean on = i == heroIndex;
@@ -645,15 +685,15 @@ public final class HomeScreen implements Screen {
             d.getLayoutParams().width = Theme.dp(on ? 18 : 6);
             d.requestLayout();
         }
-        root.removeCallbacks(rotate);
-        root.postDelayed(rotate, ROTATE_MS);
     }
 
     private void bindInfo(Media m) {
         boolean mine = real && myList.contains(m.skey);
+        // Entrou ou saiu da Minha Lista pelo botão: a etiqueta acompanha na hora.
+        String why = Hero.NEW_EP.equals(m.why) ? m.why : mine ? Hero.LIST
+                : m.why == null || Hero.LIST.equals(m.why) ? (m.kind == Media.SERIES ? "Série em destaque" : "Filme em destaque") : m.why;
         eyebrow.setText(!real ? "EXEMPLO · CADASTRE SUA LISTA EM AJUSTES"
-                : mine ? "DE MINHA LISTA"
-                : m.kind == Media.SERIES ? "SÉRIE EM DESTAQUE" : "ADICIONADO RECENTEMENTE");
+                : why.toUpperCase(new java.util.Locale("pt", "BR")));
         list.setCompoundDrawablesRelative(null, null, null, null);
         list.icon(mine ? com.lumen.play.design.Icons.CHECK : com.lumen.play.design.Icons.ADD, 22);
         list.setOn(mine);
