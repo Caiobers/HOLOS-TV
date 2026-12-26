@@ -729,6 +729,15 @@ export default function App() {
           const r = await vlc(vodUrls[0], false);
           if (r.ok) return;
           vlcError = r.error;
+          // A ponte local pode ter caído e voltado em outra porta: pega o endereço de novo e, se mudou, repete no VLC.
+          const again = await viaProxy(sources[0]);
+          const port = (u) => new URL(u).port;
+          if (again.length > 1 && (vodUrls.length < 2 || port(again[0]) !== port(vodUrls[0]))) {
+            const r2 = await vlc(again[0], false);
+            if (r2.ok) return;
+            vlcError = r2.error;
+          }
+          vodUrls = again;
           if (unsupportedOnIOS(sources[0])) {
             const go = await dialog.confirm('O vídeo não abriu', {
               sub: `${vlcError}\n\nDá para rodar o Diagnóstico em Ajustes › Exibição.`,

@@ -71,6 +71,8 @@ final class VlcPlayerViewController: UIViewController, UIGestureRecognizerDelega
     private var hideWork: DispatchWorkItem?
     private var scrubbing = false
     private var everPlayed = false
+    /// Endereço que o player abre agora (a ponte local pode ter mudado de porta).
+    private lazy var url: URL = opts.url
     private var ended = false
     private var airplay = false
     private var castRequested = false
@@ -925,7 +927,7 @@ final class VlcPlayerViewController: UIViewController, UIGestureRecognizerDelega
     }
 
     private func makeMedia(startAt: Double) -> VLCMedia {
-        let media = VLCMedia(url: opts.url)
+        let media = VLCMedia(url: url)
         media.addOption(":http-user-agent=\(opts.userAgent)")
         media.addOption(":network-caching=\(opts.live ? 2000 : 3000)")
         media.addOption(":http-reconnect")
@@ -959,12 +961,32 @@ final class VlcPlayerViewController: UIViewController, UIGestureRecognizerDelega
         lastTimeMs = -1
         HolosLog.add("Vídeo reaberto em \(fmt(resumePos)): \(reason), tentativa \(reopens)")
         if !spinner.isAnimating { spinner.startAnimating() }
-        let m = makeMedia(startAt: opts.live ? 0 : resumePos)
-        media = m
         player.stop()
-        player.media = m
-        player.play()
+        // Solta a conexão antiga e confere a ponte local antes de abrir de novo.
+        HolosProxy.shared.release(url)
+        let turn = reopens
+        HolosProxy.shared.refresh(url) { [weak self] fresh, _ in
+            DispatchQueue.main.async {
+                guard let self = self, !self.finished, self.reopening, self.reopens == turn else { return }
+                self.url = fresh
+                let m = self.makeMedia(startAt: self.opts.live ? 0 : self.resumePos)
+                self.media = m
+                self.player.media = m
+                self.player.play()
+            }
+        }
         return true
+    }
+
+    /// Parou para carregar: confere a ponte local. Se ela caiu, reabre já; se está boa, troca a conexão com o servidor.
+    private func checkStall() {
+        HolosProxy.shared.refresh(url) { [weak self] fresh, healed in
+            DispatchQueue.main.async {
+                guard let self = self, !self.finished, !self.reopening, self.frozenTicks > 0 else { return }
+                self.url = fresh
+                if healed { self.reopen("ponte refeita") } else { HolosProxy.shared.renew(fresh) }
+            }
+        }
     }
 
     /// Duração do vídeo. Ao reabrir, o VLC volta a zero até ler o arquivo de novo: vale a última conhecida, senão
@@ -1017,7 +1039,8 @@ final class VlcPlayerViewController: UIViewController, UIGestureRecognizerDelega
                 restoreSubs()
             } else {
                 lastTimeMs = timeMs
-                if st == .error || Date().timeIntervalSince(reopenStarted) > 25 {
+                let waited = Date().timeIntervalSince(reopenStarted)
+                if (st == .error && waited > 6) || waited > 25 {
                     if !reopen(st == .error ? "erro ao reabrir" : "reabertura sem resposta") { close(error: nil) }
                 }
                 return
@@ -1031,7 +1054,7 @@ final class VlcPlayerViewController: UIViewController, UIGestureRecognizerDelega
             frozenTicks += 1
             // 3 s carregando: troca só a conexão com o servidor e o vídeo segue. Um servidor lento, que manda
             // aos poucos, fazia o tempo andar um pouquinho e a reabertura dos 15 s nunca chegava.
-            if frozenTicks == 6 || frozenTicks == 18 { HolosProxy.shared.renew(opts.url) }
+            if frozenTicks == 6 || frozenTicks == 18 { checkStall() }
             if frozenTicks >= 30 && reopen("parado carregando") { return }
         } else {
             frozenTicks = 0
@@ -1059,6 +1082,8 @@ final class VlcPlayerViewController: UIViewController, UIGestureRecognizerDelega
             }
             return
         case .ended:
+            // Conexão recusada chega aqui sem nada ter tocado: é erro, não fim do vídeo.
+            if !everPlayed { return close(error: "O vídeo não abriu: a conexão foi recusada.") }
             // Acabou antes da hora (a conexão caiu no meio do filme) ou o ao vivo parou: reabre.
             let early = opts.live || (lenMs > 0 && timeMs < lenMs - 60000)
             if everPlayed && early && reopen("terminou antes da hora") { return }
@@ -1172,8 +1197,10 @@ final class VlcPlayerViewController: UIViewController, UIGestureRecognizerDelega
         let done = onFinish
         onFinish = nil
         onProgress = nil
+        if let e = error { HolosLog.add("Player fechou: \(e)") }
         let p = player
         DispatchQueue.global(qos: .userInitiated).async { p.stop() }
+        HolosProxy.shared.release(url)
         if let host = presentingViewController {
             host.dismiss(animated: true)
         }

@@ -1,5 +1,6 @@
 import Foundation
 import Network
+import UIKit
 
 /// Proxy HTTP local (127.0.0.1) entre o player e o provedor.
 ///
@@ -18,11 +19,29 @@ final class HolosProxy {
     private var waiting: [(UInt16?) -> Void] = []
     private var targets: [String: (URL, String)] = [:]
     private var live: [ObjectIdentifier: ProxyConnection] = [:]
+    private var checking: [(Bool) -> Void] = []
+
+    private init() {
+        let nc = NotificationCenter.default
+        nc.addObserver(forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: nil) { [weak self] _ in
+            guard let self = self else { return }
+            self.queue.async { if self.port != 0 { HolosLog.add("App em segundo plano") } }
+        }
+        // O iOS pode derrubar a ponte com o app suspenso: confere na volta.
+        nc.addObserver(forName: UIApplication.willEnterForegroundNotification, object: nil, queue: nil) { [weak self] _ in
+            guard let self = self else { return }
+            self.queue.async {
+                guard self.port != 0 else { return }
+                HolosLog.add("App voltou à tela")
+                self.ensure { _ in }
+            }
+        }
+    }
 
     /// Registra a URL e devolve o endereço que o player deve abrir. lan: endereço do iPad na rede
     /// Wi-Fi (para o AirPlay, em que a Apple TV busca o vídeo no iPad); senão 127.0.0.1.
     func local(for url: URL, userAgent: String, lan: Bool = false, done: @escaping (URL?) -> Void) {
-        start { port in
+        healthy { port, _ in
             guard let port = port else { return done(nil) }
             let token = UUID().uuidString.replacingOccurrences(of: "-", with: "").lowercased()
             self.queue.async {
@@ -63,6 +82,90 @@ final class HolosProxy {
         }
     }
 
+    /// Fecha as conexões que o player deixou abertas com este vídeo. Uma conexão esquecida ocupa a vaga da conta
+    /// no provedor, que aí recusa a próxima.
+    func release(_ local: URL) {
+        let token = local.deletingPathExtension().lastPathComponent
+        queue.async {
+            for c in self.live.values { c.release(token: token) }
+        }
+    }
+
+    /// Confere se a ponte ainda atende e devolve o endereço que vale agora (a porta pode ter mudado).
+    /// healed: a ponte estava morta e foi refeita. Endereços que não são da ponte voltam como vieram.
+    func refresh(_ local: URL, done: @escaping (_ url: URL, _ healed: Bool) -> Void) {
+        guard local.host == "127.0.0.1", local.path.hasPrefix("/v/") else { return done(local, false) }
+        healthy { port, healed in
+            guard let port = port, var c = URLComponents(url: local, resolvingAgainstBaseURL: false) else { return done(local, false) }
+            c.port = Int(port)
+            done(c.url ?? local, healed)
+        }
+    }
+
+    /// Porta da ponte depois de conferir que ela atende (refaz se não).
+    private func healthy(_ done: @escaping (UInt16?, Bool) -> Void) {
+        start { port in
+            guard port != nil else { return done(nil, false) }
+            self.queue.async {
+                self.ensure { healed in done(self.port == 0 ? nil : self.port, healed) }
+            }
+        }
+    }
+
+    /// Na fila da ponte. Pede "/ping" pela porta, como o player faria; sem resposta em 2 s, refaz a ponte na
+    /// mesma porta (o vídeo aberto continua valendo) ou em outra.
+    private func ensure(_ done: @escaping (Bool) -> Void) {
+        checking.append(done)
+        guard checking.count == 1 else { return }
+        ping { ok in
+            let finish = { (healed: Bool) in
+                let list = self.checking
+                self.checking = []
+                list.forEach { $0(healed) }
+            }
+            if ok { return finish(false) }
+            let old = self.port
+            HolosLog.add("Ponte do vídeo não respondeu, refazendo")
+            self.listener?.stateUpdateHandler = nil
+            self.listener?.cancel()
+            self.listener = nil
+            self.port = 0
+            // Dá tempo de o iOS soltar a porta antiga.
+            self.queue.asyncAfter(deadline: .now() + 0.2) {
+                self.start(on: old) { port in
+                    if port != nil { return finish(true) }
+                    self.start { _ in finish(true) }
+                }
+            }
+        }
+    }
+
+    private func ping(_ done: @escaping (Bool) -> Void) {
+        guard let p = NWEndpoint.Port(rawValue: port), port != 0 else { return done(false) }
+        let conn = NWConnection(host: "127.0.0.1", port: p, using: .tcp)
+        var finished = false
+        let end = { (ok: Bool) in
+            guard !finished else { return }
+            finished = true
+            conn.stateUpdateHandler = nil
+            conn.cancel()
+            done(ok)
+        }
+        conn.stateUpdateHandler = { state in
+            switch state {
+            case .ready:
+                conn.send(content: Data("GET /ping HTTP/1.1\r\n\r\n".utf8), completion: .contentProcessed { _ in })
+                conn.receive(minimumIncompleteLength: 1, maximumLength: 512) { data, _, _, _ in
+                    end(!(data ?? Data()).isEmpty)
+                }
+            case .failed, .waiting: end(false)
+            default: break
+            }
+        }
+        conn.start(queue: queue)
+        queue.asyncAfter(deadline: .now() + 2) { end(false) }
+    }
+
     func add(_ c: ProxyConnection) {
         queue.async { self.live[ObjectIdentifier(c)] = c }
     }
@@ -75,7 +178,7 @@ final class HolosProxy {
         queue.sync { targets[token] }
     }
 
-    private func start(_ done: @escaping (UInt16?) -> Void) {
+    private func start(on wanted: UInt16 = 0, _ done: @escaping (UInt16?) -> Void) {
         queue.async {
             if self.port != 0 { return done(self.port) }
             self.waiting.append(done)
@@ -83,17 +186,30 @@ final class HolosProxy {
             do {
                 let params = NWParameters.tcp
                 params.allowLocalEndpointReuse = true
-                let l = try NWListener(using: params)
+                let l = try NWListener(using: params, on: NWEndpoint.Port(rawValue: wanted) ?? .any)
                 l.newConnectionHandler = { conn in
                     ProxyConnection(client: conn, proxy: self).begin()
                 }
-                l.stateUpdateHandler = { [weak self] state in
-                    guard let self = self else { return }
+                l.stateUpdateHandler = { [weak self, weak l] state in
+                    guard let self = self, self.listener === l else { return }
                     switch state {
                     case .ready:
-                        self.port = l.port?.rawValue ?? 0
+                        self.port = l?.port?.rawValue ?? 0
                         self.flush(self.port == 0 ? nil : self.port)
-                    case .failed, .cancelled:
+                    case .waiting(let e):
+                        HolosLog.add("Ponte do vídeo em espera: \(e)")
+                        // Ainda sem porta: não deixa o player esperando para sempre.
+                        guard self.port == 0 else { return }
+                        self.listener = nil
+                        l?.cancel()
+                        self.flush(nil)
+                    case .failed(let e):
+                        HolosLog.add("Ponte do vídeo caiu: \(e)")
+                        self.listener = nil
+                        self.port = 0
+                        l?.cancel()
+                        self.flush(nil)
+                    case .cancelled:
                         self.listener = nil
                         self.port = 0
                         self.flush(nil)
@@ -104,6 +220,7 @@ final class HolosProxy {
                 self.listener = l
                 l.start(queue: self.queue)
             } catch {
+                HolosLog.add("Ponte do vídeo não abriu: \(error)")
                 self.flush(nil)
             }
         }
@@ -133,7 +250,7 @@ enum HolosLog {
         lock.lock()
         defer { lock.unlock() }
         let list = UserDefaults.standard.stringArray(forKey: key) ?? []
-        UserDefaults.standard.set(Array((list + ["\(stamp.string(from: Date()))|\(text)"]).suffix(40)), forKey: key)
+        UserDefaults.standard.set(Array((list + ["\(stamp.string(from: Date()))|\(text)"]).suffix(80)), forKey: key)
     }
 
     static func all() -> [String] {
@@ -278,6 +395,7 @@ final class ProxyConnection {
         guard parts.count >= 2 else { return reply(status: 400) }
         method = parts[0].uppercased() == "HEAD" ? "HEAD" : "GET"
         let name = String(parts[1]).split(separator: "/").last.map(String.init) ?? ""
+        if name == "ping" { return reply(status: 200) }
         token = name.split(separator: ".").first.map(String.init) ?? ""
         proxy.add(self)
         guard let target = proxy.target(for: token) else { return reply(status: 404) }
@@ -394,9 +512,10 @@ final class ProxyConnection {
                     started = true
                     self.sendRequest(url: url, on: conn)
                 }
-            case .failed, .waiting:
+            case .failed(let e), .waiting(let e):
                 if !started {
                     started = true
+                    HolosLog.add("Servidor não aceitou a conexão: \(e)")
                     SafeDNS.forget(url.host ?? "")
                     self.retryOrFail()
                 }
@@ -409,6 +528,7 @@ final class ProxyConnection {
         queue.asyncAfter(deadline: .now() + 10) { [weak self] in
             guard let self = self, self.upstream === conn, !started else { return }
             started = true
+            HolosLog.add("Servidor não respondeu à conexão em 10 s")
             SafeDNS.forget(url.host ?? "")
             self.retryOrFail()
         }
@@ -439,6 +559,7 @@ final class ProxyConnection {
         // Servidor que não responde em 20 s (8 s com o vídeo já tocando): tenta outro.
         queue.asyncAfter(deadline: .now() + (resuming ? 8 : 20)) { [weak self] in
             guard let self = self, self.upstream === conn, !self.closed, self.awaitingHead else { return }
+            HolosLog.add("Servidor conectou mas não respondeu ao pedido")
             self.retryOrFail()
         }
     }
@@ -494,6 +615,7 @@ final class ProxyConnection {
                 self.retryOrFail()
                 return
             }
+            if status >= 400 { HolosLog.add("Servidor respondeu HTTP \(status) ao abrir") }
             // Repassa a resposta crua ao player (cabeçalho + o que já chegou do corpo).
             self.headSent = true
             self.awaitingHead = false
@@ -597,6 +719,10 @@ final class ProxyConnection {
 
     private var canResume: Bool { method == "GET" && end >= 0 && next <= end }
 
+    fileprivate func release(token: String) {
+        queue.async { if self.token == token { self.shutdown() } }
+    }
+
     /// O player avisou que parou para carregar. Se é o servidor que está lento (o player está esperando
     /// dados dele há pouco e a conexão não é nova), troca.
     fileprivate func renewIfSlow(token: String) {
@@ -657,6 +783,7 @@ final class ProxyConnection {
             redirects = 0
             fetch(o)
         } else {
+            HolosLog.add("Desistiu de abrir depois de 4 tentativas")
             reply(status: 502)
         }
     }
