@@ -28,6 +28,11 @@ class HolosBridgeViewController: CAPBridgeViewController {
         config.allowsPictureInPictureMediaPlayback = true
         config.allowsAirPlayForMediaPlayback = true
         config.mediaTypesRequiringUserActionForPlayback = []
+        // Com o player em tela cheia por cima, o iOS suspende a página do app e o progresso só chegava depois de
+        // sair do vídeo. Assim ela continua recebendo, e o Continuar Assistindo já está em dia ao voltar.
+        if #available(iOS 17.0, *) {
+            config.preferences.inactiveSchedulingPolicy = .none
+        }
         return config
     }
 }

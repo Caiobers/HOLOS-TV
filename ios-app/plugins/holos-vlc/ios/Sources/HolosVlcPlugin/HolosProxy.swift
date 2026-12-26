@@ -17,6 +17,7 @@ final class HolosProxy {
     private var port: UInt16 = 0
     private var waiting: [(UInt16?) -> Void] = []
     private var targets: [String: (URL, String)] = [:]
+    private var live: [ObjectIdentifier: ProxyConnection] = [:]
 
     /// Registra a URL e devolve o endereço que o player deve abrir. lan: endereço do iPad na rede
     /// Wi-Fi (para o AirPlay, em que a Apple TV busca o vídeo no iPad); senão 127.0.0.1.
@@ -51,6 +52,23 @@ final class HolosProxy {
             if fallback == nil { fallback = ip }
         }
         return fallback
+    }
+
+    /// O vídeo parou para carregar no player: troca a conexão com o servidor sem o player perceber.
+    /// Só vale para as conexões que estão esperando dados do servidor.
+    func renew(_ local: URL) {
+        let token = local.deletingPathExtension().lastPathComponent
+        queue.async {
+            for c in self.live.values { c.renewIfSlow(token: token) }
+        }
+    }
+
+    func add(_ c: ProxyConnection) {
+        queue.async { self.live[ObjectIdentifier(c)] = c }
+    }
+
+    func remove(_ c: ProxyConnection) {
+        queue.async { self.live[ObjectIdentifier(c)] = nil }
     }
 
     func target(for token: String) -> (URL, String)? {
@@ -98,6 +116,31 @@ final class HolosProxy {
     }
 }
 
+/// Últimos acontecimentos do player (quedas, trocas de conexão, reaberturas), sem endereço nem título.
+/// Aparecem em Ajustes › Exibição › Diagnóstico do player.
+enum HolosLog {
+    private static let key = "holos.playerLog"
+    private static let lock = NSLock()
+    private static let stamp: DateFormatter = {
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "pt_BR")
+        f.dateFormat = "dd/MM HH:mm:ss"
+        return f
+    }()
+
+    static func add(_ text: String) {
+        NSLog("HolosPlayer: \(text)")
+        lock.lock()
+        defer { lock.unlock() }
+        let list = UserDefaults.standard.stringArray(forKey: key) ?? []
+        UserDefaults.standard.set(Array((list + ["\(stamp.string(from: Date()))|\(text)"]).suffix(40)), forKey: key)
+    }
+
+    static func all() -> [String] {
+        UserDefaults.standard.stringArray(forKey: key) ?? []
+    }
+}
+
 /// DNS seguro (DNS-over-HTTPS), que a operadora não consegue bloquear. Guarda as respostas por 10 min.
 enum SafeDNS {
     private static let lock = NSLock()
@@ -120,6 +163,13 @@ enum SafeDNS {
             "https://1.0.0.1/dns-query?name=\(enc)&type=A"
         ]
         query(servers, host: host, done: done)
+    }
+
+    /// O endereço guardado não respondeu: na próxima vez pergunta de novo.
+    static func forget(_ host: String) {
+        lock.lock()
+        cache[host] = nil
+        lock.unlock()
     }
 
     private static func query(_ servers: [String], host: String, done: @escaping (String?) -> Void) {
@@ -164,6 +214,20 @@ final class ProxyConnection {
     private var attempts = 0
     private var closed = false
     private var keepSelf: ProxyConnection?
+    private var token = ""
+
+    // Troca de conexão no meio do vídeo: o que falta mandar ao player (posições no arquivo).
+    private var next: Int64 = 0
+    private var end: Int64 = -1 // -1 = o servidor não informou o tamanho: não dá para continuar de onde parou
+    private var total: Int64 = -1
+    private var awaitingHead = false
+    private var resuming = false
+    private var resumeStarted = Date()
+    private var resumeFrom: Int64 = -1
+    private var refused = false
+    private var resumesStuck = 0
+    private var bodySince = Date()
+    private var lastWait = Date()
 
     init(client: NWConnection, proxy: HolosProxy) {
         self.client = client
@@ -214,7 +278,8 @@ final class ProxyConnection {
         guard parts.count >= 2 else { return reply(status: 400) }
         method = parts[0].uppercased() == "HEAD" ? "HEAD" : "GET"
         let name = String(parts[1]).split(separator: "/").last.map(String.init) ?? ""
-        let token = name.split(separator: ".").first.map(String.init) ?? ""
+        token = name.split(separator: ".").first.map(String.init) ?? ""
+        proxy.add(self)
         guard let target = proxy.target(for: token) else { return reply(status: 404) }
         origin = target.0
         userAgent = target.1
@@ -317,6 +382,7 @@ final class ProxyConnection {
         guard !closed, let nwPort = NWEndpoint.Port(rawValue: UInt16(clamping: port)) else { return retryOrFail() }
         upstream?.cancel()
         upBuffer = Data()
+        awaitingHead = true
         let conn = NWConnection(host: NWEndpoint.Host(endpoint), port: nwPort, using: tls ? .tls : .tcp)
         upstream = conn
         var started = false
@@ -331,7 +397,7 @@ final class ProxyConnection {
             case .failed, .waiting:
                 if !started {
                     started = true
-                    conn.cancel()
+                    SafeDNS.forget(url.host ?? "")
                     self.retryOrFail()
                 }
             default:
@@ -339,6 +405,13 @@ final class ProxyConnection {
             }
         }
         conn.start(queue: queue)
+        // Endereço que nem aceita a conexão: não espera o limite do iOS (mais de um minuto).
+        queue.asyncAfter(deadline: .now() + 10) { [weak self] in
+            guard let self = self, self.upstream === conn, !started else { return }
+            started = true
+            SafeDNS.forget(url.host ?? "")
+            self.retryOrFail()
+        }
     }
 
     private func sendRequest(url: URL, on conn: NWConnection) {
@@ -353,16 +426,19 @@ final class ProxyConnection {
         req += "User-Agent: \(userAgent)\r\n"
         req += "Accept: */*\r\n"
         req += "Icy-MetaData: 0\r\n"
-        for h in rangeHeaders { req += h + "\r\n" }
+        if resuming {
+            req += "Range: bytes=\(next)-\(end)\r\n"
+        } else {
+            for h in rangeHeaders { req += h + "\r\n" }
+        }
         req += "Connection: close\r\n\r\n"
         conn.send(content: Data(req.utf8), completion: .contentProcessed { [weak self] error in
-            guard let self = self else { return }
+            guard let self = self, self.upstream === conn else { return }
             if error != nil { self.retryOrFail() } else { self.readUpstreamHead(url: url, on: conn) }
         })
-        // Servidor que não responde em 20 s: tenta outro.
-        queue.asyncAfter(deadline: .now() + 20) { [weak self] in
-            guard let self = self, self.upstream === conn, !self.closed, !self.headSent else { return }
-            conn.cancel()
+        // Servidor que não responde em 20 s (8 s com o vídeo já tocando): tenta outro.
+        queue.asyncAfter(deadline: .now() + (resuming ? 8 : 20)) { [weak self] in
+            guard let self = self, self.upstream === conn, !self.closed, self.awaitingHead else { return }
             self.retryOrFail()
         }
     }
@@ -375,7 +451,6 @@ final class ProxyConnection {
             if let d = data { self.upBuffer.append(d) }
             guard let end = self.upBuffer.range(of: Data("\r\n\r\n".utf8)) else {
                 if isComplete || error != nil || self.upBuffer.count > 65536 {
-                    conn.cancel()
                     self.retryOrFail()
                 } else {
                     self.readUpstreamHead(url: url, on: conn)
@@ -389,30 +464,74 @@ final class ProxyConnection {
                let loc = lines.first(where: { $0.lowercased().hasPrefix("location:") }) {
                 let value = loc.dropFirst("location:".count).trimmingCharacters(in: .whitespaces)
                 conn.cancel()
-                if let next = URL(string: value, relativeTo: url)?.absoluteURL {
+                if let target = URL(string: value, relativeTo: url)?.absoluteURL {
+                    self.upstream = nil
                     self.redirects += 1
-                    self.fetch(next)
+                    self.fetch(target)
                 } else {
                     self.retryOrFail()
                 }
                 return
             }
+            let rest = self.upBuffer.subdata(in: end.upperBound..<self.upBuffer.endIndex)
+            if self.resuming {
+                let part = ProxyConnection.span(status: status, lines: lines)
+                // Outro servidor precisa ter o mesmo arquivo e aceitar continuar do ponto pedido.
+                guard let p = part, p.start == self.next, self.total < 0 || p.total < 0 || p.total == self.total else {
+                    if !self.refused { HolosLog.add("Servidor recusou continuar (HTTP \(status)), tentando de novo") }
+                    self.refused = true
+                    return self.retryOrFail()
+                }
+                HolosLog.add(String(format: "Conexão trocada em %.1f s", Date().timeIntervalSince(self.resumeStarted)))
+                self.resuming = false
+                self.awaitingHead = false
+                self.bodySince = Date()
+                self.upBuffer = Data()
+                self.pass(rest, last: isComplete || error != nil, conn: conn)
+                return
+            }
             if status >= 500 && self.attempts < 3 {
-                conn.cancel()
                 self.retryOrFail()
                 return
             }
             // Repassa a resposta crua ao player (cabeçalho + o que já chegou do corpo).
             self.headSent = true
+            self.awaitingHead = false
+            self.bodySince = Date()
+            if self.method == "GET", let p = ProxyConnection.span(status: status, lines: lines) {
+                self.next = p.start + Int64(rest.count)
+                self.end = p.end
+                self.total = p.total
+            }
             let first = self.upBuffer
             self.upBuffer = Data()
             self.client.send(content: first, completion: .contentProcessed { [weak self] error in
                 guard let self = self else { return }
                 if error != nil { return self.shutdown() }
-                if isComplete || self.method == "HEAD" { return self.finish() }
+                if self.method == "HEAD" { return self.finish() }
+                guard self.upstream === conn else { return }
+                if isComplete { return self.ended() }
                 self.pump(conn)
             })
         }
+    }
+
+    /// Trecho do arquivo que a resposta traz; nil se o servidor não informou.
+    private static func span(status: Int, lines: [String]) -> (start: Int64, end: Int64, total: Int64)? {
+        func header(_ name: String) -> String? {
+            lines.first(where: { $0.lowercased().hasPrefix(name + ":") })
+                .map { $0.dropFirst(name.count + 1).trimmingCharacters(in: .whitespaces) }
+        }
+        if status == 206, let v = header("content-range")?.lowercased(), v.hasPrefix("bytes") {
+            // "bytes 100-999/1000" (o total pode vir como *)
+            let n = v.dropFirst(5).split(whereSeparator: { " -/=".contains($0) }).map { Int64($0) }
+            guard n.count >= 2, let a = n[0], let b = n[1], a <= b else { return nil }
+            return (a, b, n.count > 2 ? n[2] ?? -1 : -1)
+        }
+        if status == 200, let v = header("content-length"), let len = Int64(v), len > 0 {
+            return (0, len - 1, len)
+        }
+        return nil
     }
 
     /// Quando o pedido ao servidor foi feito e ainda não voltou nada (nil = não está esperando o servidor;
@@ -421,17 +540,22 @@ final class ProxyConnection {
     private var idleWatch = false
 
     /// Servidor que para de mandar no meio do vídeo sem fechar a conexão: o player ficava esperando para
-    /// sempre (só fechando o app voltava). Depois de 20 s sem nenhum byte, fecha a conexão do player, que
-    /// reconecta sozinho (pedindo do ponto em que parou) e cai em outro servidor.
+    /// sempre (só fechando o app voltava). Depois de 8 s sem nenhum byte, troca a conexão e continua do mesmo
+    /// ponto. Sem saber o tamanho do arquivo não dá: em 20 s fecha a conexão do player, que reconecta sozinho.
     private func watchIdle() {
         guard !idleWatch else { return }
         idleWatch = true
         func check() {
-            queue.asyncAfter(deadline: .now() + 5) { [weak self] in
+            queue.asyncAfter(deadline: .now() + 2) { [weak self] in
                 guard let self = self, !self.closed else { return }
-                if let w = self.waitingSince, Date().timeIntervalSince(w) > 20 {
-                    NSLog("HolosProxy: servidor parado há 20 s, fechando para o player reconectar")
-                    return self.shutdown()
+                if let w = self.waitingSince, !self.resuming {
+                    let idle = Date().timeIntervalSince(w)
+                    if self.canResume && idle > 8 {
+                        self.resume("Servidor parou de mandar o vídeo")
+                    } else if idle > 20 {
+                        HolosLog.add("Servidor parado há 20 s")
+                        return self.shutdown()
+                    }
                 }
                 check()
             }
@@ -442,29 +566,94 @@ final class ProxyConnection {
     private func pump(_ conn: NWConnection) {
         watchIdle()
         waitingSince = Date()
+        lastWait = Date()
         conn.receive(minimumIncompleteLength: 1, maximumLength: 262144) { [weak self] data, _, isComplete, error in
-            guard let self = self, !self.closed else { return }
+            guard let self = self, !self.closed, self.upstream === conn else { return }
             self.waitingSince = nil
-            if let d = data, !d.isEmpty {
-                self.client.send(content: d, completion: .contentProcessed { [weak self] err in
-                    guard let self = self else { return }
-                    if err != nil { return self.shutdown() }
-                    if isComplete || error != nil { return self.finish() }
-                    self.pump(conn)
-                })
-            } else if isComplete || error != nil {
-                self.finish()
-            } else {
-                self.pump(conn)
-            }
+            self.pass(data ?? Data(), last: isComplete || error != nil, conn: conn)
         }
     }
 
+    /// Repassa um pedaço ao player e só então lê o próximo. last: a conexão com o servidor acabou aqui.
+    private func pass(_ data: Data, last: Bool, conn: NWConnection) {
+        if data.isEmpty { return last ? ended() : pump(conn) }
+        // O que já foi entregue conta mesmo se a conexão for trocada antes de o player receber (a ordem é mantida).
+        next += Int64(data.count)
+        client.send(content: data, completion: .contentProcessed { [weak self] err in
+            guard let self = self, !self.closed else { return }
+            if err != nil { return self.shutdown() }
+            guard self.upstream === conn else { return }
+            // Tudo entregue: termina sem esperar o servidor fechar.
+            if last || (self.end >= 0 && self.next > self.end) { self.ended() } else { self.pump(conn) }
+        })
+    }
+
+    /// O servidor fechou a conexão: era o fim do trecho ou caiu no meio?
+    private func ended() {
+        if canResume { resume("Conexão caiu no meio do vídeo") } else { finish() }
+    }
+
+    // MARK: Trocar a conexão sem o player perceber
+
+    private var canResume: Bool { method == "GET" && end >= 0 && next <= end }
+
+    /// O player avisou que parou para carregar. Se é o servidor que está lento (o player está esperando
+    /// dados dele há pouco e a conexão não é nova), troca.
+    fileprivate func renewIfSlow(token: String) {
+        queue.async {
+            guard self.token == token, !self.closed, !self.resuming, self.headSent, self.canResume,
+                  Date().timeIntervalSince(self.lastWait) < 3 || self.waitingSince != nil,
+                  Date().timeIntervalSince(self.bodySince) > 10 else { return }
+            self.resume("Servidor lento")
+        }
+    }
+
+    /// Pede de novo ao provedor (ele sorteia outro servidor) só o que falta. O player continua na mesma resposta.
+    private func resume(_ reason: String) {
+        guard !closed, !resuming else { return }
+        // Cinco trocas seguidas sem sair do lugar (menos de 1 MB cada): deixa o player reabrir.
+        resumesStuck = resumeFrom >= 0 && next - resumeFrom < 1_000_000 ? resumesStuck + 1 : 0
+        resumeFrom = next
+        if resumesStuck >= 5 { return shutdown() }
+        HolosLog.add(reason)
+        dropUpstream()
+        resuming = true
+        refused = false
+        resumeStarted = Date()
+        waitingSince = nil
+        redirects = 0
+        guard let o = origin else { return shutdown() }
+        fetch(o)
+    }
+
+    private func dropUpstream() {
+        let old = upstream
+        upstream = nil
+        old?.cancel()
+    }
+
     /// Falhou antes de responder: pede de novo ao provedor (ele sorteia outro servidor), até 3 vezes.
+    /// No meio do vídeo insiste por 30 s, porque a conta pode demorar a liberar a conexão antiga.
     private func retryOrFail() {
-        guard !closed, !headSent else { return }
+        guard !closed else { return }
+        dropUpstream()
+        awaitingHead = false
+        guard let o = origin else { return shutdown() }
+        if resuming {
+            if Date().timeIntervalSince(resumeStarted) > 30 {
+                HolosLog.add("Servidor não voltou em 30 s")
+                return shutdown()
+            }
+            queue.asyncAfter(deadline: .now() + 1.5) { [weak self] in
+                guard let self = self, !self.closed, self.resuming, self.upstream == nil else { return }
+                self.redirects = 0
+                self.fetch(o)
+            }
+            return
+        }
+        guard !headSent else { return }
         attempts += 1
-        if attempts < 4, let o = origin {
+        if attempts < 4 {
             redirects = 0
             fetch(o)
         } else {
@@ -487,6 +676,7 @@ final class ProxyConnection {
         queue.async {
             guard !self.closed else { return }
             self.closed = true
+            self.proxy.remove(self)
             self.upstream?.cancel()
             self.upstream = nil
             self.client.cancel()

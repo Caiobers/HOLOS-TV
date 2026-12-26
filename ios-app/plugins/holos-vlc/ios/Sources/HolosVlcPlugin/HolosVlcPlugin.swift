@@ -17,6 +17,7 @@ public class HolosVlcPlugin: CAPPlugin, CAPBridgedPlugin {
         CAPPluginMethod(name: "stop", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "available", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "proxy", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "playerLog", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "duration", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "cancelDuration", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "network", returnType: CAPPluginReturnPromise),
@@ -215,6 +216,11 @@ public class HolosVlcPlugin: CAPPlugin, CAPBridgedPlugin {
                 call.reject("Proxy local indisponível")
             }
         }
+    }
+
+    /// Quedas e trocas de conexão recentes, para o Diagnóstico. { lines: ["25/12 20:10:03|texto"] }
+    @objc func playerLog(_ call: CAPPluginCall) {
+        call.resolve(["lines": HolosLog.all()])
     }
 
     // MARK: Tempo dos episódios (sem tocar)

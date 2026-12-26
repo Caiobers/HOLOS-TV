@@ -41,6 +41,15 @@ export function continueList(pdata, seasonsById, isFinished) {
   return out.sort((a, b) => b.at - a.at);
 }
 
+/** Duração a gravar: se o player saiu sem saber (0, vídeo travado), mantém a já conhecida do mesmo filme ou episódio. */
+export function keepDur(history, meta, dur) {
+  if (dur > 0) return dur;
+  const ep = meta.epId && history['ep:' + meta.epId];
+  if (ep && ep.dur > 0) return ep.dur;
+  const h = history[meta.key];
+  return (h && String(h.epId || '') === String(meta.epId || '') && h.dur) || 0;
+}
+
 /** Tira o próximo episódio da fileira sem mexer no que já foi visto. A série volta quando outro episódio terminar. */
 export function dismissNext(d, key) {
   const h = d.history[key];

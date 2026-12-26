@@ -90,6 +90,7 @@ final class VlcPlayerViewController: UIViewController, UIGestureRecognizerDelega
     private var reopens = 0
     private var lastReopen = Date.distantPast
     private var resumePos: Double = 0
+    private var knownLength: Int32 = 0
     // Card "Próximo episódio"
     private let upCard = GlassKit.surface(radius: 22)
     private let upEyebrow = UILabel()
@@ -776,7 +777,7 @@ final class VlcPlayerViewController: UIViewController, UIGestureRecognizerDelega
     }
 
     @objc private func scrubMove() {
-        let len = Double(media?.length.intValue ?? 0) / 1000
+        let len = Double(lengthMs()) / 1000
         guard len > 0 else { return }
         let t = Double(slider.value) * len
         elapsedLabel.text = fmt(t)
@@ -956,7 +957,7 @@ final class VlcPlayerViewController: UIViewController, UIGestureRecognizerDelega
         frozenTicks = 0
         stalledTicks = 0
         lastTimeMs = -1
-        NSLog("HolosPlayer VLC: reabrindo (\(reason)), tentativa \(reopens)")
+        HolosLog.add("Vídeo reaberto em \(fmt(resumePos)): \(reason), tentativa \(reopens)")
         if !spinner.isAnimating { spinner.startAnimating() }
         let m = makeMedia(startAt: opts.live ? 0 : resumePos)
         media = m
@@ -966,13 +967,21 @@ final class VlcPlayerViewController: UIViewController, UIGestureRecognizerDelega
         return true
     }
 
+    /// Duração do vídeo. Ao reabrir, o VLC volta a zero até ler o arquivo de novo: vale a última conhecida, senão
+    /// quem sai durante o travamento salva o progresso sem duração e a barrinha do Continuar Assistindo fica vazia.
+    private func lengthMs() -> Int32 {
+        let now = media?.length.intValue ?? 0
+        if now > 0 { knownLength = now }
+        return knownLength
+    }
+
     private func state() -> [String: Any] {
         if reopening && everPlayed {
-            let dur = Double(media?.length.intValue ?? 0) / 1000
+            let dur = Double(lengthMs()) / 1000
             return ["position": opts.live ? 0 : resumePos, "duration": max(0, dur), "ended": false, "engine": "vlc", "airplay": airplay, "cast": castRequested, "castDevice": castDevice ?? NSNull()]
         }
         let pos = Double(player.time.intValue) / 1000
-        let dur = Double(media?.length.intValue ?? 0) / 1000
+        let dur = Double(lengthMs()) / 1000
         let start = everPlayed ? max(0, pos) : opts.startAt
         return ["position": start, "duration": max(0, dur), "ended": ended, "engine": "vlc", "airplay": airplay, "cast": castRequested, "castDevice": castDevice ?? NSNull(),
                 "next": upGo && ended, "noNext": upDismissed, "subs": subState()]
@@ -994,7 +1003,7 @@ final class VlcPlayerViewController: UIViewController, UIGestureRecognizerDelega
         guard !finished else { return }
         let st = player.state
         let timeMs = player.time.intValue
-        let lenMs = media?.length.intValue ?? 0
+        let lenMs = lengthMs()
         let playing = player.isPlaying
 
         if playing && timeMs > 0 { everPlayed = true }
@@ -1020,6 +1029,9 @@ final class VlcPlayerViewController: UIViewController, UIGestureRecognizerDelega
         // Travado: o usuário não pausou, mas o tempo não anda há 15 s (servidor parou de mandar).
         if everPlayed && st != .paused && !scrubbing && timeMs == lastTimeMs {
             frozenTicks += 1
+            // 3 s carregando: troca só a conexão com o servidor e o vídeo segue. Um servidor lento, que manda
+            // aos poucos, fazia o tempo andar um pouquinho e a reabertura dos 15 s nunca chegava.
+            if frozenTicks == 6 || frozenTicks == 18 { HolosProxy.shared.renew(opts.url) }
             if frozenTicks >= 30 && reopen("parado carregando") { return }
         } else {
             frozenTicks = 0
