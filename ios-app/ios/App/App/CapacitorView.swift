@@ -279,8 +279,10 @@ public class NativePlayerPlugin: CAPPlugin, CAPBridgedPlugin, AVPlayerViewContro
                 self.finish(error: nil)
             }
             self.controller = vc
-            self.bridge?.viewController?.present(vc, animated: true) {
-                player.play()
+            if let host = self.bridge?.viewController {
+                HolosPresent.show(vc, from: host, still: { [weak self] in self?.controller === vc }) {
+                    player.play()
+                }
             }
         }
     }
