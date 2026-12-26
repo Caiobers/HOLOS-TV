@@ -33,6 +33,8 @@ public final class Media {
     public String poster, backdrop, url;
     /** Vindos do cache: identidade estável, id do Xtream, id do EPG, tipo no banco e nota. */
     public String skey, sid, epg, dbKind, rating;
+    /** Destaque do Início: de onde veio ("Lançamento", "De Minha Lista"...). */
+    public String why;
     /** Posição para retomar (ms). */
     public long resumeMs;
 
