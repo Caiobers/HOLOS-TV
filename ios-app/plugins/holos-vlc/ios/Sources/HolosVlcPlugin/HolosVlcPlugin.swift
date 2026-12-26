@@ -298,9 +298,8 @@ public class HolosVlcPlugin: CAPPlugin, CAPBridgedPlugin {
                 call.reject("Sem tela para abrir o player")
                 return
             }
-            var top: UIViewController = host
-            while let p = top.presentedViewController { top = p }
-            top.present(vc, animated: true)
+            // onFinish some quando o player fecha: se fechou durante a espera, não abre mais.
+            HolosPresent.show(vc, from: host, still: { vc.onFinish != nil })
         }
     }
 

@@ -1000,7 +1000,9 @@ final class VlcPlayerViewController: UIViewController, UIGestureRecognizerDelega
     private func state() -> [String: Any] {
         if reopening && everPlayed {
             let dur = Double(lengthMs()) / 1000
-            return ["position": opts.live ? 0 : resumePos, "duration": max(0, dur), "ended": false, "engine": "vlc", "airplay": airplay, "cast": castRequested, "castDevice": castDevice ?? NSNull()]
+            return ["position": opts.live ? 0 : resumePos, "duration": max(0, dur), "ended": ended, "engine": "vlc", "airplay": airplay, "cast": castRequested, "castDevice": castDevice ?? NSNull(),
+                    // "Assistir agora" com o vídeo travado no fim também vai para o próximo episódio.
+                    "next": upGo && ended, "noNext": upDismissed]
         }
         let pos = Double(player.time.intValue) / 1000
         let dur = Double(lengthMs()) / 1000
