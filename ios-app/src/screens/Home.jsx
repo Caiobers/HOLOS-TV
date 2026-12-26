@@ -4,12 +4,13 @@ import { byRecent, epName, myListKeys, playLive, recentChannels, resume } from '
 import { fmtLeft } from '../lib/store.js';
 import { isPhone } from '../lib/device.js';
 import { useRecs } from '../lib/useRecs.js';
+import { heroGroups, heroKey, heroSeeds, pickHero } from '../lib/hero.js';
 import { isReleaseCat } from '../lib/xtream.js';
 import CategoryPicker from './CategoryPicker.jsx';
 import Organize from './Organize.jsx';
 
 /**
- * Início, na ordem do Holos TV do Android (HomeScreen.java): destaque (Minha Lista + Lançamentos),
+ * Início, na ordem do Holos TV do Android (HomeScreen.java): destaque (sorteio de Minha Lista, Recomendados e Novidades),
  * Continuar Assistindo, Minhas Séries, Meus Filmes, Recomendados para a pessoa, adicionados recentemente, categorias fixadas (★),
  * Adicionar categoria, Canais Favoritos e Canais Assistidos Recentemente.
  */
@@ -33,6 +34,10 @@ async function loadHeroArt(api, it) {
   }
 }
 
+const seeds = heroSeeds();
+// Fica no módulo para valer também quando o app sai e volta em outra aba.
+document.addEventListener('visibilitychange', () => (document.visibilityState === 'hidden' ? seeds.leave(Date.now()) : seeds.back(Date.now())));
+
 export default function Home({ ctx }) {
   const { cat, pdata } = ctx;
   const [picker, setPicker] = useState(false);
@@ -44,27 +49,44 @@ export default function Home({ ctx }) {
   const recs = useRecs(ctx);
   const removeList = async (it) => (await dialog.confirm(`Remover ${it.name} da Minha Lista?`, { ok: 'Remover', danger: true })) && ctx.toggleList(it);
 
-  const hero = useMemo(() => {
-    const relCats = new Set(cat.cats.movie.filter((c) => isReleaseCat(c.name)).map((c) => c.id));
-    let rel = cat.movie.filter((m) => relCats.has(m.cat)).sort(byRecent).slice(0, 8);
-    if (!rel.length) rel = recentMovies;
-    const out = [];
-    const seen = new Set();
-    const push = (m) => !seen.has(m.type + m.id) && seen.add(m.type + m.id) && out.push(m);
-    myMovies.slice(0, 5).forEach(push);
-    mySeries.slice(0, 3).forEach(push);
-    for (const m of rel) if (out.length < 12) push(m);
-    return out;
-  }, [cat, pdata.myList, pdata.art]);
-
-  const [i, setI] = useState(0);
+  // Destaque: sorteio entre Novidades, Minha Lista e Recomendados, novo a cada abertura do app (lib/hero.js).
+  const [seed, setSeed] = useState(seeds.get);
   useEffect(() => {
-    if (i >= hero.length) setI(0);
+    const vis = () => {
+      if (seeds.get() === seed) return;
+      setCur(null);
+      setSeed(seeds.get());
+    };
+    document.addEventListener('visibilitychange', vis);
+    return () => document.removeEventListener('visibilitychange', vis);
+  }, [seed]);
+  const [cur, setCur] = useState(null); // chave do título na tela; null = o primeiro
+  const recKeys = recs.items.map(heroKey).join();
+  const picks = useMemo(() => {
+    const relCats = new Set(cat.cats.movie.filter((c) => isReleaseCat(c.name)).map((c) => c.id));
+    const rel = cat.movie.filter((m) => relCats.has(m.cat)).sort(byRecent).slice(0, 20);
+    const news = Object.keys(ctx.newEps).map((id) => cat.byKey.get('series:' + id)).filter(Boolean);
+    const fresh = [
+      ...(rel.length ? rel : recentMovies).map((it) => ({ it, why: rel.length ? 'Lançamento' : 'Adicionado recentemente' })),
+      ...recentSeries.map((it) => ({ it, why: 'Adicionada recentemente' })),
+    ];
+    return pickHero(heroGroups({ news, mine, recs: recs.items, fresh, person: ctx.person.name }), seed + '|' + ctx.person.id, cur);
+  }, [cat, pdata.myList, pdata.art, ctx.newEps, recKeys, ctx.person, seed]);
+  const hero = useMemo(() => picks.map((x) => x.it), [picks]);
+
+  const at = cur ? hero.findIndex((x) => heroKey(x) === cur) : 0;
+  const spot = React.useRef(0); // se o título da tela saiu dos grupos, segue do mesmo ponto
+  const i = at >= 0 ? at : Math.min(spot.current, Math.max(0, hero.length - 1));
+  const go = (k) => hero.length && setCur(heroKey(hero[(k + hero.length) % hero.length]));
+  const shown = hero[i] ? heroKey(hero[i]) : null;
+  useEffect(() => {
+    spot.current = i;
+    if (shown !== cur) setCur(shown); // fixa o que está na tela, para ele não mudar quando os grupos mudam
     if (hero.length < 2) return;
     // Troca a cada 8 s; deslizar reinicia a contagem.
-    const t = setTimeout(() => setI((x) => (x + 1) % hero.length), 8000);
+    const t = setTimeout(() => go(i + 1), 8000);
     return () => clearTimeout(t);
-  }, [hero.length, i]);
+  }, [hero, shown, cur]);
 
   // Deslizar o destaque para o lado: próximo / anterior. Tocar na arte abre a página do título.
   const swipe = React.useRef(null);
@@ -81,7 +103,7 @@ export default function Home({ ctx }) {
       const dy = t.clientY - s0.y;
       if (Math.abs(dx) > 40 && Math.abs(dx) > Math.abs(dy) * 1.3) {
         s0.moved = true;
-        setI((x) => (x + (dx < 0 ? 1 : -1) + hero.length) % hero.length);
+        go(i + (dx < 0 ? 1 : -1));
       }
     },
     onClick: (e) => {
@@ -119,7 +141,7 @@ export default function Home({ ctx }) {
       return { ...p, items: p.kind === 'live' ? items.slice(0, 20) : [...items].sort(byRecent).slice(0, 20) };
     })
     .filter((p) => p.items.length);
-  const h = hero[Math.min(i, hero.length - 1)];
+  const h = hero[i];
   const [, bump] = useState(0);
   useEffect(() => {
     if (!hero.length) return;
@@ -127,9 +149,9 @@ export default function Home({ ctx }) {
     [h, hero[(i + 1) % hero.length]].filter(Boolean).forEach((it) => {
       if (!heroArt.has(it.type + ':' + it.id)) loadHeroArt(ctx.api, it).then((b) => b && bump((n) => n + 1));
     });
-  }, [h && h.type + h.id, hero.length]);
+  }, [hero, i]);
   const hPick = h ? heroPick(pdata.art[h.type + ':' + h.id], heroArt.get(h.type + ':' + h.id) || h.backdrop, h.img) : null;
-  const eyebrow = h && (ctx.inList(h) ? 'De Minha Lista' : h.type === 'series' ? 'Série em destaque' : 'Adicionado recentemente');
+  const eyebrow = h && picks[i].why;
 
   const recentMenu = (c) => ctx.channelMenu(c, { recent: true });
 
@@ -348,7 +370,7 @@ export default function Home({ ctx }) {
             </div>
             <div className="dots">
               {hero.map((_, k) => (
-                <button key={k} className={'dot' + (k === i ? ' on' : '')} onClick={() => setI(k)} aria-label={`Destaque ${k + 1}`} />
+                <button key={k} className={'dot' + (k === i ? ' on' : '')} onClick={() => go(k)} aria-label={`Destaque ${k + 1}`} />
               ))}
             </div>
           </div>
