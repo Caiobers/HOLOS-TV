@@ -42,8 +42,8 @@ import java.util.Locale;
 /**
  * Controles do player no celular e no tablet, iguais aos do iPhone/iPad (VlcPlayerViewController.swift): fechar no
  * alto à esquerda, velocidade e áudio/legendas à direita, −10 s / play / +10 s no centro, título e
- * barra de progresso embaixo. Toque mostra/esconde, toque duplo nas laterais pula 10 s; deslizar na metade esquerda
- * muda o brilho e, na direita, para baixo fecha.
+ * barra de progresso embaixo. Toque mostra/esconde, toque duplo nas laterais pula 10 s; deslizar na lateral
+ * esquerda muda o brilho, na direita o volume e, no centro, para baixo fecha.
  * Somem 4 s depois do último toque; com o vídeo pausado, ficam. Na TV quem cuida disso é o PlayerActivity.
  */
 @SuppressLint("ViewConstructor")
@@ -67,7 +67,7 @@ final class TouchControls extends FrameLayout {
     private final float dp;
 
     final FrameLayout controls;
-    final BrightnessGesture brightness;
+    final SideGesture brightness, volume;
     final ImageView playBtn;
     final View upCard;
     private final ProgressBar ring;
@@ -178,9 +178,12 @@ final class TouchControls extends FrameLayout {
         addView(controls, new LayoutParams(-1, -1));
 
         // A linha aparece sozinha: os controles saem de cena quando o gesto começa.
-        brightness = new BrightnessGesture(act, this::hideNow);
-        LayoutParams line = at(BrightnessGesture.WIDTH, BrightnessGesture.HEIGHT, Gravity.CENTER_VERTICAL | Gravity.START, 20, 0, 0, 0);
-        addView(brightness.line, line);
+        brightness = new SideGesture(SideGesture.Kind.BRIGHTNESS, act, this::hideNow);
+        volume = new SideGesture(SideGesture.Kind.VOLUME, act, this::hideNow);
+        LayoutParams left = at(SideGesture.WIDTH, SideGesture.HEIGHT, Gravity.CENTER_VERTICAL | Gravity.LEFT, 20, 0, 0, 0);
+        LayoutParams right = at(SideGesture.WIDTH, SideGesture.HEIGHT, Gravity.CENTER_VERTICAL | Gravity.RIGHT, 0, 0, 20, 0);
+        addView(brightness.line, left);
+        addView(volume.line, right);
 
         flash = text(17, true);
         flash.setAlpha(0);
@@ -197,8 +200,10 @@ final class TouchControls extends FrameLayout {
         ViewCompat.setOnApplyWindowInsetsListener(this, (v, in) -> {
             Insets s = in.getInsets(WindowInsetsCompat.Type.displayCutout() | WindowInsetsCompat.Type.systemBars());
             controls.setPadding(s.left, s.top, s.right, s.bottom);
-            line.leftMargin = s.left + px(20);
-            brightness.line.setLayoutParams(line);
+            left.leftMargin = s.left + px(20);
+            right.rightMargin = s.right + px(20);
+            brightness.line.setLayoutParams(left);
+            volume.line.setLayoutParams(right);
             return in;
         });
 
@@ -213,14 +218,15 @@ final class TouchControls extends FrameLayout {
                 return true;
             }
             @Override public boolean onFling(MotionEvent a, MotionEvent b, float vx, float vy) {
-                if (a == null || BrightnessGesture.owns(a.getX(), TouchControls.this) || b.getY() - a.getY() < px(80) || vy < px(500) || Math.abs(vx) > vy) return false;
+                if (a == null || SideGesture.owner(a.getX(), TouchControls.this) != null || b.getY() - a.getY() < px(80) || vy < px(500) || Math.abs(vx) > vy) return false;
                 host.close();
                 return true;
             }
         });
         setOnTouchListener((v, e) -> {
-            if (!brightness.onTouch(this, e)) return g.onTouchEvent(e);
-            // O toque virou brilho: o detector esquece dele, senão ainda contaria como toque ou deslizar.
+            // Os dois veem todo toque (sem atalho no "ou"): cada um só reage ao seu lado.
+            if (!(brightness.onTouch(this, e) | volume.onTouch(this, e))) return g.onTouchEvent(e);
+            // O toque virou brilho ou volume: o detector esquece dele, senão ainda contaria como toque ou deslizar.
             MotionEvent cancel = MotionEvent.obtain(e);
             cancel.setAction(MotionEvent.ACTION_CANCEL);
             g.onTouchEvent(cancel);
