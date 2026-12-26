@@ -50,6 +50,7 @@ import com.lumen.play.data.Media;
 import com.lumen.play.data.Store;
 import com.lumen.play.data.Sync;
 import com.lumen.play.design.Cards;
+import com.lumen.play.design.SideLine;
 import com.lumen.play.design.Theme;
 import com.lumen.play.util.Bg;
 import com.lumen.play.util.OnlineSubs;
@@ -389,10 +390,12 @@ public final class PlayerActivity extends Activity {
         root.addView(panelScroll, pnl);
 
         if (com.lumen.play.util.Device.isMobile(this)) {
-            light = new com.lumen.play.design.BrightnessLine(this, this::hideInfo);
-            FrameLayout.LayoutParams ll = new FrameLayout.LayoutParams(Theme.dp(48), Theme.dp(330), Gravity.START | Gravity.CENTER_VERTICAL);
-            ll.leftMargin = Theme.dp(68);
-            root.addView(light, ll);
+            sides = new SideLine[]{new SideLine(false, this, this::hideInfo), new SideLine(true, this, this::hideInfo)};
+            for (int i = 0; i < 2; i++) {
+                FrameLayout.LayoutParams ll = new FrameLayout.LayoutParams(Theme.dp(48), Theme.dp(330), (i == 0 ? Gravity.LEFT : Gravity.RIGHT) | Gravity.CENTER_VERTICAL);
+                ll.leftMargin = ll.rightMargin = Theme.dp(68);
+                root.addView(sides[i], ll);
+            }
         }
 
         setContentView(root);
@@ -1484,13 +1487,13 @@ public final class PlayerActivity extends Activity {
 
     // ---------- toque (celular/tablet) ----------
     // Toque: mostra/esconde as informações. Dois toques: à esquerda volta 10 s, à direita avança, no meio pausa.
-    // Metade esquerda: deslizar para cima/baixo muda o brilho (BrightnessLine).
-    // Ao vivo: na metade direita, deslizar para cima/baixo troca de canal e da esquerda para a direita abre o guia.
+    // Nas laterais, deslizar para cima/baixo muda o brilho (esquerda) ou o volume (direita): SideLine.
+    // Ao vivo: no centro, deslizar para cima/baixo troca de canal; da esquerda para a direita abre o guia.
     // Segurar: Áudio e legendas.
 
     private android.view.GestureDetector gestures;
-    private com.lumen.play.design.BrightnessLine light;
-    private boolean lightActive;
+    private SideLine[] sides;
+    private boolean sideActive;
 
     @Override
     public boolean dispatchTouchEvent(android.view.MotionEvent ev) {
@@ -1550,6 +1553,7 @@ public final class PlayerActivity extends Activity {
                 if (a == null || b == null) return false;
                 float dx = b.getX() - a.getX(), dy = b.getY() - a.getY();
                 if (Math.abs(dy) > Math.abs(dx) && Math.abs(dy) > Theme.dp(60)) {
+                    if (sides != null && !SideLine.center(a.getX(), getWindow().getDecorView().getWidth())) return false;
                     if (liveMode) zap(dy < 0 ? 1 : -1);
                     else if (dy < 0) showPanel();
                     else hideInfo();
@@ -1563,12 +1567,13 @@ public final class PlayerActivity extends Activity {
                 return false;
             }
         });
-        if (light != null) {
+        if (sides != null) {
             View d = getWindow().getDecorView();
-            if (light.onScreenTouch(ev, d.getWidth(), d.getHeight())) {
-                if (!lightActive) {
+            // Os dois veem todo toque (sem atalho no "ou"): cada um só reage ao seu lado.
+            if (sides[0].onScreenTouch(ev, d.getWidth(), d.getHeight()) | sides[1].onScreenTouch(ev, d.getWidth(), d.getHeight())) {
+                if (!sideActive) {
                     // O toque já tinha começado para os outros gestos: cancela (segurar, trocar de canal).
-                    lightActive = true;
+                    sideActive = true;
                     android.view.MotionEvent cancel = android.view.MotionEvent.obtain(ev);
                     cancel.setAction(android.view.MotionEvent.ACTION_CANCEL);
                     gestures.onTouchEvent(cancel);
@@ -1577,7 +1582,7 @@ public final class PlayerActivity extends Activity {
                 }
                 return true;
             }
-            lightActive = false;
+            sideActive = false;
         }
         // Botões que aparecem por cima (ex.: contagem do próximo episódio) recebem o toque normalmente.
         if (super.dispatchTouchEvent(ev) && ev.getActionMasked() != android.view.MotionEvent.ACTION_DOWN) return true;

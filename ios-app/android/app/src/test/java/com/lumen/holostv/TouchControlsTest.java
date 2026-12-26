@@ -8,6 +8,7 @@ import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
+import android.media.AudioManager;
 import android.os.SystemClock;
 import android.view.KeyEvent;
 import android.view.MotionEvent;
@@ -148,7 +149,7 @@ public class TouchControlsTest {
     @Test @Config(qualifiers = "w900dp-h411dp-land-xxhdpi") public void deslizarNaEsquerdaMudaSoOBrilho() throws Exception {
         open(false);
         shot("celular-deitado");
-        BrightnessGesture b = touch.brightness;
+        SideGesture b = touch.brightness;
         b.apply(0.4f);
         float x = touch.getWidth() * 0.25f, h = touch.getHeight();
         swipe(x, h * 0.7f, h * 0.4f);
@@ -170,11 +171,32 @@ public class TouchControlsTest {
         assertTrue(a.getWindow().getAttributes().screenBrightness > 0);
     }
 
-    @Test public void deslizarNaDireitaNaoMexeNoBrilho() {
+    @Test @Config(qualifiers = "w900dp-h411dp-land-xxhdpi") public void deslizarNaDireitaMudaSoOVolume() throws Exception {
         open(false);
+        AudioManager am = a.getSystemService(AudioManager.class);
+        int max = am.getStreamMaxVolume(AudioManager.STREAM_MUSIC);
+        am.setStreamVolume(AudioManager.STREAM_MUSIC, Math.round(max * 0.4f), 0);
         touch.brightness.apply(0.4f);
-        swipe(touch.getWidth() * 0.75f, touch.getHeight() * 0.7f, touch.getHeight() * 0.4f);
+        float x = touch.getWidth() * 0.75f, h = touch.getHeight();
+        swipe(x, h * 0.7f, h * 0.4f);
+        wait(400);
+        int up = am.getStreamVolume(AudioManager.STREAM_MUSIC);
+        assertTrue(up > max * 0.6f);
         assertEquals(0.4f, touch.brightness.value(), 0.001f);
+        assertEquals(0.55f, touch.volume.line.getAlpha(), 0.01f);
+        assertEquals(0f, touch.brightness.line.getAlpha(), 0.01f);
+        assertFalse(touch.controlsShown());
+        shot("celular-volume");
+        send(touch, MotionEvent.ACTION_UP, x, h * 0.4f, SystemClock.uptimeMillis());
+        wait(1200);
+        assertEquals(0f, touch.volume.line.getAlpha(), 0.01f);
+
+        swipe(x, h * 0.1f, h * 0.9f);
+        wait(400);
+        shot("celular-mudo");
+        send(touch, MotionEvent.ACTION_UP, x, h * 0.9f, SystemClock.uptimeMillis());
+        assertEquals(0, am.getStreamVolume(AudioManager.STREAM_MUSIC));
+        assertFalse("na direita, para baixo não fecha", a.isFinishing());
     }
 
     @Test @Config(qualifiers = "w1280dp-h800dp-land-xhdpi") public void tabletAoVivo() throws Exception {
@@ -183,9 +205,9 @@ public class TouchControlsTest {
         shot("tablet-ao-vivo");
     }
 
-    @Test public void deslizarParaBaixoNaDireitaFecha() {
+    @Test public void deslizarParaBaixoNoCentroFecha() {
         open(false);
-        float x = touch.getWidth() * 0.75f;
+        float x = touch.getWidth() * 0.5f;
         swipe(x, 500, 1220);
         send(touch, MotionEvent.ACTION_UP, x, 1220, SystemClock.uptimeMillis());
         assertTrue(a.isFinishing());
