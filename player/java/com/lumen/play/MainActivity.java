@@ -510,6 +510,7 @@ public final class MainActivity extends Activity implements Screen.Host, NavBar.
         }
 
         @Override public void onSynced(String deviceName, int changes) {
+            if (current instanceof SettingsScreen) ((SettingsScreen) current).lanSynced();
             if (changes <= 0) return;
             refreshAll();
             hint("Sincronizado com " + deviceName);

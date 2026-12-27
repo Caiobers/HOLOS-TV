@@ -323,12 +323,12 @@ function load() {
   localStorage.setItem(SK, JSON.stringify(v));
   return v;
 }
-let state = { ...load(), busy: false, msg: '' };
+let state = { ...load(), busy: false, msg: '', ok: false };
 const subs = new Set();
 function set(p, persist = true) {
   state = { ...state, ...p };
   if (persist) {
-    const { busy, msg, ...keep } = state;
+    const { busy, msg, ok, ...keep } = state;
     localStorage.setItem(SK, JSON.stringify(keep));
   }
   subs.forEach((f) => f());
@@ -339,6 +339,8 @@ export const useLanSync = () =>
     () => state,
   );
 export const lanState = () => state;
+/** Hora da última sincronização que deu certo, com qualquer TV pareada (0 = nunca). */
+export const lastSync = (tvs) => Math.max(0, ...Object.values(tvs || {}).map((t) => t.last || 0));
 export const setAuto = (on) => set({ auto: !!on });
 export function forgetTv(tvId) {
   const tvs = { ...state.tvs };
@@ -422,7 +424,7 @@ export function syncNow(host, { manual = false } = {}) {
         set({ msg: !Object.keys(state.tvs).length ? 'Nenhuma TV pareada ainda. Use "Localizar nova TV" logo abaixo.' : `A sincronização só funciona no app do ${deviceName}.` }, false);
       return { ...res, none: true };
     }
-    set({ busy: true, msg: manual ? 'Procurando a TV…' : '' }, false);
+    set({ busy: true, ok: false, msg: manual ? 'Procurando a TV…' : '' }, false);
     try {
       const found = (await findTvs(manual ? 3 : 2.5)).filter((t) => state.tvs[t.tvId]);
       if (!found.length) {
@@ -481,7 +483,7 @@ export function syncNow(host, { manual = false } = {}) {
         if (people.length) res.synced.push(now.name);
         else res.errors.push(`Nenhuma pessoa deste ${deviceName} tem o mesmo nome na ${now.name}. Toque em ⋯ ao lado da TV e escolha "Parear usuários".`);
       }
-      if (manual) set({ msg: res.synced.length ? 'Sincronizado com ' + res.synced.join(' e ') + '.' : res.errors.join(' · ') }, false);
+      if (manual) set({ ok: !!res.synced.length, msg: res.synced.length ? 'Sincronizado com ' + res.synced.join(' e ') + '.' : res.errors.join(' · ') }, false);
       return res;
     } catch (e) {
       if (manual) set({ msg: 'Não deu para sincronizar: ' + (e.message || e) }, false);

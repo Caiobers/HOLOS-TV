@@ -177,8 +177,7 @@ public final class SettingsScreen implements Screen {
                     + "Configurações › API e cole a \"Chave da API\" (v3). Fica só " + here("n") + ".");
             tmdbBtn.setText(key ? "Trocar chave" : "Adicionar chave");
         }
-        int paired = com.lumen.play.util.LanSync.devices(c).length();
-        if (paired > 0) setSub("sync", paired == 1 ? "1 aparelho pareado" : paired + " aparelhos pareados");
+        syncCard();
         Bg.run(() -> {
             int n = Db.get(c).hiddenList().size();
             String pin = Prefs.parentalOn(c) ? "PIN ligado" : "Conteúdo adulto";
@@ -1208,26 +1207,67 @@ public final class SettingsScreen implements Screen {
         lanEmpty = note(p, "Nenhum ainda.");
     }
 
+    /** Card da galeria: quando cada aparelho sincronizou ("iPhone há 2 h · iPad há 3 dias"). */
+    private void syncCard() {
+        org.json.JSONObject d = com.lumen.play.util.LanSync.devices(c);
+        java.util.List<String> ids = com.lumen.play.util.LanSync.byLast(d);
+        if (ids.isEmpty()) {
+            setSub("sync", "Com o iPhone e o iPad: Minha Lista e histórico iguais");
+            return;
+        }
+        StringBuilder sb = new StringBuilder();
+        for (String id : ids.subList(0, Math.min(2, ids.size()))) {
+            org.json.JSONObject o = d.optJSONObject(id);
+            long last = o.optLong("last");
+            if (sb.length() > 0) sb.append(" · ");
+            sb.append(o.optString("name", "iPad")).append(' ')
+                    .append(last > 0 ? com.lumen.play.util.LanSync.since(last, System.currentTimeMillis()) : "ainda não sincronizou");
+        }
+        if (ids.size() > 2) sb.append(" · mais ").append(ids.size() - 2);
+        setSub("sync", sb.toString());
+    }
+
+    /** Um aparelho acabou de sincronizar: atualiza as horas na tela, sem mexer no foco. */
+    public void lanSynced() {
+        syncCard();
+        if ("sync".equals(open)) loadLanSync();
+    }
+
     private void loadLanSync() {
         org.json.JSONObject d = com.lumen.play.util.LanSync.devices(c);
+        java.util.List<String> ids = com.lumen.play.util.LanSync.byLast(d);
+        View f = lanList.findFocus();
+        Object focused = f == null ? null : f.getTag();
         lanList.removeAllViews();
-        lanEmpty.setVisibility(d.length() == 0 ? View.VISIBLE : View.GONE);
-        setSub("sync", d.length() == 0 ? "Com o iPhone e o iPad: Minha Lista e histórico iguais"
-                : d.length() == 1 ? "1 aparelho pareado" : d.length() + " aparelhos pareados");
-        for (java.util.Iterator<String> it = d.keys(); it.hasNext(); ) {
-            String id = it.next();
+        lanEmpty.setVisibility(ids.isEmpty() ? View.VISIBLE : View.GONE);
+        syncCard();
+        for (String id : ids) {
             org.json.JSONObject o = d.optJSONObject(id);
-            if (o == null) continue;
             long last = o.optLong("last");
             String name = o.optString("name", "iPad");
-            GlassButton b = chip(name + "  ·  " + (last > 0 ? "sincronizado " + ago(last) : "ainda não sincronizou") + "  ·  OK esquece");
+            com.lumen.play.design.FocusCard b = new com.lumen.play.design.FocusCard(c, Theme.R_CARD);
+            b.setFill(0x14FFFFFF, 0xE62A2A30);
+            b.focusScale = 1.02f;
+            LinearLayout r = row();
+            r.setPadding(Theme.dp(20), Theme.dp(14), Theme.dp(20), Theme.dp(14));
+            LinearLayout tx = new LinearLayout(c);
+            tx.setOrientation(LinearLayout.VERTICAL);
+            tx.addView(Theme.text(c, name, Theme.T_HEADLINE, Theme.TEXT, Theme.BOLD));
+            tx.addView(Theme.text(c, last > 0 ? "Sincronizado pela última vez " + com.lumen.play.util.LanSync.since(last, System.currentTimeMillis())
+                    + " · " + com.lumen.play.util.LanSync.stamp(last) : "Ainda não sincronizou", Theme.T_BODY, Theme.TEXT2, Theme.MED), lp(-2, 3));
+            r.addView(tx, new LinearLayout.LayoutParams(0, -2, 1f));
+            r.addView(Theme.text(c, "OK esquece", Theme.T_CAPTION + 1, Theme.TEXT3, Theme.MED));
+            b.addView(r, new FrameLayout.LayoutParams(-1, -2));
+            b.setTag(id);
+            b.setContentDescription(name);
             b.setOnClickListener(v -> host.openPopup(new ConfirmScreen(c, host, "Esquecer " + name + "? Para sincronizar de novo, "
                     + "pareie outra vez com um código.", "Esquecer", () -> {
                 com.lumen.play.util.LanSync.forget(c, id);
                 loadLanSync();
                 host.hint(name + " esquecido.");
             })));
-            lanList.addView(b, lp(-2, lanList.getChildCount() == 0 ? 0 : 10));
+            lanList.addView(b, lp(-1, lanList.getChildCount() == 0 ? 0 : 10));
+            if (id.equals(focused)) b.requestFocus();
         }
     }
 

@@ -79,6 +79,42 @@ public final class LanSync {
         }
     }
 
+    /** Ids dos aparelhos pareados, do que sincronizou há menos tempo para o que está parado há mais. */
+    public static java.util.List<String> byLast(JSONObject d) {
+        java.util.List<String> ids = new java.util.ArrayList<>();
+        for (Iterator<String> it = d.keys(); it.hasNext(); ) {
+            String id = it.next();
+            if (d.optJSONObject(id) != null) ids.add(id);
+        }
+        ids.sort((a, b) -> Long.compare(d.optJSONObject(b).optLong("last"), d.optJSONObject(a).optLong("last")));
+        return ids;
+    }
+
+    /** "agora mesmo", "há 5 min", "há 3 h", "ontem", "há 3 dias": dias do calendário, como no iPhone/iPad (fmtSince). */
+    public static String since(long t, long now) {
+        long m = Math.floorDiv(now - t, 60_000L);
+        if (m < 2) return "agora mesmo";
+        if (m < 60) return "há " + m + " min";
+        long d = Math.round((midnight(now) - midnight(t)) / 86_400_000d);
+        if (d < 1) return "há " + m / 60 + " h";
+        return d == 1 ? "ontem" : "há " + d + " dias";
+    }
+
+    /** "24/12/2026 às 21:40" */
+    public static String stamp(long t) {
+        return new java.text.SimpleDateFormat("dd/MM/yyyy 'às' HH:mm", Locale.ROOT).format(new java.util.Date(t));
+    }
+
+    private static long midnight(long t) {
+        java.util.Calendar c = java.util.Calendar.getInstance();
+        c.setTimeInMillis(t);
+        c.set(java.util.Calendar.HOUR_OF_DAY, 0);
+        c.set(java.util.Calendar.MINUTE, 0);
+        c.set(java.util.Calendar.SECOND, 0);
+        c.set(java.util.Calendar.MILLISECOND, 0);
+        return c.getTimeInMillis();
+    }
+
     private static synchronized void saveDevices(Context c, JSONObject d) {
         sp(c).edit().putString("devices", d.toString()).apply();
     }
@@ -185,7 +221,8 @@ public final class LanSync {
             }
         }
         if (changes > 0) ContinueProvider.changed(c);
-        info.put("last", System.currentTimeMillis()).put("changes", changes);
+        // Sem ninguém em comum nada foi trocado: não conta como sincronizado (igual ao iPhone/iPad).
+        if (outPeople.length() > 0) info.put("last", System.currentTimeMillis()).put("changes", changes);
         JSONObject d = devices(c);
         if (d.has(dev)) {
             d.put(dev, info);

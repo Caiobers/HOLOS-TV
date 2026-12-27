@@ -3,11 +3,12 @@ import React, { useEffect, useState } from 'react';
 import { Avatar, Brand, Icon, Overlay, Pill, Spinner, Toggle, dialog, haptic, pickPhoto } from '../components/ui.jsx';
 import { AUDIO_LANGS, SUB_COLORS, SUB_SIZES } from '../lib/subs.js';
 import { NativePlayer, VlcPlayer, capabilities, isNativeIOS } from '../lib/player.js';
+import { fmtSince, fmtStamp } from '../lib/since.js';
 import { COLORS, REFRESH_CHOICES, fmtAgo, isFinished, newPerson } from '../lib/store.js';
 import { playLive, resume } from '../lib/actions.js';
 import { deviceName, isAndroidTouch } from '../lib/device.js';
 import { Leaving } from '../lib/leave.jsx';
-import { findTvs, forgetTv, lanState, pairFinish, pairStart, setAuto, setPersonMap, tvUserFor, useLanSync } from '../lib/lansync.js';
+import { findTvs, forgetTv, lanState, lastSync, pairFinish, pairStart, setAuto, setPersonMap, tvUserFor, useLanSync } from '../lib/lansync.js';
 
 function Row({ label, hint, children }) {
   return (
@@ -771,6 +772,18 @@ function LanSyncPanel({ ctx }) {
   const [pairMsg, setPairMsg] = useState('');
   const [finder, setFinder] = useState(false); // janela "Parear com uma TV" (como a de Transmitir)
   const tvs = Object.entries(st.tvs);
+  const last = lastSync(st.tvs);
+  // "há 5 min" continua certo com a tela aberta.
+  const [, tick] = useState(0);
+  useEffect(() => {
+    const t = setInterval(() => tick((n) => n + 1), 30000);
+    return () => clearInterval(t);
+  }, []);
+  // Deu certo: a linha da última vez já diz tudo. Não deu: o motivo aparece junto da última vez.
+  const syncHint = [
+    st.ok ? '' : st.msg,
+    last ? `Sincronizado com a TV pela última vez ${fmtSince(last)} · ${fmtStamp(last)}` : tvs.length ? 'Ainda não sincronizou com a TV.' : st.msg ? '' : 'Pareie uma TV primeiro.',
+  ].filter(Boolean);
   const search = async () => {
     setFinder(true);
     setPairMsg('');
@@ -862,7 +875,7 @@ function LanSyncPanel({ ctx }) {
           Minha Lista, Já assistidos, onde parou em cada título, joinhas e canais favoritos de cada pessoa ficam iguais aqui e no Holos TV da TV.
           Acontece sozinho quando os dois estão abertos na mesma rede Wi-Fi, só com TVs pareadas e com a mesma conta.
         </p>
-        <Row label="Sincronizar agora" hint={st.msg || (tvs.length ? '' : 'Pareie uma TV primeiro.')}>
+        <Row label="Sincronizar agora" hint={syncHint.map((t) => <div key={t}>{t}</div>)}>
           <Pill
             onClick={async () => {
               const r = await ctx.lanSync(true);
@@ -887,7 +900,9 @@ function LanSyncPanel({ ctx }) {
               <span className="tv-row-t">
                 <b>{tv.name}</b>
                 <span className={tv.err ? 'bad' : ''}>
-                  {tv.err ? tv.err : tv.last ? `Sincronizou ${fmtAgo(tv.last)}` : 'Ainda não sincronizou'} · {linked} de {ctx.people.length} pessoas
+                  {/* Com uma TV só, a hora já está em "Sincronizar agora". */}
+                  {tv.err ? `${tv.err} · ` : tvs.length < 2 ? '' : tv.last ? `Sincronizou ${fmtSince(tv.last)} · ` : 'Ainda não sincronizou · '}
+                  {linked} de {ctx.people.length} pessoas
                 </span>
               </span>
               <button className="tv-row-more" onClick={() => (haptic('light'), tvMenu(id, tv))} aria-label={`Opções de ${tv.name}`}>
@@ -1027,7 +1042,9 @@ function syncSub() {
   try {
     const v = JSON.parse(localStorage.getItem('holos.sync') || '{}');
     const n = Object.keys(v.tvs || {}).length;
-    return n ? (n === 1 ? '1 TV pareada' : `${n} TVs pareadas`) + (v.auto === false ? ' · só no botão' : ' · automático') : 'Minha Lista e histórico iguais na TV';
+    const last = lastSync(v.tvs);
+    const how = last ? ` · última vez ${fmtSince(last)}` : v.auto === false ? ' · só no botão' : ' · automático';
+    return n ? (n === 1 ? '1 TV pareada' : `${n} TVs pareadas`) + how : 'Minha Lista e histórico iguais na TV';
   } catch {
     return 'Minha Lista e histórico iguais na TV';
   }
