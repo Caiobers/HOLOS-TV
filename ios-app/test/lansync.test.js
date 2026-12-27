@@ -61,3 +61,18 @@ test('no iPhone as mensagens dizem iPhone', async () => {
   assert.match(L.lanState().msg, /Rede local/);
   tvOn = true;
 });
+
+test('TV fora do ar: a última vez que deu certo continua guardada', async () => {
+  tvOn = true;
+  const host = makeHost('Caio');
+  await L.syncNow(host, { manual: true });
+  const last = L.lastSync(L.lanState().tvs);
+  assert.ok(Date.now() - last < 5000);
+  assert.equal(L.lanState().ok, true);
+  tvOn = false;
+  await L.syncNow(host, { manual: true });
+  assert.equal(L.lanState().ok, false);
+  assert.match(L.lanState().msg, /Não achei a TV/);
+  assert.equal(L.lastSync(L.lanState().tvs), last);
+  assert.equal(L.lastSync({}), 0);
+});

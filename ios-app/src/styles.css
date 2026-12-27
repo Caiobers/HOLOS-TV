@@ -330,7 +330,7 @@ h2 { font-size: clamp(17px, 1.7vw, 22px); font-weight: 600; }
 .set-row { display: flex; justify-content: space-between; align-items: center; gap: 16px; padding: 12px 0; border-top: 1px solid rgba(255, 255, 255, 0.07); flex-wrap: wrap; }
 .set-row:first-of-type { border-top: 0; }
 .set-label { font-weight: 600; font-size: 16px; }
-.set-row .muted.small { word-break: break-all; }
+.set-row .muted.small { overflow-wrap: anywhere; }
 
 /* ---------- Diversos ---------- */
 .center-msg { text-align: center; padding: 60px 20px; color: var(--text2); display: flex; flex-direction: column; gap: 12px; align-items: center; }
