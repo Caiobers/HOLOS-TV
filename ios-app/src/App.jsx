@@ -243,6 +243,12 @@ export default function App() {
     ? {
         account,
         people,
+        setPhoto: (id, photo, photoAt) =>
+          setPeopleState((cur) => {
+            const next = cur.map((p) => (p.id === id && !(p.photoAt > photoAt) ? { ...p, photo, photoAt } : p));
+            S.setPeople(next);
+            return next;
+          }),
         read: (id) => (id === personId && pdataRef.current ? pdataRef.current : S.getPersonData(id)),
         write: (id, fn) => {
           if (id === personId) {
@@ -432,7 +438,7 @@ export default function App() {
       if (h.type === 'cat') d.pins = d.pins.filter((p) => !(p.kind === h.kind && p.id === h.id));
       return d;
     });
-    say(`${h.name} ocultado. Para mostrar de novo: Ajustes › Filtrar conteúdo`);
+    say(h.type === 'hero' ? `${h.name} saiu dos Destaques. Para voltar: Ajustes › Filtrar conteúdo` : `${h.name} ocultado. Para mostrar de novo: Ajustes › Filtrar conteúdo`);
   };
   const unhide = (h) =>
     update((d) => {
@@ -924,6 +930,8 @@ export default function App() {
     forgetCont,
     forgetIn,
     lanSync,
+    /** Mudou algo que sincroniza fora dos dados da pessoa (a foto): manda daqui a pouco. */
+    lanSoon: () => lanSoon.current && lanSoon.current(),
     markLive,
     markWatched,
     newEps,
@@ -974,6 +982,15 @@ export default function App() {
         ],
       });
     },
+    /** Segurar o destaque do Início: abre a página do título ou tira dos Destaques (Minha Lista não muda). */
+    heroMenu: (it) =>
+      setOptions({
+        title: it.name,
+        options: [
+          { label: it.type === 'series' ? 'Ir para Episódios' : 'Ir para Título', icon: 'info', onClick: () => ctx.open(it) },
+          { label: 'Remover dos Destaques', icon: 'trash', danger: true, onClick: () => hide({ kind: it.type, type: 'hero', id: it.id, name: it.name, ids: keysOf(it).map((k) => k.slice(it.type.length + 1)) }) },
+        ],
+      }),
     /** Segurar um canal: o mesmo menu em todas as telas. recent: também tira dos assistidos recentemente. */
     channelMenu: (c, { recent = false, onHide } = {}) => {
       const fav = pdata.favs.includes(c.id);

@@ -47,19 +47,33 @@ export function Art({ src, name, className = '', showName = true, wide = false, 
 export function useLongPress(onLong, ms = 550) {
   const t = useRef(0);
   const fired = useRef(false);
+  const from = useRef(null);
   const end = () => clearTimeout(t.current);
   return {
     handlers: {
-      onTouchStart: () => {
+      onTouchStart: (e) => {
         fired.current = false;
+        end();
+        from.current = e.touches[0] && { x: e.touches[0].clientX, y: e.touches[0].clientY };
         t.current = setTimeout(() => {
           fired.current = true;
           haptic('medium');
           onLong();
         }, ms);
       },
-      onTouchEnd: end,
-      onTouchMove: end,
+      // Soltar depois de segurar não é um toque: sem isto ele cairia no menu que acabou de abrir.
+      onTouchEnd: (e) => {
+        end();
+        if (!fired.current || !e.cancelable) return;
+        e.preventDefault();
+        fired.current = false;
+      },
+      onTouchCancel: end,
+      // O dedo parado treme alguns pontos: só cancela quando ele anda de verdade.
+      onTouchMove: (e) => {
+        const p = e.touches[0];
+        if (!p || !from.current || Math.hypot(p.clientX - from.current.x, p.clientY - from.current.y) > 10) end();
+      },
       onContextMenu: (e) => {
         e.preventDefault();
         fired.current = true;
@@ -93,7 +107,7 @@ export function Hold({ onLong, onClick, children, ...rest }) {
  * larga), mostra a capa nítida à direita sobre ela mesma ampliada e desfocada, como no app TV da Apple.
  * fit: a área tem o formato da imagem larga; se o servidor mandar uma capa em pé no lugar, usa esse mesmo modo.
  */
-export function HeroImage({ src, poster, name, className = '', fit = false }) {
+export function HeroImage({ src, poster, name, className = '', fit = false, onError }) {
   const [upright, setUpright] = useState('');
   if (!poster && src && upright === src) poster = src;
   if (poster)
@@ -104,14 +118,14 @@ export function HeroImage({ src, poster, name, className = '', fit = false }) {
       </div>
     );
   if (!src) return <div className={'art hero-wait ' + className} />;
-  return <SharpHero key={src} src={src} name={name} className={className} onUpright={fit ? () => setUpright(src) : undefined} />;
+  return <SharpHero key={src} src={src} name={name} className={className} onUpright={fit ? () => setUpright(src) : undefined} onError={onError} />;
 }
 
 /**
  * Capa larga em duas etapas: a versão média (quase sempre já no cache, aparece na hora) e por cima a
  * original do TMDB, que pesa alguns MB e aparece com um fade quando termina de chegar.
  */
-function SharpHero({ src, name, className, onUpright }) {
+function SharpHero({ src, name, className, onUpright, onError }) {
   const low = sharper(src, true, false);
   const high = sharper(src, true, true);
   const [ok, setOk] = useState(false);
@@ -119,7 +133,7 @@ function SharpHero({ src, name, className, onUpright }) {
   if (bad) return <Art src={src} name={name} className={className} showName={false} wide />;
   return (
     <div className={'art hero-sharp ' + className}>
-      <img src={low} alt="" decoding="async" onLoad={(e) => onUpright && e.target.naturalHeight > e.target.naturalWidth && onUpright()} onError={() => setBad(true)} />
+      <img src={low} alt="" decoding="async" onLoad={(e) => onUpright && e.target.naturalHeight > e.target.naturalWidth && onUpright()} onError={() => (setBad(true), onError && onError())} />
       {high !== low && <img className={'hs-high' + (ok ? ' on' : '')} src={high} alt={name || ''} decoding="async" onLoad={() => setOk(true)} />}
     </div>
   );

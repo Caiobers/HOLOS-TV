@@ -1,6 +1,6 @@
 import { asVersion, mergeVersions } from './versions.js';
 
-/** hidden: ocultos da pessoa ({kind, type:'cat'|'item', id}); somem das listas até reexibir em Ajustes. */
+/** hidden: ocultos da pessoa ({kind, type:'cat'|'item', id}); somem das listas até reexibir em Ajustes. 'hero' sai só dos Destaques. */
 export function indexCatalog(cat, hideAdult, isAdultCat, hidden = [], isAdultTitle = null, audioLang = '') {
   const blocked = new Set();
   const adult = new Set();
@@ -15,7 +15,7 @@ export function indexCatalog(cat, hideAdult, isAdultCat, hidden = [], isAdultTit
   }
   for (const h of hidden) {
     if (h.type === 'cat') blocked.add(h.kind + h.id);
-    else for (const id of h.ids || [h.id]) hiddenItems.add(h.kind + ':' + id);
+    else if (h.type !== 'hero') for (const id of h.ids || [h.id]) hiddenItems.add(h.kind + ':' + id);
   }
   const k = (it) => (it.type === 'live' ? 'live' : it.type);
   // Com o controle ligado, some também o filme adulto que o provedor repete em "Lançamentos"/"Todos"

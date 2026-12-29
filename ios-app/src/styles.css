@@ -37,6 +37,7 @@ body {
   user-select: none;
   -webkit-touch-callout: none;
 }
+img { -webkit-user-drag: none; } /* segurar uma imagem não a levanta para arrastar */
 input { -webkit-user-select: text; user-select: text; }
 button { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; }
 h1, h2, h3 { margin: 0; letter-spacing: -0.02em; }
@@ -1130,6 +1131,21 @@ html.tv [tabindex], html.tv button { scroll-margin: 140px 56px 48px; }
 .pp-plus { width: 84px; height: 84px; border-radius: 50%; display: grid; place-items: center; font-size: 34px; font-weight: 300; background: rgba(255, 255, 255, 0.08); border: 1px dashed rgba(255, 255, 255, 0.28); color: rgba(255, 255, 255, 0.75); }
 .pp-edit { display: flex; gap: 20px; align-items: center; margin-top: 16px; padding: 18px; border-radius: 20px; background: rgba(255, 255, 255, 0.06); border: 1px solid rgba(255, 255, 255, 0.08); animation: fade var(--dur) var(--out); }
 .pp-edit .me-actions { margin-top: 12px; }
+/* iPhone: gaveta de edição da pessoa */
+.person-sheet { gap: 16px; }
+.ps-photo { align-self: center; margin-top: 6px; }
+.ps-photo .avatar { width: 112px; height: 112px; font-size: 46px; }
+.ps-links { display: flex; justify-content: center; gap: 22px; margin-top: -6px; }
+.ps-links button { background: none; padding: 6px 4px; font-size: 15px; font-weight: 600; color: #fff; }
+.ps-links .danger { color: #ff453a; }
+.ps-field { display: flex; align-items: center; gap: 14px; padding: 14px 18px; border-radius: 18px; background: rgba(255, 255, 255, 0.08); }
+.ps-field > span { font-size: 15px; font-weight: 600; color: var(--text2); flex: none; }
+.ps-field input { flex: 1; min-width: 0; background: none; border: 0; outline: 0; padding: 0; color: #fff; font: inherit; font-size: 17px; font-weight: 600; text-align: right; }
+.ps-field.col { flex-direction: column; align-items: stretch; }
+.ps-colors { display: flex; justify-content: space-between; padding: 2px 2px 4px; }
+.ps-ok { text-align: center; border-radius: 18px; }
+.ps-ok:disabled { opacity: 0.4; }
+.person-sheet .opt.cancel.danger { color: #ff453a; }
 /* Assinatura no fim de Início, Minha Lista e Ajustes (igual à de "Quem está assistindo?") */
 .page-brand { text-align: center; font-size: 12px; font-weight: 700; letter-spacing: 0.32em; color: rgba(255, 255, 255, 0.28); padding: 36px 0 8px; pointer-events: none; }
 
@@ -1336,6 +1352,7 @@ html.tv [tabindex], html.tv button { scroll-margin: 140px 56px 48px; }
   transform-origin: 60px 0; animation: sp-in 220ms var(--out);
 }
 .sp-menu.up { top: auto; bottom: calc(100% + 10px); transform-origin: 60px 100%; }
+@media (min-width: 761px) { .sp-menu.end { left: auto; right: 0; } }
 /* Versão do título (4K, Legendado…): o nome do servidor quebra a linha em vez de sumir. */
 .ver-row { display: flex; margin: 4px 0; }
 .ver-row .sp-text .small { overflow-wrap: anywhere; }

@@ -141,6 +141,25 @@ export function merge(a, b) {
   return out;
 }
 
+/**
+ * Foto de perfil: vale a trocada (ou removida) por último. Foto de antes da sincronização não tem data e conta como 2;
+ * a que vem embutida no app da TV conta como 1, então a escolhida à mão ganha dela. Empate com fotos diferentes: fica a
+ * mesma nos dois lados (a maior na ordem do texto). Igual ao LanSync.java.
+ */
+const okPhoto = (d) => typeof d === 'string' && (d === '' || (/^data:image\/(jpeg|png|webp);base64,/.test(d) && d.length < 400000));
+export const photoDoc = (p) => ({ at: p.photoAt || (p.photo ? 2 : 0), data: p.photo || '' });
+export function newerPhoto(mine, theirs) {
+  if (!theirs || !okPhoto(theirs.data) || !(theirs.at > 0) || theirs.data === mine.data) return false;
+  return theirs.at > mine.at || (theirs.at === mine.at && theirs.data > mine.data);
+}
+/** Guarda a foto que chegou, se for a mais nova. Relógio adiantado no outro lado não pode travar a foto no futuro. */
+function takePhoto(host, id, theirs) {
+  const me = host.people.find((x) => x.id === id);
+  if (!host.setPhoto || !me || !newerPhoto(photoDoc(me), theirs)) return false;
+  host.setPhoto(id, theirs.data, Math.min(theirs.at, Date.now()));
+  return true;
+}
+
 /** Dados da pessoa no iPad → documento de sincronização. */
 export function toDoc(p) {
   const list = {};
@@ -523,7 +542,10 @@ export function answer(path, body, { busy = false } = {}) {
   for (const p of inp.people || []) {
     const mine = host.people.find((x) => x.id === p.tv);
     if (!mine || (peer.map || {})[mine.id] === '') continue; // desligada aqui em "Parear usuários"
-    people.push({ tv: mine.id, doc: merge(toDoc(host.read(mine.id)), p.doc) });
+    // A foto só volta se a daqui for a mais nova; versão antiga do app não manda nem recebe.
+    const photo = p.photo && newerPhoto(p.photo, photoDoc(mine)) ? { photo: photoDoc(mine) } : {};
+    people.push({ tv: mine.id, doc: merge(toDoc(host.read(mine.id)), p.doc), ...photo });
+    if (p.photo) takePhoto(host, mine.id, p.photo);
     host.write(mine.id, (cur) => applyDoc(cur, merge(toDoc(cur), p.doc)));
   }
   set({ tvs: { ...state.tvs, [dev]: { ...peer, people: inp.from || peer.people, err: '', last: people.length ? Date.now() : peer.last } } });
@@ -611,7 +633,7 @@ export function syncNow(host, { manual = false } = {}) {
           const u = tvUserFor(tv, p);
           if (!u || used.has(u)) continue;
           used.add(u);
-          people.push({ tv: u, name: p.name, pid: p.id, doc: toDoc(host.read(p.id)) });
+          people.push({ tv: u, name: p.name, pid: p.id, doc: toDoc(host.read(p.id)), photo: photoDoc(p) });
         }
         if (manual) set({ msg: 'Sincronizando com ' + tv.name + '…' }, false);
         const payload = JSON.stringify({ people: people.map(({ pid, ...x }) => x), ...(isPeer(tv) ? { from: peopleOf(host), manual } : {}) });
@@ -646,6 +668,7 @@ export function syncNow(host, { manual = false } = {}) {
           if (!mine) continue;
           // Junta de novo com o que mudou aqui enquanto o outro respondia.
           host.write(mine.pid, (cur) => applyDoc(cur, merge(toDoc(cur), o.doc)));
+          if (o.photo) takePhoto(host, mine.pid, o.photo);
         }
         if (people.length) now.last = Date.now();
         now.err = '';

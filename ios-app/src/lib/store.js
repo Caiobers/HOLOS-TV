@@ -1,6 +1,7 @@
 // Estado local: conta Xtream, pessoas (Caio/Luana) e, por pessoa, Minha Lista, histórico
 // (Continuar Assistindo / Já assistidos), joinhas e canais favoritos. Espelha Users/Db do Android.
 import { fmtDur } from './durations.js';
+export { sharper } from './art.js';
 
 const K = 'holos.';
 
@@ -49,7 +50,7 @@ export const setPrefs = (p) => {
 };
 
 // pins: categorias fixadas no Início [{kind:'movie'|'series'|'live', id, name}]
-// hidden: ocultos [{kind:'movie'|'series'|'live', type:'cat'|'item', id, name}]
+// hidden: ocultos [{kind:'movie'|'series'|'live', type:'cat'|'item'|'hero' (só dos Destaques), id, name}]
 // art: capas melhores da Minha Lista { 'movie:1': {img, wide, at} }
 const blank = () => ({ myList: [], history: {}, ratings: {}, favs: [], pins: [], hidden: [], art: {} });
 export const getPersonData = (id) => ({ ...blank(), ...read('p.' + id, {}) });
@@ -66,19 +67,6 @@ export function isFinished(h) {
   if (h.done != null) return !!h.done;
   if (!h.dur) return false;
   return (seenPct > 0 && (h.pos / h.dur) * 100 >= seenPct) || h.dur - h.pos < 90;
-}
-
-/** Capa do TMDB num tamanho melhor (as listas costumam mandar w185/w300). */
-export function sharper(url, wide = false, hq = false) {
-  if (!url) return url;
-  const m = url.match(/image\.tmdb\.org\/t\/p\/([^/]+)\//);
-  if (!m) return url;
-  const pick = hq ? 'original' : wide ? 'w780' : 'w500';
-  const cur = m[1];
-  if (cur === 'original') return url;
-  const cw = parseInt(cur.slice(1), 10);
-  if (!hq && cw >= parseInt(pick.slice(1), 10)) return url;
-  return url.replace('/t/p/' + cur + '/', '/t/p/' + pick + '/');
 }
 
 export function fmtLeft(h) {

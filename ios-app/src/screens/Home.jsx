@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Art, Brand, Card, HeroImage, heroPick, ChannelCard, EmptyCard, Icon, RoundButton, SeeAll, Shelf, dialog } from '../components/ui.jsx';
+import { Art, Brand, Card, HeroImage, ChannelCard, EmptyCard, Icon, RoundButton, SeeAll, Shelf, dialog, useLongPress } from '../components/ui.jsx';
 import { byRecent, epName, playLive, recentChannels, resume } from '../lib/actions.js';
 import { fmtLeft } from '../lib/store.js';
 import { myListKeys } from '../lib/mylist.js';
@@ -7,6 +7,7 @@ import { artOf, groupOf, inCategory, keysOf, uniqTitles } from '../lib/versions.
 import { isPhone } from '../lib/device.js';
 import { useRecs } from '../lib/useRecs.js';
 import { heroGroups, heroKey, heroSeeds, pickHero } from '../lib/hero.js';
+import { wideStore } from '../lib/herowide.js';
 import { isReleaseCat } from '../lib/xtream.js';
 import CategoryPicker from './CategoryPicker.jsx';
 import Organize from './Organize.jsx';
@@ -16,25 +17,8 @@ import Organize from './Organize.jsx';
  * Continuar Assistindo, Minhas Séries, Meus Filmes, Recomendados para a pessoa, adicionados recentemente, categorias fixadas (★),
  * Adicionar categoria, Canais Favoritos e Canais Assistidos Recentemente.
  */
-// Arte do destaque: a mesma de alta resolução da página do título (get_vod_info / get_series_info).
-const heroArt = new Map();
-async function loadHeroArt(api, it) {
-  const key = it.type + ':' + it.id;
-  if (heroArt.has(key)) return heroArt.get(key);
-  heroArt.set(key, null);
-  try {
-    const o = it.type === 'series' ? await api.seriesInfo(it.id) : await api.vodInfo(it.id);
-    const info = (o && o.info) || {};
-    const back =
-      (Array.isArray(info.backdrop_path) && info.backdrop_path[0]) ||
-      (it.type === 'series' ? it.backdrop || info.cover : info.cover_big || info.movie_image) ||
-      null;
-    heroArt.set(key, back);
-    return back;
-  } catch {
-    return null;
-  }
-}
+// Imagem larga de cada destaque (lib/herowide.js): fica no módulo para não procurar de novo ao trocar de aba.
+const wides = wideStore();
 
 const seeds = heroSeeds();
 // Fica no módulo para valer também quando o app sai e volta em outra aba.
@@ -56,6 +40,7 @@ export default function Home({ ctx }) {
   useEffect(() => {
     const vis = () => {
       if (seeds.get() === seed) return;
+      wides.retry();
       setCur(null);
       setSeed(seeds.get());
     };
@@ -63,6 +48,10 @@ export default function Home({ ctx }) {
     return () => document.removeEventListener('visibilitychange', vis);
   }, [seed]);
   const [cur, setCur] = useState(null); // chave do título na tela; null = o primeiro
+  const tmdbKey = ctx.prefs.tmdbKey || '';
+  const [, bump] = useState(0); // achou uma imagem larga: desenha de novo
+  const [miss, setMiss] = useState(0); // um título não tem: outro entra no lugar dele
+  const wideOf = (it) => wides.get(it, artOf(pdata, it), tmdbKey);
   const recKeys = recs.items.map(heroKey).join();
   const picks = useMemo(() => {
     const relCats = new Set(cat.cats.movie.filter((c) => isReleaseCat(c.name)).map((c) => c.id));
@@ -72,8 +61,13 @@ export default function Home({ ctx }) {
       ...(rel.length ? rel : recentMovies).map((it) => ({ it, why: rel.length ? 'Lançamento' : 'Adicionado recentemente' })),
       ...recentSeries.map((it) => ({ it, why: 'Adicionada recentemente' })),
     ];
-    return pickHero(heroGroups({ news, mine, recs: recs.items, fresh, person: ctx.person.name }), seed + '|' + ctx.person.id, cur);
-  }, [cat, pdata.myList, pdata.art, ctx.newEps, recKeys, ctx.person, seed]);
+    // Fora do sorteio: os removidos dos Destaques (segurar › Remover) e os que não têm imagem larga. Se nenhum
+    // tiver, volta a valer a capa, que então ocupa a largura toda.
+    const off = new Set(pdata.hidden.filter((x) => x.type === 'hero').flatMap((x) => (x.ids || [x.id]).map((id) => x.kind + ':' + id)));
+    const groups = heroGroups({ news, mine, recs: recs.items, fresh, person: ctx.person.name }).map((g) => g.filter(({ it }) => !keysOf(it).some((k) => off.has(k))));
+    const large = groups.map((g) => g.filter(({ it }) => wideOf(it) !== ''));
+    return pickHero(large.some((g) => g.length) ? large : groups, seed + '|' + ctx.person.id, cur);
+  }, [cat, pdata.myList, pdata.art, pdata.hidden, ctx.newEps, recKeys, ctx.person, seed, miss]);
   const hero = useMemo(() => picks.map((x) => x.it), [picks]);
 
   const at = cur ? hero.findIndex((x) => heroKey(x) === cur) : 0;
@@ -92,12 +86,18 @@ export default function Home({ ctx }) {
 
   // Deslizar o destaque para o lado: próximo / anterior. Tocar na arte abre a página do título.
   const swipe = React.useRef(null);
+  const hold = useLongPress(() => h && ctx.heroMenu(h));
   const heroTouch = {
     onTouchStart: (e) => {
+      if (!e.target.closest('button')) hold.handlers.onTouchStart(e);
       const t = e.touches[0];
       swipe.current = { x: t.clientX, y: t.clientY, moved: false };
     },
+    onTouchMove: hold.handlers.onTouchMove,
+    onTouchCancel: hold.handlers.onTouchCancel,
+    onContextMenu: hold.handlers.onContextMenu,
     onTouchEnd: (e) => {
+      hold.handlers.onTouchEnd(e);
       const s0 = swipe.current;
       if (!s0 || hero.length < 2) return;
       const t = e.changedTouches[0];
@@ -108,14 +108,14 @@ export default function Home({ ctx }) {
         go(i + (dx < 0 ? 1 : -1));
       }
     },
-    onClick: (e) => {
+    onClick: hold.wrap((e) => {
       if (swipe.current && swipe.current.moved) {
         swipe.current = null;
         return;
       }
       if (e.target.closest('button')) return;
       if (h) ctx.open(h);
-    },
+    }),
   };
 
   // iPhone: no topo da página nada escurece a imagem do destaque; depois que ela passa, as fileiras somem
@@ -144,15 +144,23 @@ export default function Home({ ctx }) {
     })
     .filter((p) => p.items.length);
   const h = hero[i];
-  const [, bump] = useState(0);
   useEffect(() => {
-    if (!hero.length) return;
-    // Carrega a arte do atual e do próximo, para a troca já vir nítida.
-    [h, hero[(i + 1) % hero.length]].filter(Boolean).forEach((it) => {
-      if (!heroArt.has(it.type + ':' + it.id)) loadHeroArt(ctx.api, it).then((b) => b && bump((n) => n + 1));
-    });
-  }, [hero, i]);
-  const hPick = h ? heroPick(artOf(pdata, h), heroArt.get(h.type + ':' + h.id) || h.backdrop, h.img) : null;
+    // Procura a imagem larga do título na tela e, um por vez, a dos seguintes: a troca já vem nítida.
+    let alive = true;
+    (async () => {
+      for (let n = 0; n < hero.length && alive; n++) {
+        const it = hero[(i + n) % hero.length];
+        const art = artOf(pdata, it);
+        if (wides.get(it, art, tmdbKey) !== undefined) continue;
+        const url = await wides.load({ api: ctx.api, it, art, tmdbKey, order: ctx.prefs.artOrder });
+        if (alive) (url ? bump : setMiss)((x) => x + 1);
+      }
+    })();
+    return () => (alive = false);
+  }, [hero, shown, tmdbKey]);
+  const wide = h && wideOf(h);
+  const hArt = h && artOf(pdata, h);
+  const hSrc = h && (wide === undefined ? '' : wide || (hArt && hArt.img) || h.img);
   const eyebrow = h && picks[i].why;
 
   const recentMenu = (c) => ctx.channelMenu(c, { recent: true });
@@ -360,7 +368,13 @@ export default function Home({ ctx }) {
     <div className="page home">
       {h && (
         <section className="hero" {...heroTouch}>
-          <HeroImage key={h.type + h.id} {...hPick} name={h.name} className="hero-bg" fit={isPhone} />
+          <HeroImage
+            key={h.type + h.id}
+            src={hSrc}
+            name={h.name}
+            className="hero-bg"
+            onError={() => wide && (wides.drop(h), bump((x) => x + 1))}
+          />
           <div className="hero-shade" />
           <div className="hero-info">
             <div className="eyebrow">{eyebrow}</div>

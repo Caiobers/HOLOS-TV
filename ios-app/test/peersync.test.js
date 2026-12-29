@@ -143,6 +143,35 @@ test('assinatura errada, conta trocada e relógio muito diferente são recusados
   a.account = account;
 });
 
+test('foto de perfil: vale a mais nova, inclusive removida; versão antiga continua funcionando', async () => {
+  const J = 'data:image/jpeg;base64,';
+  for (const h of [a, b])
+    h.setPhoto = (id, photo, photoAt) => (h.people = h.people.map((p) => (p.id === id ? { ...p, photo, photoAt } : p)));
+  const of = (h, name) => h.people.find((p) => p.name === name);
+  const put = (h, name, photo, at) => h.setPhoto(of(h, name).id, photo, at);
+  const go = async () => (assert.deepEqual((await A.syncNow(a, { manual: true })).errors, []), await B.syncNow(b, { manual: true }));
+  put(a, 'Caio', J + 'AA', 1000); // daqui para lá
+  put(b, 'Luana', J + 'BB', 1000); // de lá para cá
+  await A.syncNow(a, { manual: true });
+  assert.equal(of(b, 'Caio').photo, J + 'AA');
+  assert.equal(of(a, 'Luana').photo, J + 'BB');
+  put(b, 'Caio', '', 2000); // removida depois
+  await go();
+  assert.equal(of(a, 'Caio').photo, '');
+  put(a, 'Luana', J + 'ZZ', undefined); // fotos de antes desta versão, diferentes: ficam iguais
+  put(b, 'Luana', J + 'YY', undefined);
+  await go();
+  assert.equal(of(a, 'Luana').photo, J + 'ZZ');
+  assert.equal(of(b, 'Luana').photo, J + 'ZZ');
+  put(a, 'Luana', 'https://x/y.png', 9e12); // só imagem embutida entra
+  await A.syncNow(a, { manual: true });
+  assert.equal(of(b, 'Luana').photo, J + 'ZZ');
+  delete b.setPhoto;
+  put(a, 'Luana', J + 'CC', 5000);
+  assert.deepEqual((await A.syncNow(a, { manual: true })).errors, []);
+  assert.equal(of(b, 'Luana').photo, J + 'ZZ');
+});
+
 test('fora da rede e esquecido: as mensagens falam do aparelho, não da TV', async () => {
   down = true;
   await A.syncNow(a, { manual: true });

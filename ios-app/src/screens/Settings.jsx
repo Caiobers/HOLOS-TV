@@ -1,14 +1,15 @@
 import { AUTO_DL, autoDlMode } from '../lib/autodl.js';
 import { ART_SOURCES, findArt } from '../lib/art.js';
 import React, { useEffect, useState } from 'react';
-import { Avatar, Brand, Icon, Overlay, Pill, Spinner, Toggle, dialog, haptic, pickPhoto } from '../components/ui.jsx';
+import { Avatar, Brand, Icon, Overlay, Pill, Sheet, Spinner, Toggle, dialog, haptic, pickPhoto } from '../components/ui.jsx';
+import PillMenu from '../components/PillMenu.jsx';
 import { AUDIO_LANGS, SUB_COLORS, SUB_SIZES } from '../lib/subs.js';
 import { NativePlayer, VlcPlayer, capabilities, isNativeAndroid, isNativeIOS } from '../lib/player.js';
 import { fmtSince, fmtStamp } from '../lib/since.js';
 import { COLORS, REFRESH_CHOICES, accountKey, fmtAgo, getPersonData, isFinished, newPerson } from '../lib/store.js';
 import { applyRestore, backupName, makeBackup, planRestore, readBackup } from '../lib/backup.js';
 import { playLive, resume } from '../lib/actions.js';
-import { deviceName, isAndroidTouch } from '../lib/device.js';
+import { deviceName, isAndroidTouch, isPhone } from '../lib/device.js';
 import { Leaving } from '../lib/leave.jsx';
 import { sha256, findTvs, forgetTv, isPeer, lanState, lastSync, pairFinish, pairStart, setAuto, setPersonMap, showForPairing, tvUserFor, useLanSync } from '../lib/lansync.js';
 
@@ -57,9 +58,76 @@ async function askPin(msg) {
   return p.replace(/\D/g, '').slice(0, 4);
 }
 
+/**
+ * iPhone: gaveta para editar uma pessoa (ou criar, sem id), com tudo numa tela só. Quem já existe fica salvo ao
+ * fechar, de qualquer jeito; a pessoa nova só entra ao tocar em Criar.
+ */
+function PersonSheet({ person, color, onSave, onDelete, onClose }) {
+  const isNew = !person.id;
+  const [d, setD] = useState({ name: person.name || '', color: person.color || color, photo: person.photo || '' });
+  const set = (patch) => setD((x) => ({ ...x, ...patch }));
+  const pick = async () => {
+    const photo = await pickPhoto();
+    if (photo) set({ photo });
+  };
+  const changed = d.name.trim() !== person.name || d.color !== person.color || d.photo !== (person.photo || '');
+  const done = () => {
+    if (!isNew && changed) onSave(d);
+    onClose();
+  };
+  const create = () => {
+    if (!d.name.trim()) return;
+    haptic('success');
+    onSave(d);
+    onClose();
+  };
+  return (
+    <Sheet title={isNew ? 'Nova pessoa' : 'Editar perfil'} className="person-sheet" onClose={done}>
+      <button className="me-photo ps-photo" onClick={pick} aria-label={d.photo ? 'Trocar foto' : 'Escolher foto'}>
+        <Avatar p={{ name: d.name.trim() || '+', color: d.color, photo: d.photo }} className="avatar" />
+        <span className="me-cam"><Icon name="photo" size={15} /></span>
+      </button>
+      <div className="ps-links">
+        <button onClick={pick}>{d.photo ? 'Trocar foto' : 'Escolher foto'}</button>
+        {d.photo && <button className="danger" onClick={() => (haptic('light'), set({ photo: '' }))}>Remover foto</button>}
+      </div>
+      <label className="ps-field">
+        <span>Nome</span>
+        <input
+          value={d.name}
+          maxLength={24}
+          placeholder="Como vai aparecer no app"
+          autoCapitalize="words"
+          autoCorrect="off"
+          enterKeyHint="done"
+          onChange={(e) => set({ name: e.target.value })}
+          onKeyDown={(e) => e.key === 'Enter' && e.target.blur()}
+        />
+      </label>
+      <div className="ps-field col">
+        <span>Cor</span>
+        <div className="ps-colors">
+          {COLORS.map((c) => (
+            <button key={c} className={'swatch' + (d.color === c ? ' on' : '')} style={{ background: c }} onClick={() => (haptic('light'), set({ color: c }))} aria-label="Cor" aria-pressed={d.color === c} />
+          ))}
+        </div>
+      </div>
+      <button className="opt strong ps-ok" disabled={isNew && !d.name.trim()} onClick={isNew ? create : () => (haptic('light'), done())}>
+        {isNew ? 'Criar' : 'Concluído'}
+      </button>
+      {onDelete && (
+        <button className="opt cancel danger" onClick={() => (onClose(), onDelete())}>
+          Excluir perfil
+        </button>
+      )}
+    </Sheet>
+  );
+}
+
 function People({ ctx }) {
   const { people, setPeople } = ctx;
-  const setPhoto = (p, photo) => setPeople(people.map((x) => (x.id === p.id ? { ...x, photo } : x)));
+  // photoAt: quando a foto mudou; na sincronização vale a mais nova (lib/lansync.js).
+  const setPhoto = (p, photo) => (setPeople(people.map((x) => (x.id === p.id ? { ...x, photo, photoAt: Date.now() } : x))), ctx.lanSoon());
   // Trocar foto: sem foto, abre a galeria direto; com foto, pergunta "Escolher outra foto" ou "Remover foto".
   const photoMenu = async (p) => {
     const pick = async () => {
@@ -88,7 +156,20 @@ function People({ ctx }) {
     setSelId(me.id);
     if (p.id === me.id) ctx.switchPerson();
   };
+  const [form, setForm] = useState(null); // iPhone: a gaveta de edição; {} = pessoa nova
+  const save = (p, d) => {
+    const { name, color, photo } = d;
+    const patch = { name: name.trim() || p.name, color, ...(photo !== (p.photo || '') ? { photo, photoAt: Date.now() } : {}) };
+    if (p.id) edit(p, patch);
+    else {
+      const np = { ...newPerson(people, name), ...patch };
+      setPeople([...people, np]);
+      ctx.say(`${np.name}: perfil criado. Troque pelo avatar no canto superior esquerdo.`);
+    }
+    if ('photo' in patch) ctx.lanSoon();
+  };
   const create = async () => {
+    if (isPhone) return haptic('light'), setForm({});
     const n = await dialog.prompt('Nome da nova pessoa', { maxLength: 24, ok: 'Criar' });
     if (!n || !n.trim()) return;
     const np = newPerson(people, n);
@@ -98,10 +179,14 @@ function People({ ctx }) {
   };
   return (
     <Panel title="Quem está assistindo">
-      <p className="muted small">Toque numa pessoa para editar. Segure o avatar do topo por 1,5 s para voltar à tela de escolha.</p>
+      <p className="muted small">Toque numa pessoa para editar. A foto acompanha a sincronização com os outros aparelhos. Segure o avatar do topo por 1,5 s para voltar à tela de escolha.</p>
       <div className="pp-row">
         {people.map((p) => (
-          <button key={p.id} className={'pp-tile' + (p.id === sel.id ? ' on' : '')} onClick={() => (haptic('light'), setSelId(p.id))}>
+          <button
+            key={p.id}
+            className={'pp-tile' + (p.id === (isPhone ? me.id : sel.id) ? ' on' : '')}
+            onClick={() => (haptic('light'), isPhone ? setForm(p) : setSelId(p.id))}
+          >
             <span className="pp-av">
               <Avatar p={p} className="avatar" />
             </span>
@@ -115,33 +200,45 @@ function People({ ctx }) {
           <span className="pp-now off"> </span>
         </button>
       </div>
-      <div key={sel.id} className="pp-edit">
-        <button className="me-photo" onClick={() => photoMenu(sel)} aria-label="Trocar foto">
-          <Avatar p={sel} className="avatar" />
-          <span className="me-cam"><Icon name="photo" size={15} /></span>
-        </button>
-        <div className="me-info">
-          <div className="me-name">{sel.name}</div>
-          <div className="swatches">
-            {COLORS.map((c) => (
-              <button key={c} className={'swatch' + (sel.color === c ? ' on' : '')} style={{ background: c }} onClick={() => (haptic('light'), edit(sel, { color: c }))} aria-label="Cor" />
-            ))}
-          </div>
-          <div className="row-gap wrap me-actions">
-            <Pill onClick={() => rename(sel)}>Editar nome</Pill>
-            <Pill onClick={() => photoMenu(sel)}>{sel.photo ? 'Trocar foto' : 'Escolher foto'}</Pill>
-            {people.length > 1 && (
-              <button className="pill danger-pill" onClick={() => remove(sel)}>Excluir</button>
-            )}
+      {!isPhone && (
+        <div key={sel.id} className="pp-edit">
+          <button className="me-photo" onClick={() => photoMenu(sel)} aria-label="Trocar foto">
+            <Avatar p={sel} className="avatar" />
+            <span className="me-cam"><Icon name="photo" size={15} /></span>
+          </button>
+          <div className="me-info">
+            <div className="me-name">{sel.name}</div>
+            <div className="swatches">
+              {COLORS.map((c) => (
+                <button key={c} className={'swatch' + (sel.color === c ? ' on' : '')} style={{ background: c }} onClick={() => (haptic('light'), edit(sel, { color: c }))} aria-label="Cor" />
+              ))}
+            </div>
+            <div className="row-gap wrap me-actions">
+              <Pill onClick={() => rename(sel)}>Editar nome</Pill>
+              <Pill onClick={() => photoMenu(sel)}>{sel.photo ? 'Trocar foto' : 'Escolher foto'}</Pill>
+              {people.length > 1 && (
+                <button className="pill danger-pill" onClick={() => remove(sel)}>Excluir</button>
+              )}
+            </div>
           </div>
         </div>
-      </div>
+      )}
+      {form && (
+        <PersonSheet
+          person={form}
+          color={COLORS[people.length % COLORS.length]}
+          onSave={(d) => save(form, d)}
+          onDelete={form.id && people.length > 1 ? () => remove(form) : null}
+          onClose={() => setForm(null)}
+        />
+      )}
     </Panel>
   );
 }
 
 function Account({ ctx }) {
   const { account, cat } = ctx;
+  const every = ctx.prefs.refreshHours != null ? ctx.prefs.refreshHours : 12;
   const exp = account.exp ? new Date(account.exp * 1000).toLocaleDateString('pt-BR') : '—';
   return (
     <Panel title="Conta conectada">
@@ -158,11 +255,12 @@ function Account({ ctx }) {
         <Pill onClick={() => ctx.refresh(true)}>{ctx.loading ? ctx.loading + '…' : 'Atualizar agora'}</Pill>
       </Row>
       <Row label="Atualizar a cada" hint="Com o app aberto ou ao voltar para ele, baixa a lista de novo quando passar esse tempo.">
-        {REFRESH_CHOICES.map(([h, l]) => (
-          <Pill key={h} on={(ctx.prefs.refreshHours != null ? ctx.prefs.refreshHours : 12) === h} onClick={() => ctx.setPrefs({ ...ctx.prefs, refreshHours: h })}>
-            {l}
-          </Pill>
-        ))}
+        <PillMenu
+          label={(REFRESH_CHOICES.find(([h]) => h === every) || [0, `${every} h`])[1]}
+          value={every}
+          rows={REFRESH_CHOICES.map(([id, label]) => ({ id, label }))}
+          onPick={(h) => ctx.setPrefs({ ...ctx.prefs, refreshHours: h })}
+        />
       </Row>
       <Fold title="Capa dos títulos" sub={`Fontes: ${(ctx.prefs.artOrder || ART_SOURCES).join(' › ')}${ctx.prefs.tmdbKey ? ' · TMDB ligado' : ''}`}>
         <ArtRefresh ctx={ctx} />
@@ -437,7 +535,7 @@ function Hidden({ ctx }) {
             <span className="type-tag">{h.type === 'cat' ? 'Categoria' : h.kind === 'live' ? 'Canal' : h.kind === 'movie' ? 'Filme' : 'Série'}</span>
             <span className="hist-text">
               <span className="hist-name">{h.name}</span>
-              <span className="muted small">{KIND_LABEL[h.kind]}</span>
+              <span className="muted small">{h.type === 'hero' ? 'Só nos Destaques do Início' : KIND_LABEL[h.kind]}</span>
             </span>
             <span className="muted small">Mostrar</span>
           </button>
