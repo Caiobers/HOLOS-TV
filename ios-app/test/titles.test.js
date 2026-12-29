@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { groupTitles, parseTitle, versionLabel } from '../src/lib/titles.js';
+import { epName, groupTitles, parseTitle, versionLabel } from '../src/lib/titles.js';
 const T = (n) => parseTitle(n).title;
 test('marcas saem', () => {
   for (const [a, b, v] of [
@@ -28,4 +28,8 @@ test('sem ano e sem marca que diferencie, só a mesma capa junta', () => {
   // Duas possíveis: a legendada só entra na que tem a mesma capa.
   assert.deepEqual(g(['Suits', 'a.jpg'], ['Suits', 'b.jpg'], ['Suits [L]', 'c.jpg']), [1, 1, 1]);
   assert.deepEqual(g(['Suits', 'a.jpg'], ['Suits', 'b.jpg'], ['Suits [L]', 'b.jpg']), [1, 2]);
+});
+test('título do episódio sem o nome da série nem as marcas', () => {
+  for (const [t, v] of [['Hotel [L] - S01E02 - A carta', 'A carta'], ['Hotel 4K - S01E02', ''], ['Hotel - S01E02 - A carta', 'A carta'], ['Hotel [L] - A carta', 'A carta'], ['Hotel', ''], ['A carta', 'A carta'], ['S01E02 - A carta', 'S01E02 - A carta']])
+    assert.equal(epName({ title: t }, 'Hotel'), v, t);
 });

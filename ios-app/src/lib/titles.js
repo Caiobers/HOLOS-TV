@@ -105,3 +105,13 @@ export function groupTitles(list) {
   }
   return out;
 }
+
+/**
+ * Título do episódio sem o nome da série. O servidor repete o nome com as marcas ("Hotel [L] - S01E02 - A carta"):
+ * depois do nome limpo, sai tudo até o "S01E02", ou as marcas entre colchetes quando ele não vem.
+ */
+export function epName(e, seriesName) {
+  let t = e.title || '';
+  if (seriesName && t.startsWith(seriesName)) t = t.slice(seriesName.length).replace(/^.*?\b[st]\d+\s*[ex]\d+\b|^(?:\s*\[[^\]]*\])+/i, '');
+  return t.replace(/^[\s\-–:|]+/, '');
+}

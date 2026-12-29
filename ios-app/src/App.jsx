@@ -6,7 +6,7 @@ import WebPlayer from './components/WebPlayer.jsx';
 import ArtPicker from './components/ArtPicker.jsx';
 import { CastControl, CastPicker } from './components/Cast.jsx';
 import { castNow, castTo, initCast, openCastHub, openCastPicker, setCompatOffer, useCast } from './lib/cast.js';
-import { nextEpisodeOf, playEpisode, seasonsOf } from './lib/actions.js';
+import { epName, nextEpisodeOf, playEpisode, seasonsOf } from './lib/actions.js';
 import { peekInfo } from './lib/infocache.js';
 import { dismissNext, keepDur } from './lib/continue.js';
 import { useContinue } from './lib/useContinue.js';
@@ -680,7 +680,7 @@ export default function App() {
             (await Promise.race([api.seriesInfo(meta.id), new Promise((ok) => setTimeout(() => ok(null), 1500))]));
           const nx = info && nextEpisodeOf(seasonsOf(info), meta.epId);
           if (nx) {
-            const t = (nx.title || '').replace(meta.name, '').replace(/^[\s\-–:]+/, '');
+            const t = epName(nx, meta.name);
             upNextOpt = { upNext: `T${nx.season}E${nx.episode}${t ? ' · ' + t : ''}`, upNextSeries: meta.name || '', upNextSec: prefs.upNextSec || 10 };
           }
         } catch {}
@@ -1178,7 +1178,7 @@ export default function App() {
           <div className="eyebrow">Próximo episódio em {upNext.left} s</div>
           <div className="upnext-title">
             {upNext.series.name} · T{upNext.ep.season}E{upNext.ep.episode}
-            {upNext.ep.title ? <span className="muted"> {upNext.ep.title.replace(upNext.series.name, '').replace(/^[\s\-–:]+/, '')}</span> : null}
+            {upNext.ep.title ? <span className="muted"> {epName(upNext.ep, upNext.series.name)}</span> : null}
           </div>
           <div className="row-gap">
             <button className="pill primary" onClick={() => setUpNext((u) => u && { ...u, left: 0 })}>
