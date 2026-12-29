@@ -37,9 +37,10 @@ export function newPerson(people, name) {
 }
 export const setPeople = (p) => write('people', p);
 
+// autoDl: baixar o próximo episódio sozinho ('off' | 'wifi' | 'any'; lib/autodl.js); backupAt: último backup salvo.
 // autoNext: próximo episódio sozinho (10 s); seenPct: % que marca "Já assistido" (0 = só no fim);
 // idleMin: minutos pausado até "Tem alguém assistindo?" (0 = desligado); expWarned: dia do último aviso de vencimento.
-const PREF_DEFAULTS = { engine: 'native', liveFormat: 'm3u8', pin: '', lastPerson: '', autoNext: true, upNextSec: 10, seenPct: 91, idleMin: 15, expWarned: '', subSize: 'm', subColor: 'white', audioLang: '' };
+const PREF_DEFAULTS = { engine: 'native', liveFormat: 'm3u8', pin: '', lastPerson: '', autoNext: true, upNextSec: 10, seenPct: 91, idleMin: 15, expWarned: '', subSize: 'm', subColor: 'white', audioLang: '', autoDl: 'wifi' };
 export const getPrefs = () => ({ ...PREF_DEFAULTS, ...read('prefs', {}) });
 let seenPct = getPrefs().seenPct;
 export const setPrefs = (p) => {

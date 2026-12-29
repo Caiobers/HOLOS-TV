@@ -181,7 +181,7 @@ export function DownloadButton({ d, onStart, onRemove, small = false, label = 'B
       else if (await dialog.confirm(`Cancelar ${what}?`, { ok: 'Cancelar download', danger: true })) onRemove();
     } else onStart();
   };
-  const title = st === 'done' ? 'Baixado' : st === 'queued' ? 'Na fila' : st === 'downloading' ? `Baixando ${Math.round((d.progress || 0) * 100)}%` : st === 'converting' ? `Convertendo para transmissão ${Math.round((d.progress || 0) * 100)}%` : st === 'paused' ? 'Pausado: toque para continuar' : st === 'error' ? 'Falhou: toque para tentar de novo' : label;
+  const title = st === 'done' ? 'Baixado' : st === 'queued' ? 'Na fila' : st === 'downloading' ? `Baixando ${Math.round((d.progress || 0) * 100)}%` : st === 'converting' ? `Convertendo para transmissão ${Math.round((d.progress || 0) * 100)}%` : st === 'waiting' ? 'Esperando o Wi-Fi: toque para baixar agora' : st === 'paused' ? 'Pausado: toque para continuar' : st === 'error' ? 'Falhou: toque para tentar de novo' : label;
   return (
     <button className={'round-glass dl-btn' + (small ? ' small' : ' action') + (st === 'done' ? ' on' : '') + (st === 'error' ? ' err' : '')} onClick={click} aria-label={title} title={title}>
       {busy ? (

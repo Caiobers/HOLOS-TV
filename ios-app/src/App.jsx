@@ -21,7 +21,8 @@ import { useListTimes, whilePlaying } from './lib/epTimes.js';
 import { findArt } from './lib/art.js';
 import { saveSubChoice, subsOpts, lookOpts } from './lib/subs.js';
 import { markDel, syncNow, lanState } from './lib/lansync.js';
-import { castable, downloadKey, extLabel, getDownload, initDownloads, localUrl, queueDownload, removeDownload } from './lib/downloads.js';
+import { autoDlMode, nextToDownload } from './lib/autodl.js';
+import { autoDl, castable, downloadKey, extLabel, getDownload, initDownloads, localUrl, queueDownload, removeDownload, setAutoDl } from './lib/downloads.js';
 import Catalog from './screens/Catalog.jsx';
 import Home from './screens/Home.jsx';
 import Live from './screens/Live.jsx';
@@ -482,6 +483,34 @@ export default function App() {
   const ctxRef = useRef(null);
   const prefsRef = useRef(prefs);
   prefsRef.current = prefs;
+  // Baixar o próximo episódio sozinho: só quando o que está sendo visto também foi baixado.
+  const streaming = useRef(false);
+  const accountRef = useRef(account);
+  accountRef.current = account;
+  useEffect(() => {
+    setAutoDl({
+      mode: () => autoDlMode(prefsRef.current),
+      // Vídeo pela internet e transmissão também usam a conexão da conta: com uma tela só, o download espera.
+      free: () => !(streaming.current || castNow().active) || ((accountRef.current && accountRef.current.maxConn) || 0) > 1,
+    });
+  }, []);
+  useEffect(() => {
+    autoDl.guard();
+    autoDl.kick();
+  }, [prefs.autoDl]);
+  const autoNextDl = useCallback(async (meta, d) => {
+    if (!d || d.kind !== 'ep' || !meta || meta.type !== 'series' || autoDlMode(prefsRef.current) === 'off') return;
+    try {
+      const seen = (id) => S.isFinished(pdataRef.current && pdataRef.current.history['ep:' + id]);
+      const ep = nextToDownload(seasonsOf(peekInfo('series', meta.id) || (await ctxRef.current.api.seriesInfo(meta.id))), meta.epId, seen);
+      if (!ep) return;
+      await autoDl.ensure({
+        key: downloadKey('ep', ep.id), kind: 'ep', id: ep.id, ext: ep.ext, compat: !!(d.compat || d.converted),
+        name: `${meta.name} · T${ep.season}E${ep.episode}`, img: ep.img || d.seriesImg || meta.img,
+        seriesId: meta.id, seriesName: meta.name, seriesImg: d.seriesImg || meta.img, season: ep.season, episode: ep.episode, epTitle: ep.title || '',
+      });
+    } catch {}
+  }, []);
   const afterPlay = useCallback(async (meta, r) => {
     // Download já assistido até o fim: apaga o arquivo para liberar espaço.
     const dk = dlKeyOf(meta);
@@ -489,8 +518,11 @@ export default function App() {
       const pos = r.position || 0;
       const dur = r.duration || 0;
       if (r.ended || S.isFinished({ pos, dur })) {
+        const d = getDownload(dk);
         removeDownload(dk);
         say('Download apagado: já foi assistido');
+        // Já pedido quando o episódio abriu; aqui cobre a ficha da série que não carregou naquela hora.
+        if (!(r.ended && prefsRef.current.autoNext && !r.noNext)) autoNextDl(meta, d);
       }
     }
     if (!meta || meta.type !== 'series' || !r || !r.ended || !prefsRef.current.autoNext || r.noNext) return;
@@ -554,7 +586,11 @@ export default function App() {
   };
 
   const play = useCallback(
-    (req) => whilePlaying(() => playNow(req)),
+    (req) =>
+      whilePlaying(() => playNow(req)).finally(() => {
+        streaming.current = false;
+        autoDl.kick();
+      }),
     [prefs.engine, prefs.idleMin, saveProgress, afterPlay, say, api],
   );
   const playNow = useCallback(
@@ -576,6 +612,7 @@ export default function App() {
       // TV já escolhida no botão do topo: vai direto para ela e abre o controle remoto.
       const target = here ? null : castNow().target;
       if (target) {
+        if (!live && dlKeyOf(meta)) autoDl.takeOver(dlKeyOf(meta));
         const a = meta && meta.key && pdataRef.current && pdataRef.current.art ? pdataRef.current.art[meta.key] : null;
         const poster = (a && a.manual && a.img) || (meta && meta.img) || '';
         try {
@@ -707,10 +744,14 @@ export default function App() {
       const dk = !live && dlKeyOf(meta);
       const local = dk ? await localUrl(dk) : null;
       if (local) {
+        autoNextDl(meta, getDownload(dk));
         const r = await vlc(local, false);
         if (r.ok) return;
         say('O arquivo baixado não abriu, tentando pela internet…');
       }
+      streaming.current = true;
+      if (dk) autoDl.takeOver(dk);
+      autoDl.guard();
       // Holos TV Pro (Android TV): tudo abre no player Media3; ao vivo tenta o outro formato (m3u8/ts) se o primeiro falhar.
       if (isNativeAndroid()) {
         let err = null;

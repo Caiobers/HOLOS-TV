@@ -2,11 +2,12 @@ import { deviceName } from './device.js';
 import { useSyncExternalStore } from 'react';
 import { VlcPlayer, isNativeIOS } from './player.js';
 import { dialog } from '../components/ui.jsx';
+import { createAutoDl } from './autodl.js';
 
 /**
  * Downloads para ver offline. Ficam neste iPad (não por pessoa) e aparecem em Minha Lista › Baixados.
  * Cada entrada: { key ('movie:12' | 'ep:345'), kind ('movie'|'ep'), id, ext, name, img, file,
- *   status ('queued'|'downloading'|'converting'|'paused'|'done'|'error'), progress, bytes, error, at,
+ *   auto (próximo episódio pedido sozinho, lib/autodl.js), status ('waiting'|'queued'|'downloading'|'converting'|'paused'|'done'|'error'), progress, bytes, error, at,
  *   compat (pedido em formato compatível com transmissão), converted, convertError,
  *   série: seriesId, seriesName, seriesImg, season, episode, epTitle, epImg }
  * O arquivo é baixado pelo plugin nativo (pelo proxy do app) e apagado sozinho quando é assistido até o fim.
@@ -59,7 +60,8 @@ export async function initDownloads(api) {
   try {
     await VlcPlayer.addListener('download', (ev) => {
       const d = state[ev.key];
-      if (!d) return;
+      // Aviso atrasado de um download que acabou de voltar para a espera.
+      if (!d || d.status === 'waiting') return;
       if (ev.status === 'done') {
         const file = ev.file || d.file;
         patch(ev.key, {
@@ -70,6 +72,7 @@ export async function initDownloads(api) {
       else if (ev.status === 'error') patch(ev.key, { status: 'error', error: ev.error || 'Falhou' });
       else patch(ev.key, { status: 'downloading', progress: ev.progress || 0, bytes: ev.total || d.bytes || 0 });
       if (ev.status === 'done' || ev.status === 'error') pump();
+      autoDl.tick();
     });
     const r = await VlcPlayer.listDownloads();
     const files = new Map(((r && r.files) || []).map((f) => [f.file, f.bytes]));
@@ -84,8 +87,8 @@ export async function initDownloads(api) {
         // O app fechou no meio da conversão: o arquivo original continua lá.
         next[k] = { ...d, status: 'done', progress: 1, convertError: 'A conversão foi interrompida (o app fechou).' };
         changed = true;
-      } else if (d.status === 'downloading' && !active.has(k)) {
-        next[k] = { ...d, status: 'paused', progress: 0 };
+      } else if ((d.status === 'downloading' || (d.auto && d.status === 'queued')) && !active.has(k)) {
+        next[k] = { ...d, status: d.auto ? 'waiting' : 'paused', progress: 0 };
         changed = true;
       }
     }
@@ -95,6 +98,47 @@ export async function initDownloads(api) {
     }
     pump();
   } catch {}
+  // O que ficou esperando rede (ou o app reabrir) começa quando der.
+  const kick = () => !document.hidden && autoDl.kick();
+  kick();
+  setInterval(kick, 60000);
+  window.addEventListener('online', kick);
+  document.addEventListener('visibilitychange', kick);
+}
+
+// ---------- próximo episódio sozinho (lib/autodl.js) ----------
+
+let autoMode = () => 'off';
+let autoFree = () => true;
+/** mode(): ajuste atual; free(): a conta aguenta mais uma conexão agora? */
+export function setAutoDl({ mode, free }) {
+  autoMode = mode;
+  autoFree = free;
+}
+
+export const autoDl = createAutoDl({
+  mode: () => autoMode(),
+  free: () => autoFree(),
+  wifi: async () => !!((await VlcPlayer.network()) || {}).wifi,
+  store: {
+    all: () => state,
+    add: (e) => {
+      state = { ...state, [e.key]: newEntry(e, 'waiting') };
+      save();
+    },
+    start: (key) => (patch(key, { status: 'queued', progress: 0, error: '' }), pump()),
+    wait: (key) => {
+      patch(key, { status: 'waiting', progress: 0 });
+      VlcPlayer.cancelDownload({ key }).catch(() => {});
+    },
+    drop: (key) => removeDownload(key),
+  },
+});
+
+function newEntry(entry, status) {
+  const key = downloadKey(entry.kind, entry.id);
+  const ext = (entry.ext || 'mp4').replace(/[^a-z0-9]/gi, '') || 'mp4';
+  return { ...entry, compat: !!entry.compat && !castable('x.' + ext), key, ext, file: key.replace(':', '_') + '.' + ext, status, progress: 0, bytes: 0, error: '', at: Date.now() };
 }
 
 /** Começa os que estão na fila, até 2 ao mesmo tempo. */
@@ -120,11 +164,8 @@ export function queueDownload(api, entry) {
   const cur = state[key];
   if (cur && cur.status === 'done' && entry.compat && !castable(cur.file)) return convertDownload(key);
   if (cur && (cur.status === 'done' || cur.status === 'downloading' || cur.status === 'queued' || cur.status === 'converting')) return;
-  const ext = (entry.ext || 'mp4').replace(/[^a-z0-9]/gi, '') || 'mp4';
-  state = {
-    ...state,
-    [key]: { ...entry, compat: !!entry.compat && !castable('x.' + ext), key, ext, file: key.replace(':', '_') + '.' + ext, status: 'queued', progress: 0, bytes: 0, error: '', at: Date.now() },
-  };
+  // Pedido à mão: baixa agora, em qualquer rede.
+  state = { ...state, [key]: newEntry({ ...entry, auto: false }, 'queued') };
   save();
   pump();
 }

@@ -3,6 +3,7 @@ import ListPage from './ListPage.jsx';
 import { Brand, Card, Collapsible, Icon, Shelf, dialog } from '../components/ui.jsx';
 import { finishedList, myListKeys, playEpisode, playMovie, resume, seasonsOf } from '../lib/actions.js';
 import { storedInfo } from '../lib/infocache.js';
+import { autoDlMode } from '../lib/autodl.js';
 import { fmtBytes, queueDownload, removeDownload, useDownloads } from '../lib/downloads.js';
 import { fmtLeft, isFinished } from '../lib/store.js';
 import { deviceName } from '../lib/device.js';
@@ -60,11 +61,12 @@ export default function MyList({ ctx }) {
     if (d.status === 'downloading') return `Baixando ${Math.round((d.progress || 0) * 100)}%${size ? ' de ' + size : ''}`;
     if (d.status === 'converting') return `Convertendo para transmissão ${Math.round((d.progress || 0) * 100)}%`;
     if (d.status === 'queued') return 'Na fila';
+    if (d.status === 'waiting') return autoDlMode(ctx.prefs) === 'any' ? 'Na espera · toque para baixar agora' : 'Esperando o Wi-Fi · toque para baixar agora';
     if (d.status === 'paused') return 'Pausado · toque para continuar';
     return 'Falhou · toque para tentar de novo';
   };
   const playDl = async (d) => {
-    if (d.status === 'paused' || d.status === 'error') return queueDownload(ctx.api, { ...d, status: undefined });
+    if (['waiting', 'paused', 'error'].includes(d.status)) return queueDownload(ctx.api, { ...d, status: undefined });
     if (d.status === 'converting')
       return dialog.confirm('Convertendo para transmissão', { sub: `O ${deviceName} está deixando o vídeo compatível com AirPlay e Google Cast. Deixe o app aberto até terminar.`, ok: 'OK' });
     if (d.status !== 'done') {
