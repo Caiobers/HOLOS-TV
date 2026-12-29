@@ -1,14 +1,16 @@
+import { AUTO_DL, autoDlMode } from '../lib/autodl.js';
 import { ART_SOURCES, findArt } from '../lib/art.js';
 import React, { useEffect, useState } from 'react';
 import { Avatar, Brand, Icon, Overlay, Pill, Spinner, Toggle, dialog, haptic, pickPhoto } from '../components/ui.jsx';
 import { AUDIO_LANGS, SUB_COLORS, SUB_SIZES } from '../lib/subs.js';
-import { NativePlayer, VlcPlayer, capabilities, isNativeIOS } from '../lib/player.js';
+import { NativePlayer, VlcPlayer, capabilities, isNativeAndroid, isNativeIOS } from '../lib/player.js';
 import { fmtSince, fmtStamp } from '../lib/since.js';
-import { COLORS, REFRESH_CHOICES, fmtAgo, isFinished, newPerson } from '../lib/store.js';
+import { COLORS, REFRESH_CHOICES, accountKey, fmtAgo, getPersonData, isFinished, newPerson } from '../lib/store.js';
+import { applyRestore, backupName, makeBackup, planRestore, readBackup } from '../lib/backup.js';
 import { playLive, resume } from '../lib/actions.js';
 import { deviceName, isAndroidTouch } from '../lib/device.js';
 import { Leaving } from '../lib/leave.jsx';
-import { findTvs, forgetTv, isPeer, lanState, lastSync, pairFinish, pairStart, setAuto, setPersonMap, showForPairing, tvUserFor, useLanSync } from '../lib/lansync.js';
+import { sha256, findTvs, forgetTv, isPeer, lanState, lastSync, pairFinish, pairStart, setAuto, setPersonMap, showForPairing, tvUserFor, useLanSync } from '../lib/lansync.js';
 
 function Row({ label, hint, children }) {
   return (
@@ -165,6 +167,7 @@ function Account({ ctx }) {
       <Fold title="Capa dos títulos" sub={`Fontes: ${(ctx.prefs.artOrder || ART_SOURCES).join(' › ')}${ctx.prefs.tmdbKey ? ' · TMDB ligado' : ''}`}>
         <ArtRefresh ctx={ctx} />
       </Fold>
+      {!isNativeAndroid() && <Backup ctx={ctx} />}
       <Row label="Limpar cache" hint="Apaga o catálogo e as capas guardados neste aparelho e baixa tudo de novo. Minha Lista, histórico e capas escolhidas à mão ficam.">
         <Pill
           onClick={async () => {
@@ -189,6 +192,82 @@ function Account({ ctx }) {
         </button>
       </Row>
     </Panel>
+  );
+}
+
+/** Backup em arquivo: salvar pelo menu do iOS (Arquivos, AirDrop…) e restaurar escolhendo o arquivo. */
+function Backup({ ctx }) {
+  const { prefs } = ctx;
+  const pick = React.useRef(null);
+  const accountMark = sha256(accountKey(ctx.account)).slice(0, 16);
+  const subsNow = () => {
+    try {
+      return JSON.parse(localStorage.getItem('holos.subs') || '{}');
+    } catch {
+      return {};
+    }
+  };
+  const save = async () => {
+    const b = makeBackup({
+      people: ctx.people, dataOf: (id) => (id === ctx.person.id ? ctx.pdata : getPersonData(id)), prefs, subs: subsNow(), account: accountMark, device: deviceName,
+    });
+    const text = JSON.stringify(b);
+    try {
+      if (isNativeIOS()) {
+        const r = await VlcPlayer.saveFile({ name: backupName(), text });
+        if (!r || !r.saved) return;
+      } else {
+        const a = document.createElement('a');
+        a.href = URL.createObjectURL(new Blob([text], { type: 'application/json' }));
+        a.download = backupName();
+        a.click();
+        setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+      }
+      ctx.setPrefs({ ...prefs, backupAt: b.at });
+      ctx.say('Backup salvo');
+    } catch (e) {
+      ctx.say('Não deu para salvar: ' + (e.message || e));
+    }
+  };
+  const restore = async (file) => {
+    if (!file) return;
+    try {
+      const b = readBackup(await file.text());
+      const names = b.people.map((p) => p.name);
+      const who = names.length > 1 ? `${names.slice(0, -1).join(', ')} e ${names[names.length - 1]}` : names[0];
+      const ok = await dialog.confirm('Restaurar este backup?', {
+        sub: `Backup de ${fmtStamp(b.at)}. As listas, o histórico e os ajustes de ${who} neste ${deviceName} voltam ao que estava no arquivo.${
+          b.account !== accountMark ? '\n\nEle foi feito com outra conta do servidor: alguns títulos podem não aparecer.' : ''
+        }`,
+        ok: 'Restaurar',
+        danger: true,
+      });
+      if (!ok) return;
+      applyRestore(localStorage, planRestore(b, { people: ctx.people, prefs, subs: subsNow() }));
+      location.reload();
+    } catch (e) {
+      await dialog.confirm('Não deu para restaurar', { sub: e.message || String(e), ok: 'OK' });
+    }
+  };
+  return (
+    <Fold title="Backup" sub={prefs.backupAt ? `Último: ${fmtStamp(prefs.backupAt)}` : 'Listas, histórico e ajustes em um arquivo'}>
+      <p className="muted small">
+        Guarda as pessoas, Minha Lista, histórico, joinhas, favoritos, capas escolhidas, categorias fixadas, itens ocultos e ajustes. A conta do
+        servidor, as senhas, o PIN e os vídeos baixados ficam de fora.
+      </p>
+      <div className="row-gap wrap">
+        <Pill onClick={save}>Salvar backup</Pill>
+        <Pill onClick={() => pick.current.click()}>Restaurar</Pill>
+      </div>
+      <input
+        ref={pick} type="file" accept=".json,application/json" hidden
+        onChange={(e) => {
+          const f = e.target.files[0];
+          e.target.value = '';
+          restore(f);
+        }}
+      />
+    </Fold>
   );
 }
 
@@ -319,6 +398,17 @@ function Timer({ ctx }) {
           </>
         )}
       </Fold>
+      {isNativeIOS() && (
+        <Fold title="Baixar o próximo episódio" sub={AUTO_DL.find(([v]) => v === autoDlMode(prefs))[1]}>
+          <p className="muted small">
+            Ao assistir a um episódio baixado, o seguinte já começa a baixar, sempre um de cada vez. O episódio visto até o fim é apagado. Os
+            downloads andam com o app aberto. O que você baixa no botão usa qualquer rede.
+          </p>
+          <div className="row-gap wrap">
+            <Choice value={autoDlMode(prefs)} options={AUTO_DL} onPick={(v) => set('autoDl', v)} />
+          </div>
+        </Fold>
+      )}
       <Fold title="Marcar como assistido" sub={prefs.seenPct ? `Com ${prefs.seenPct}% visto` : 'Só no fim'}>
         <p className="muted small">
           Depois de ver essa parte do filme ou episódio, ele fica marcado como assistido e sai do Continuar Assistindo; numa série, o próximo episódio entra no lugar. Segurar o dedo num

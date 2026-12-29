@@ -8,11 +8,14 @@ import { deviceName } from '../lib/device.js';
 import { playMovie } from '../lib/actions.js';
 import { loadInfo } from '../lib/infocache.js';
 import { cachedSynopsis, findSynopsis } from '../lib/art.js';
+import { artOf, histOf, ratingOf, startVersion } from '../lib/versions.js';
+import Versions, { versionName } from '../components/Versions.jsx';
 import { fmtLeft, isFinished } from '../lib/store.js';
 
 /** Página do filme: sinopse (get_vod_info), Assistir/Continuar, Minha Lista e joinhas. */
-export default function MovieDetail({ ctx, item, onClose }) {
+export default function MovieDetail({ ctx, item: opened, onClose }) {
   const leave = useLeave();
+  const [item, setItem] = useState(() => startVersion(ctx.pdata, opened));
   const [info, setInfo] = useState(null);
   useEffect(
     () =>
@@ -27,9 +30,9 @@ export default function MovieDetail({ ctx, item, onClose }) {
   );
   const dls = useDownloads();
   const dl = dls[downloadKey('movie', item.id)] || null;
-  const h = ctx.pdata.history['movie:' + item.id];
+  const h = histOf(ctx.pdata, item); // de qualquer versão: trocar não perde o ponto
   const canResume = h && !isFinished(h) && h.pos > 30;
-  const r = ctx.pdata.ratings['movie:' + item.id] || 0;
+  const r = ratingOf(ctx.pdata, item);
   const back = info && ((Array.isArray(info.backdrop_path) && info.backdrop_path[0]) || info.cover_big || info.movie_image);
   const year = info && (info.releasedate || info.release_date || '').slice(0, 4);
   // Do servidor vem "01:52:00" (ou só os segundos); mostra "1h 52 min".
@@ -48,13 +51,14 @@ export default function MovieDetail({ ctx, item, onClose }) {
 
   return (
     <div className="detail" ref={leave}>
-      <DetailHero {...heroPick(ctx.pdata.art['movie:' + item.id], back, item.img, { loading: !info, detail: true })} name={item.name} onClose={onClose} cast={ctx.castButton} />
+      <DetailHero {...heroPick(artOf(ctx.pdata, item), back, item.img, { loading: !info, detail: true })} name={item.name} onClose={onClose} cast={ctx.castButton} />
       <div className="detail-body">
         <Art src={item.img} name={item.name} className="detail-poster" />
         <div className="detail-info">
           <div className="eyebrow">Filme</div>
           <h1>{item.name}</h1>
           {meta && <div className="muted">{meta}</div>}
+          <Versions item={item} onPick={(v) => (setInfo(null), setItem(v))} />
           <div className="t-acts">
             <button className="pill primary big play-btn" onClick={() => playMovie(ctx, { ...item, ext: (info && info.container_extension) || item.ext, wide: (info && Array.isArray(info.backdrop_path) && info.backdrop_path[0]) || '' }, canResume ? h.pos : 0)}>
               <Icon name="play" size={18} /> {canResume ? 'Continuar' : 'Assistir'}
@@ -67,7 +71,7 @@ export default function MovieDetail({ ctx, item, onClose }) {
                 <DownloadButton
                   d={dl}
                   label="Baixar filme"
-                  onStart={() => askDownload(ctx.api, { kind: 'movie', id: item.id, ext: (info && info.container_extension) || item.ext, name: item.name, img: item.img })}
+                  onStart={() => askDownload(ctx.api, { kind: 'movie', id: item.id, ext: (info && info.container_extension) || item.ext, name: versionName(item), img: item.img })}
                   onRemove={() => removeDownload(downloadKey('movie', item.id))}
                 />
               </TitleAction>

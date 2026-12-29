@@ -58,7 +58,7 @@ public final class Db extends SQLiteOpenHelper {
         instProfile = null;
     }
 
-    private Db(Context c, String name) { super(c, name, null, 13); }
+    private Db(Context c, String name) { super(c, name, null, 14); }
 
     @Override
     public void onConfigure(SQLiteDatabase db) {
@@ -86,6 +86,162 @@ public final class Db extends SQLiteOpenHelper {
         createV10(db);
         createV12(db);
         createV13(db);
+        createV14(db);
+    }
+
+    /**
+     * v14: um card por título (Versions). name passa a ser o título limpo e raw guarda o nome do servidor; label é a
+     * versão, grp a chave comum das versões (multi=1 quando há mais de uma) e rnk/rnkl a ordem delas para dublado ou
+     * legendado primeiro. Num catálogo antigo, raw nulo quer dizer que falta agrupar (mergePending).
+     */
+    private static void createV14(SQLiteDatabase db) {
+        for (String col : new String[] {"raw TEXT", "label TEXT", "grp TEXT", "multi INTEGER DEFAULT 0", "rnk INTEGER DEFAULT 0", "rnkl INTEGER DEFAULT 0"})
+            db.execSQL("ALTER TABLE item ADD COLUMN " + col);
+        db.execSQL("CREATE INDEX IF NOT EXISTS item_grp ON item (grp)");
+        db.execSQL("CREATE INDEX IF NOT EXISTS eplist_sid ON eplist (sid)");
+    }
+
+    /** Agrupa o catálogo baixado antes da v14. Demora alguns segundos na TV: chamar fora da tela. Devolve true se mudou. */
+    public boolean mergePending() {
+        SQLiteDatabase db = getWritableDatabase();
+        boolean any = false;
+        for (String kind : new String[] {VOD, SERIES}) {
+            db.beginTransactionNonExclusive();
+            try {
+                boolean old;
+                try (Cursor c = db.rawQuery("SELECT 1 FROM item WHERE kind=? AND raw IS NULL LIMIT 1", new String[] {kind})) {
+                    old = c.moveToFirst();
+                }
+                if (old) Versions.apply(db, kind);
+                any |= old;
+                db.setTransactionSuccessful();
+            } finally {
+                db.endTransaction();
+            }
+        }
+        return any;
+    }
+
+    /**
+     * Só uma versão de cada título: a melhor entre as visíveis do recorte. scope limita o recorte (categoria, Minha
+     * Lista) e usa o prefixo "j.". Para consultas em "item" sem apelido.
+     */
+    private String one(String scope) {
+        return " AND (item.multi=0 OR item._id=(SELECT j._id FROM item j WHERE j.grp=item.grp AND +j.kind=item.kind" + scope + safe("j.")
+                + " ORDER BY j." + (app != null && Prefs.audioLang(app) == 1 ? "rnkl" : "rnk") + ", j._id LIMIT 1))";
+    }
+
+    /** O "+" impede o SQLite de percorrer a categoria inteira para cada título: a busca tem de ser pelo grp. */
+    private static String inCat(String cid) { return " AND +j.cid=" + android.database.DatabaseUtils.sqlEscapeString(cid); }
+
+    /** Todas as versões do título, a própria primeiro. */
+    private List<String> keys(String skey) {
+        List<String> out = new ArrayList<>();
+        out.add(skey);
+        if (skey == null) return out;
+        try (Cursor c = getReadableDatabase().rawQuery("SELECT j.skey FROM item i JOIN item j ON j.grp=i.grp AND j.kind=i.kind "
+                + "WHERE i.skey=? AND i.multi=1", new String[] {skey})) {
+            while (c.moveToNext()) if (!out.contains(c.getString(0))) out.add(c.getString(0));
+        }
+        return out;
+    }
+
+    /** O que identifica o título, igual em todas as versões. */
+    String titleKey(String skey) {
+        List<String> k = keys(skey);
+        return java.util.Collections.min(k);
+    }
+
+    /** "(?,?)" para as chaves e os argumentos com a pessoa ativa na frente. */
+    private static String marks(List<String> keys) { return "(" + android.text.TextUtils.join(",", java.util.Collections.nCopies(keys.size(), "?")) + ")"; }
+
+    private String[] withUser(List<String> keys) {
+        List<String> a = new ArrayList<>(keys);
+        a.add(0, u());
+        return a.toArray(new String[0]);
+    }
+
+    /** O que está na lista da pessoa, por qualquer versão: o ✓ vale para o card, seja qual for a versão dele. */
+    public java.util.Set<String> favKeys(String kind) {
+        java.util.Set<String> out = new java.util.HashSet<>();
+        try (Cursor c = getReadableDatabase().rawQuery("SELECT i.skey FROM fav f JOIN item i ON i.skey=f.skey WHERE f.usr=?1 AND i.kind=?2 "
+                + "UNION SELECT j.skey FROM fav f JOIN item i ON i.skey=f.skey AND i.multi=1 JOIN item j ON j.grp=i.grp AND j.kind=i.kind "
+                + "WHERE f.usr=?1 AND i.kind=?2", new String[] {u(), kind})) {
+            while (c.moveToNext()) out.add(c.getString(0));
+        }
+        return out;
+    }
+
+    public int favCount(String kind) {
+        try (Cursor c = favorites(kind, -1)) {
+            return c.getCount();
+        }
+    }
+
+    /** Ids das séries pedidas e das outras versões delas. */
+    java.util.Set<String> allVersions(java.util.Collection<String> sids) {
+        java.util.Set<String> out = new java.util.HashSet<>();
+        for (String s : sids) for (String k : keys("x:series:" + s)) out.add(k.substring(9));
+        return out;
+    }
+
+    /** Versões visíveis do título de m, na ordem do menu: title limpo, version ("Legendado") e rawName (nome do servidor). */
+    public List<Media> versions(String skey) {
+        List<Media> out = new ArrayList<>();
+        List<String> k = keys(skey);
+        java.util.Set<String> seen = new java.util.HashSet<>();
+        try (Cursor c = getReadableDatabase().rawQuery("SELECT " + ITEM_COLS + ", label, raw FROM item WHERE label IS NOT NULL AND skey IN " + marks(k)
+                + safe("item.") + " ORDER BY " + (app != null && Prefs.audioLang(app) == 1 ? "rnkl" : "rnk") + ", _id", k.toArray(new String[0]))) {
+            while (c.moveToNext()) {
+                Media m = media(c);
+                if (!seen.add(m.skey)) continue;
+                m.version = c.getString(10);
+                m.rawName = c.getString(11);
+                out.add(m);
+            }
+        }
+        return out;
+    }
+
+    /** A versão vista por último (filme ou série), ou null se a pessoa ainda não viu nenhuma. */
+    public String lastVersion(String skey) {
+        List<String> k = keys(skey);
+        if (k.size() < 2) return null;
+        if (skey.startsWith("x:series:")) {
+            for (Last l : lastEpisodes()) if (k.contains("x:series:" + l.series)) return "x:series:" + l.series;
+            return null;
+        }
+        try (Cursor c = getReadableDatabase().rawQuery("SELECT skey FROM hist WHERE usr=? AND skey IN " + marks(k) + " ORDER BY ts DESC LIMIT 1", withUser(k))) {
+            return c.moveToFirst() ? c.getString(0) : null;
+        }
+    }
+
+    /** Se a pessoa parou em outra versão da série: {temporada, número, "1" se terminou o episódio}; senão null. */
+    public String[] stoppedElsewhere(String series) {
+        String last = lastVersion("x:series:" + series);
+        if (last == null || last.equals("x:series:" + series)) return null;
+        Last l = last(last.substring(9));
+        java.util.regex.Matcher m = l == null || l.sub == null ? null : EP_NUM.matcher(l.sub);
+        return m == null || !m.find() ? null : new String[] {m.group(1), m.group(2), l.done ? "1" : "0"};
+    }
+
+    /** Quem tem o título na Minha Lista por outra versão passa a acompanhar a que está vendo. */
+    private void followVersion(SQLiteDatabase db, String skey) {
+        List<String> k = keys(skey);
+        if (k.size() < 2) return;
+        String old = null;
+        try (Cursor c = db.rawQuery("SELECT skey FROM fav WHERE usr=? AND skey IN " + marks(k), withUser(k))) {
+            while (c.moveToNext()) {
+                if (c.getString(0).equals(skey)) return;
+                old = c.getString(0);
+            }
+        }
+        if (old == null) return;
+        ContentValues v = new ContentValues();
+        v.put("skey", skey);
+        v.put("ts", System.currentTimeMillis());
+        db.updateWithOnConflict("fav", v, "usr=? AND skey=?", new String[] {u(), old}, SQLiteDatabase.CONFLICT_REPLACE);
+        tomb(db, u(), "list", old);
     }
 
     /**
@@ -194,6 +350,7 @@ public final class Db extends SQLiteOpenHelper {
         if (oldV < 10) createV10(db);
         if (oldV < 12) createV12(db);
         if (oldV < 13) createV13(db);
+        if (oldV < 14) createV14(db);
         if (oldV < 11) {
             // v11: lista de nomes adultos maior (OnlyFans, Privacy…): remarca as categorias já baixadas.
             try (Cursor c = db.rawQuery("SELECT rowid, name FROM cat", null)) {
@@ -261,10 +418,10 @@ public final class Db extends SQLiteOpenHelper {
         if (CAT_RECENT.equals(cid)) return recentChannels(50);
         String order = LIVE.equals(kind) ? " ORDER BY num, _id" : " ORDER BY _id";
         if (cid == null || CAT_ALL.equals(cid)) {
-            return getReadableDatabase().rawQuery("SELECT " + ITEM_COLS + " FROM item WHERE kind=?" + safe("item.") + order,
+            return getReadableDatabase().rawQuery("SELECT " + ITEM_COLS + " FROM item WHERE kind=?" + safe("item.") + (LIVE.equals(kind) ? "" : one("")) + order,
                     new String[] {kind});
         }
-        return getReadableDatabase().rawQuery("SELECT " + ITEM_COLS + " FROM item WHERE kind=? AND cid=?" + safe("item.") + order,
+        return getReadableDatabase().rawQuery("SELECT " + ITEM_COLS + " FROM item WHERE kind=? AND cid=?" + safe("item.") + (LIVE.equals(kind) ? "" : one(inCat(cid))) + order,
                 new String[] {kind, cid});
     }
 
@@ -303,7 +460,7 @@ public final class Db extends SQLiteOpenHelper {
             boolean all = cid == null || CAT_ALL.equals(cid);
             args.add(kind);
             if (!all) args.add(cid);
-            sql = "SELECT " + ITEM_COLS + " FROM item WHERE kind=?" + (all ? "" : " AND cid=?") + safe("item.") + " ORDER BY _id";
+            sql = "SELECT " + ITEM_COLS + " FROM item WHERE kind=?" + (all ? "" : " AND cid=?") + safe("item.") + one(all ? "" : inCat(cid)) + " ORDER BY _id";
         }
         sql = sql.substring(0, sql.lastIndexOf(" ORDER BY ")) + " ORDER BY " + sortBy(sort, "");
         return getReadableDatabase().rawQuery(sql, args.toArray(new String[0]));
@@ -312,9 +469,14 @@ public final class Db extends SQLiteOpenHelper {
     /** Quantos títulos visíveis há em cada categoria: cid → total. */
     public java.util.Map<String, Integer> countByCat(String kind) {
         java.util.Map<String, Integer> out = new java.util.HashMap<>();
-        try (Cursor c = getReadableDatabase().rawQuery("SELECT cid, COUNT(*) FROM item WHERE kind=?" + safe("item.") + " GROUP BY cid",
+        try (Cursor c = getReadableDatabase().rawQuery("SELECT cid, COUNT(DISTINCT CASE WHEN multi=1 THEN grp ELSE _id END) FROM item WHERE kind=?" + safe("item.") + " GROUP BY cid",
                 new String[] {kind})) {
             while (c.moveToNext()) if (c.getString(0) != null) out.put(c.getString(0), c.getInt(1));
+        }
+        // Filmes e séries: o total não é a soma, porque as versões de um título podem estar em categorias diferentes.
+        if (!LIVE.equals(kind)) try (Cursor c = getReadableDatabase().rawQuery("SELECT COUNT(DISTINCT CASE WHEN multi=1 THEN grp ELSE _id END) FROM item WHERE kind=?"
+                + safe("item."), new String[] {kind})) {
+            if (c.moveToFirst()) out.put(CAT_ALL, c.getInt(0));
         }
         return out;
     }
@@ -323,16 +485,19 @@ public final class Db extends SQLiteOpenHelper {
     private String filtered(String kind, String cid, String q, List<String> args) {
         String n = q == null ? "" : norm(q).replace("%", "").replace("_", "").trim();
         if (n.isEmpty()) return null;
+        String scope = ""; // o mesmo recorte, para escolher a versão que aparece (one)
         StringBuilder w = new StringBuilder(" WHERE kind=?");
         args.add(kind);
         if (CAT_FAV.equals(cid)) {
             w.append(" AND skey IN (SELECT skey FROM fav WHERE usr=?)");
+            scope = " AND +j.skey IN (SELECT skey FROM fav WHERE usr=" + android.database.DatabaseUtils.sqlEscapeString(u()) + ")";
             args.add(u());
         } else if (CAT_RECENT.equals(cid)) {
             w.append(" AND skey IN (SELECT skey FROM hist WHERE usr=?)");
             args.add(u());
         } else if (cid != null && !CAT_ALL.equals(cid)) {
             w.append(" AND cid=?");
+            scope = inCat(cid);
             args.add(cid);
         }
         for (String word : n.split("\\s+")) {
@@ -340,7 +505,7 @@ public final class Db extends SQLiteOpenHelper {
             w.append(" AND norm LIKE ?");
             args.add("%" + word + "%");
         }
-        return "SELECT " + ITEM_COLS + " FROM item" + w + safe("item.") + (LIVE.equals(kind) ? " ORDER BY num, _id" : " ORDER BY _id");
+        return "SELECT " + ITEM_COLS + " FROM item" + w + safe("item.") + (LIVE.equals(kind) ? "" : one(scope)) + (LIVE.equals(kind) ? " ORDER BY num, _id" : " ORDER BY _id");
     }
 
     public Cursor liveItems(String cid, String q) {
@@ -414,7 +579,9 @@ public final class Db extends SQLiteOpenHelper {
      * episódio assistido mais recente). Empate: ordem de adição. Séries terminadas ficam depois de todo o resto.
      */
     private static final String RECENT = "MAX(f.ts, COALESCE((SELECT MAX(h.ts) FROM hist h WHERE h.usr=? AND (h.skey=i.skey "
-            + "OR (i.kind='series' AND h.skey IN (SELECT e.skey FROM epi e WHERE e.series=i.sid)))), 0))";
+            + "OR (i.multi=1 AND h.skey IN (SELECT j.skey FROM item j WHERE j.grp=i.grp)) "
+            + "OR (i.kind='series' AND h.skey IN (SELECT e.skey FROM epi e WHERE e.series=i.sid "
+            + "OR (i.multi=1 AND e.series IN (SELECT j.sid FROM item j WHERE j.grp=i.grp)))))), 0))";
 
     public Cursor favorites(String kind, int limit) { return favorites(kind, limit, SORT_NEW); }
 
@@ -425,7 +592,7 @@ public final class Db extends SQLiteOpenHelper {
             for (String sid : doneSeries()) last.append(last.length() == 0 ? "" : ",").append(android.database.DatabaseUtils.sqlEscapeString(sid));
         return getReadableDatabase().rawQuery("SELECT " + prefixed("i").replace("i.logo", "COALESCE(a.poster, i.logo) AS logo")
                 + " FROM item i JOIN fav f ON f.skey=i.skey AND f.usr=? LEFT JOIN art a ON a.skey=i.skey "
-                + "WHERE i.kind=?" + safe("i.") + " GROUP BY i.skey ORDER BY " + (live ? "f.ts DESC" : recent ? (last.length() == 0 ? "" : "i.sid IN (" + last + "), ") + RECENT + " DESC, f.ts DESC" : sortBy(sort, "i."))
+                + "WHERE i.kind=?" + safe("i.") + " GROUP BY CASE WHEN i.multi=1 THEN i.grp ELSE i.skey END ORDER BY " + (live ? "f.ts DESC" : recent ? (last.length() == 0 ? "" : "i.sid IN (" + last + "), ") + RECENT + " DESC, f.ts DESC" : sortBy(sort, "i."))
                 + (limit > 0 ? " LIMIT " + limit : ""),
                 recent ? new String[] {u(), kind, u()} : new String[] {u(), kind});
     }
@@ -494,18 +661,20 @@ public final class Db extends SQLiteOpenHelper {
 
     /** Capa escolhida à mão em "Trocar capa" (wide pode ser null: aí a capa faz as vezes de fundo). */
     public void setManualArt(String skey, String poster, String wide) {
-        ContentValues v = new ContentValues();
-        v.put("skey", skey);
-        v.put("poster", poster);
-        v.put("backdrop", wide);
-        v.put("ts", System.currentTimeMillis());
-        v.put("manual", 1);
-        getWritableDatabase().insertWithOnConflict("art", null, v, SQLiteDatabase.CONFLICT_REPLACE);
+        for (String k : keys(skey)) {
+            ContentValues v = new ContentValues();
+            v.put("skey", k);
+            v.put("poster", poster);
+            v.put("backdrop", wide);
+            v.put("ts", System.currentTimeMillis());
+            v.put("manual", 1);
+            getWritableDatabase().insertWithOnConflict("art", null, v, SQLiteDatabase.CONFLICT_REPLACE);
+        }
     }
 
     /** Volta à capa do provedor (a próxima atualização busca de novo). */
     public void clearManualArt(String skey) {
-        getWritableDatabase().delete("art", "skey=? AND manual=1", new String[] {skey});
+        for (String k : keys(skey)) getWritableDatabase().delete("art", "skey=? AND manual=1", new String[] {k});
     }
 
     /** {_id} de um canal pela chave (transmissão do iPad), ou null. */
@@ -567,16 +736,17 @@ public final class Db extends SQLiteOpenHelper {
         List<Media> out = new ArrayList<>();
         java.util.Set<String> seen = new java.util.HashSet<>();
         String cols = prefixed("i").replace("i.logo", "COALESCE(a.poster, i.logo) AS logo");
-        String sql = "SELECT " + cols + ", r.val, MAX(COALESCE(h.ts, 0), COALESCE(r.ts, 0)) AS t FROM item i "
+        String sql = "SELECT " + cols + ", r.val, MAX(COALESCE(h.ts, 0), COALESCE(r.ts, 0)) AS t, CASE WHEN i.multi=1 THEN i.grp ELSE i.skey END FROM item i "
                 + "LEFT JOIN hist h ON h.skey=i.skey AND h.usr=? LEFT JOIN rate r ON r.skey=i.skey AND r.usr=? "
                 + "LEFT JOIN art a ON a.skey=i.skey "
                 + "WHERE i.kind IN ('vod','series') AND (r.val IS NOT NULL OR (i.kind='vod' AND " + done("h.") + "))"
-                + safe("i.") + " GROUP BY i.skey ORDER BY t DESC LIMIT " + limit;
+                + safe("i.") + " GROUP BY i.skey ORDER BY t DESC LIMIT " + limit * 3;
         try (Cursor c = getReadableDatabase().rawQuery(sql, new String[] {u(), u()})) {
             while (c.moveToNext()) {
                 Media m = media(c);
-                if (!seen.add(m.skey)) continue;
-                m.myRate = c.isNull(10) ? 0 : c.getInt(10);
+                if (out.size() >= limit) break;
+                if (!seen.add(c.getString(12))) continue; // outra versão do mesmo título
+                m.myRate = rating(m.skey);
                 out.add(m);
             }
         }
@@ -604,32 +774,32 @@ public final class Db extends SQLiteOpenHelper {
     /** Itens mais novos de uma categoria (para as fileiras do Início). */
     public Cursor recentIn(String kind, String cid, int limit) {
         String order = LIVE.equals(kind) ? " ORDER BY num, _id" : " ORDER BY (logo IS NULL), added DESC, _id DESC";
-        return getReadableDatabase().rawQuery("SELECT " + ITEM_COLS + " FROM item WHERE kind=? AND cid=?" + safe("item.") + order
+        return getReadableDatabase().rawQuery("SELECT " + ITEM_COLS + " FROM item WHERE kind=? AND cid=?" + safe("item.") + (LIVE.equals(kind) ? "" : one(inCat(cid))) + order
                 + " LIMIT " + limit, new String[] {kind, cid});
     }
 
     /** Adicionados recentemente na(s) categoria(s) "Lançamentos" do provedor. */
     public Cursor releases(String kind, int limit) {
-        return getReadableDatabase().rawQuery("SELECT " + ITEM_COLS + " FROM item WHERE kind=? AND cid IN (SELECT cid FROM cat WHERE kind=? "
-                + "AND (name LIKE '%lan_amento%' OR name LIKE '%estreia%' OR name LIKE '%estréia%' OR name LIKE '%new release%'))"
-                + safe("item.") + " ORDER BY (logo IS NULL), added DESC, _id DESC LIMIT " + limit, new String[] {kind, kind});
+        String cats = "cid IN (SELECT cid FROM cat WHERE kind='" + kind + "' "
+                + "AND (name LIKE '%lan_amento%' OR name LIKE '%estreia%' OR name LIKE '%estréia%' OR name LIKE '%new release%'))";
+        return getReadableDatabase().rawQuery("SELECT " + ITEM_COLS + " FROM item WHERE kind=? AND " + cats + safe("item.") + one(" AND +j." + cats) + " ORDER BY (logo IS NULL), added DESC, _id DESC LIMIT " + limit, new String[] {kind});
     }
 
     public Cursor recent(String kind, int limit) {
-        return getReadableDatabase().rawQuery("SELECT " + ITEM_COLS + " FROM item WHERE kind=?" + safe("item.") + " "
+        return getReadableDatabase().rawQuery("SELECT " + ITEM_COLS + " FROM item WHERE kind=?" + safe("item.") + one("") + " "
                 + "ORDER BY (logo IS NULL), added DESC, _id DESC LIMIT " + limit, new String[] {kind});
     }
 
     /** Busca por trecho do nome (sem acento/maiúscula). Quem começa com o termo vem primeiro. */
     public Cursor search(String kind, String q, int limit) {
         String n = norm(q).replace("%", "").replace("_", "").trim();
-        return getReadableDatabase().rawQuery("SELECT " + ITEM_COLS + " FROM item WHERE kind=? AND norm LIKE ?" + safe("item.") + " "
+        return getReadableDatabase().rawQuery("SELECT " + ITEM_COLS + " FROM item WHERE kind=? AND norm LIKE ?" + safe("item.") + (LIVE.equals(kind) ? "" : one("")) + " "
                 + "ORDER BY (norm NOT LIKE ?), (norm NOT LIKE ?), length(name), _id LIMIT " + limit,
                 new String[] {kind, "%" + n + "%", n + "%", "% " + n + "%"});
     }
 
     public int count(String kind) {
-        try (Cursor c = getReadableDatabase().rawQuery("SELECT COUNT(*) FROM item WHERE kind=?", new String[] {kind})) {
+        try (Cursor c = getReadableDatabase().rawQuery("SELECT COUNT(DISTINCT CASE WHEN multi=1 THEN grp ELSE _id END) FROM item WHERE kind=?", new String[] {kind})) {
             return c.moveToFirst() ? c.getInt(0) : 0;
         }
     }
@@ -680,7 +850,8 @@ public final class Db extends SQLiteOpenHelper {
     // ---------- favoritos e histórico ----------
 
     public boolean isFav(String skey) {
-        try (Cursor c = getReadableDatabase().rawQuery("SELECT 1 FROM fav WHERE usr=? AND skey=?", new String[] {u(), skey})) {
+        List<String> k = keys(skey);
+        try (Cursor c = getReadableDatabase().rawQuery("SELECT 1 FROM fav WHERE usr=? AND skey IN " + marks(k), withUser(k))) {
             return c.moveToFirst();
         }
     }
@@ -689,8 +860,9 @@ public final class Db extends SQLiteOpenHelper {
     public boolean toggleFav(String skey, String kind) {
         SQLiteDatabase db = getWritableDatabase();
         if (isFav(skey)) {
-            db.delete("fav", "usr=? AND skey=?", new String[] {u(), skey});
-            tomb(db, u(), skey.startsWith("x:live:") ? "favs" : "list", skey);
+            for (String k : keys(skey)) {
+                if (db.delete("fav", "usr=? AND skey=?", new String[] {u(), k}) > 0) tomb(db, u(), k.startsWith("x:live:") ? "favs" : "list", k);
+            }
             return false;
         }
         ContentValues v = new ContentValues();
@@ -735,6 +907,8 @@ public final class Db extends SQLiteOpenHelper {
         db.insertWithOnConflict("hist", null, v, SQLiteDatabase.CONFLICT_REPLACE);
         db.execSQL("DELETE FROM hist WHERE usr=? AND skey NOT IN (SELECT skey FROM hist WHERE usr=? ORDER BY ts DESC LIMIT 300)",
                 new Object[] {u(), u()});
+        String series = EPISODE.equals(kind) ? seriesOf(skey) : null;
+        if (VOD.equals(kind) || series != null) followVersion(db, series == null ? skey : "x:series:" + series);
         // Já assistido automático: ao passar da porcentagem escolhida, fica marcado de vez (sobrevive à limpeza do histórico).
         if ((VOD.equals(kind) || EPISODE.equals(kind)) && app != null && Prefs.seenPct(app) > 0
                 && dur > 0 && pos * 100 >= dur * Prefs.seenPct(app)) {
@@ -769,7 +943,16 @@ public final class Db extends SQLiteOpenHelper {
 
     /** Posição salva (ms) de um filme/episódio, ou 0 se não vale retomar. */
     public long resumePos(String skey) {
-        try (Cursor c = getReadableDatabase().rawQuery("SELECT pos, dur FROM hist WHERE usr=? AND skey=?", new String[] {u(), skey})) {
+        List<String> k = keys(skey);
+        // Vale o que foi visto por último em qualquer versão: trocar de dublado para legendado não perde o ponto.
+        if (skey != null && skey.startsWith("x:episode:")) {
+            try (Cursor c = getReadableDatabase().rawQuery("SELECT 'x:episode:' || l2.sid FROM eplist l JOIN item i ON i.skey='x:series:' || l.series AND i.multi=1 "
+                    + "JOIN item j ON j.grp=i.grp AND j.kind=i.kind JOIN eplist l2 ON l2.series=j.sid AND l2.season=l.season AND l2.num=l.num "
+                    + "WHERE l.sid=? AND l.num > 0", new String[] {skey.substring(10)})) {
+                while (c.moveToNext()) if (!k.contains(c.getString(0))) k.add(c.getString(0));
+            }
+        }
+        try (Cursor c = getReadableDatabase().rawQuery("SELECT pos, dur FROM hist WHERE usr=? AND skey IN " + marks(k) + " ORDER BY ts DESC LIMIT 1", withUser(k))) {
             if (!c.moveToFirst()) return 0;
             long pos = c.getLong(0), dur = c.getLong(1);
             if (pos < 30_000 || isDone(app, pos, dur)) return 0;
@@ -796,11 +979,12 @@ public final class Db extends SQLiteOpenHelper {
         List<Last> out = new ArrayList<>();
         java.util.Set<String> seen = new java.util.HashSet<>();
         String d = "(" + done("h.") + " OR EXISTS (SELECT 1 FROM seen s WHERE s.usr=h.usr AND s.skey=h.skey))";
-        try (Cursor c = getReadableDatabase().rawQuery("SELECT e.series, h.skey, h.name, h.sub, h.ts, " + d + " FROM hist h "
+        try (Cursor c = getReadableDatabase().rawQuery("SELECT e.series, h.skey, h.name, h.sub, h.ts, " + d + ", COALESCE((SELECT i.grp FROM item i "
+                + "WHERE i.skey='x:series:' || e.series AND i.multi=1 LIMIT 1), e.series) FROM hist h "
                 + "JOIN epi e ON e.skey=h.skey WHERE h.usr=? AND h.kind='episode' AND (h.pos > 30000 OR " + d + ") ORDER BY h.ts DESC",
                 new String[] {u()})) {
             while (c.moveToNext()) {
-                if (!seen.add(c.getString(0))) continue;
+                if (!seen.add(c.getString(6))) continue; // a mesma série em outra versão conta como uma só
                 Last l = new Last();
                 l.series = c.getString(0);
                 l.skey = c.getString(1);
@@ -907,7 +1091,7 @@ public final class Db extends SQLiteOpenHelper {
             w.next = true;
             w.skey = "x:episode:" + c.getString(0);
             w.kind = EPISODE;
-            w.name = l.name == null || l.name.isEmpty() ? s.title : l.name;
+            w.name = s.title;
             String t = NewEps.name(c.getString(3), s.title);
             w.sub = "T" + c.getString(1) + " · E" + c.getInt(2) + (t.isEmpty() ? "" : "  " + t);
             String img = c.getString(4);
@@ -931,8 +1115,10 @@ public final class Db extends SQLiteOpenHelper {
     private List<Cw> continueRows(int limit) {
         List<Cw> out = new ArrayList<>();
         java.util.Set<String> moved = new java.util.HashSet<>(); // séries que já passaram do episódio pela metade
+        java.util.Set<String> current = new java.util.HashSet<>(); // a versão de cada série vista por último
         int found = 0;
         for (Last l : lastEpisodes()) {
+            current.add(l.series);
             if (!l.done || found >= limit) continue;
             boolean off = nextOff(l);
             Cw w = off ? null : nextOf(l);
@@ -942,15 +1128,19 @@ public final class Db extends SQLiteOpenHelper {
             }
             if (off || w != null) moved.add(l.series);
         }
-        try (Cursor c = getReadableDatabase().rawQuery("SELECT h.skey, h.kind, h.name, h.sub, h.logo, h.url, h.pos, h.dur, h.ts, "
+        try (Cursor c = getReadableDatabase().rawQuery("SELECT h.skey, h.kind, COALESCE((SELECT i.name FROM item i "
+                + "WHERE i.skey=CASE WHEN h.kind='vod' THEN h.skey ELSE 'x:series:' || e.series END LIMIT 1), h.name), h.sub, h.logo, h.url, h.pos, h.dur, h.ts, "
                 + "a.backdrop, a.manual, a.poster, e.series FROM hist h LEFT JOIN art a ON a.skey=h.skey LEFT JOIN epi e ON e.skey=h.skey "
                 + "WHERE h.usr=? AND h.kind IN ('vod','episode') AND h.pos > 30000 AND NOT " + done("h.") + " "
                 + "AND h.skey NOT IN (SELECT skey FROM seen WHERE usr=h.usr) "
+                // Filme: só a versão vista por último (se ela terminou, a outra não volta).
+                + "AND NOT EXISTS (SELECT 1 FROM item i JOIN item j ON j.grp=i.grp AND j.kind=i.kind JOIN hist h2 ON h2.skey=j.skey AND h2.usr=h.usr "
+                + "WHERE i.skey=h.skey AND i.multi=1 AND h2.ts > h.ts) "
                 + (app != null && Prefs.locked(app) ? "AND h.skey NOT IN (SELECT i.skey FROM item i JOIN cat k ON k.kind=i.kind "
                         + "AND k.cid=i.cid AND k.adult=1) " : "")
                 + "ORDER BY h.ts DESC", new String[] {u()})) {
             for (int n = 0; n < limit && c.moveToNext(); ) {
-                if (!c.isNull(12) && moved.contains(c.getString(12))) continue;
+                if (!c.isNull(12) && (moved.contains(c.getString(12)) || !current.contains(c.getString(12)))) continue;
                 Cw w = new Cw();
                 w.skey = c.getString(0);
                 w.kind = c.getString(1);
@@ -1034,7 +1224,7 @@ public final class Db extends SQLiteOpenHelper {
         Last l = sid == null ? null : last(sid);
         Cw n = l == null || !l.done ? null : nextOf(l);
         if (n == null || !n.skey.equals(skey)) {
-            removeHistory(skey);
+            for (String k : keys(skey)) if (k.equals(skey) || historyItem(k) != null) removeHistory(k); // senão a outra versão apareceria no lugar
             l = sid == null ? null : last(sid);
             n = l == null || !l.done ? null : nextOf(l);
         }
@@ -1186,7 +1376,7 @@ public final class Db extends SQLiteOpenHelper {
 
     /** Todos os filmes e séries visíveis: skey, tipo, nome, nome sem acentos, quando entrou, capa. */
     Cursor titles() {
-        return getReadableDatabase().rawQuery("SELECT skey, kind, name, norm, added, logo FROM item WHERE kind IN ('vod','series')" + safe("item."), null);
+        return getReadableDatabase().rawQuery("SELECT skey, kind, name, norm, added, logo FROM item WHERE kind IN ('vod','series')" + safe("item.") + one(""), null);
     }
 
     String sim(String id) {
@@ -1356,7 +1546,8 @@ public final class Db extends SQLiteOpenHelper {
 
     /** Avaliação da pessoa ativa: 1 gostei, -1 não gostei, 0 nada. */
     public int rating(String skey) {
-        try (Cursor c = getReadableDatabase().rawQuery("SELECT val FROM rate WHERE usr=? AND skey=?", new String[] {u(), skey})) {
+        List<String> k = keys(skey);
+        try (Cursor c = getReadableDatabase().rawQuery("SELECT val FROM rate WHERE usr=? AND skey IN " + marks(k) + " ORDER BY ts DESC LIMIT 1", withUser(k))) {
             return c.moveToFirst() ? c.getInt(0) : 0;
         }
     }
@@ -1364,7 +1555,8 @@ public final class Db extends SQLiteOpenHelper {
     /** Grava a avaliação (0 apaga). */
     public void setRating(String skey, int val) {
         SQLiteDatabase db = getWritableDatabase();
-        db.delete("rate", "usr=? AND skey=?", new String[] {u(), skey});
+        for (String k : keys(skey))
+            if (db.delete("rate", "usr=? AND skey=?", new String[] {u(), k}) > 0 && !k.equals(skey)) tomb(db, u(), "rate", k);
         if (val == 0) {
             tomb(db, u(), "rate", skey);
             return;
@@ -1398,9 +1590,11 @@ public final class Db extends SQLiteOpenHelper {
     public final class Writer implements AutoCloseable {
         private final SQLiteDatabase db = getWritableDatabase();
         private final SQLiteStatement insItem, insCat;
+        private final String[] kinds;
         private int catPos;
 
         Writer(String... kinds) {
+            this.kinds = kinds;
             db.beginTransaction();
             for (String kind : kinds) {
                 db.delete("item", "kind=?", new String[] {kind});
@@ -1439,7 +1633,10 @@ public final class Db extends SQLiteOpenHelper {
             insItem.executeInsert();
         }
 
-        void commit() { db.setTransactionSuccessful(); }
+        void commit() {
+            for (String k : kinds) if (!LIVE.equals(k)) Versions.apply(db, k);
+            db.setTransactionSuccessful();
+        }
 
         @Override
         public void close() {

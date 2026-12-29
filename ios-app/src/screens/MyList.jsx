@@ -3,16 +3,18 @@ import ListPage from './ListPage.jsx';
 import { Brand, Card, Collapsible, Icon, Shelf, dialog } from '../components/ui.jsx';
 import { finishedList, playEpisode, playMovie, resume, seasonsOf } from '../lib/actions.js';
 import { storedInfo } from '../lib/infocache.js';
+import { autoDlMode } from '../lib/autodl.js';
 import { fmtBytes, queueDownload, removeDownload, useDownloads } from '../lib/downloads.js';
 import { fmtLeft, isFinished } from '../lib/store.js';
 import { myListKeys } from '../lib/mylist.js';
+import { groupOf, histOf, keysOf, ratingOf, uniqTitles } from '../lib/versions.js';
 import { deviceName } from '../lib/device.js';
 
 /** Minha Lista: Continuar Assistindo, Séries, Filmes e Já assistidos (filme visto até o fim ou avaliado; série com todos os episódios vistos). */
 export default function MyList({ ctx }) {
   const { cat, pdata, cont } = ctx;
   const done = finishedList(pdata);
-  const mine = myListKeys(pdata, ctx.doneSeries).map((k) => cat.byKey.get(k)).filter(Boolean).map(ctx.withArt);
+  const mine = uniqTitles(myListKeys(pdata, ctx.doneSeries, (k) => (cat.byKey.has(k) ? keysOf(cat.byKey.get(k)) : [k])).map((k) => cat.byKey.get(k)).filter(Boolean)).map(ctx.withArt);
   const ser = mine.filter((x) => x.type === 'series');
   const vod = mine.filter((x) => x.type === 'movie');
   // Já assistidos: filme visto até o fim ou avaliado (Gostei/Não gostei); série só com TODOS os episódios vistos.
@@ -21,12 +23,12 @@ export default function MyList({ ctx }) {
   for (const h of done) {
     if (h.type !== 'movie') continue;
     const it = cat.byKey.get(h.key);
-    if (it && !seen.has(h.key)) seen.add(h.key) && watched.push(it);
+    if (it && !seen.has(groupOf(it))) seen.add(groupOf(it)) && watched.push(it);
   }
   for (const k of Object.keys(pdata.ratings)) {
     if (!k.startsWith('movie:')) continue;
     const it = cat.byKey.get(k);
-    if (it && !seen.has(k)) seen.add(k) && watched.push(it);
+    if (it && !seen.has(groupOf(it))) seen.add(groupOf(it)) && watched.push(it);
   }
   const seriesEps = useSeriesEpisodes(ctx);
   const doneSeries = Object.entries(seriesEps)
@@ -35,10 +37,10 @@ export default function MyList({ ctx }) {
     .sort((a, b) => ((pdata.history[b] || {}).at || 0) - ((pdata.history[a] || {}).at || 0));
   for (const k of doneSeries) {
     const it = cat.byKey.get(k);
-    if (it && !seen.has(k)) seen.add(k) && watched.push(it);
+    if (it && !seen.has(groupOf(it))) seen.add(groupOf(it)) && watched.push(it);
   }
   const rateBadge = (it) => {
-    const r = pdata.ratings[`${it.type}:${it.id}`];
+    const r = ratingOf(pdata, it);
     return r === 1 ? <Icon name="thumbUp" size={15} /> : r === -1 ? <Icon name="thumbDown" size={15} /> : null;
   };
   const watchedMovies = watched.filter((it) => it.type === 'movie');
@@ -61,11 +63,12 @@ export default function MyList({ ctx }) {
     if (d.status === 'downloading') return `Baixando ${Math.round((d.progress || 0) * 100)}%${size ? ' de ' + size : ''}`;
     if (d.status === 'converting') return `Convertendo para transmissão ${Math.round((d.progress || 0) * 100)}%`;
     if (d.status === 'queued') return 'Na fila';
+    if (d.status === 'waiting') return autoDlMode(ctx.prefs) === 'any' ? 'Na espera · toque para baixar agora' : 'Esperando o Wi-Fi · toque para baixar agora';
     if (d.status === 'paused') return 'Pausado · toque para continuar';
     return 'Falhou · toque para tentar de novo';
   };
   const playDl = async (d) => {
-    if (d.status === 'paused' || d.status === 'error') return queueDownload(ctx.api, { ...d, status: undefined });
+    if (['waiting', 'paused', 'error'].includes(d.status)) return queueDownload(ctx.api, { ...d, status: undefined });
     if (d.status === 'converting')
       return dialog.confirm('Convertendo para transmissão', { sub: `O ${deviceName} está deixando o vídeo compatível com AirPlay e Google Cast. Deixe o app aberto até terminar.`, ok: 'OK' });
     if (d.status !== 'done') {
@@ -95,7 +98,7 @@ export default function MyList({ ctx }) {
       d.listSort = { ...(d.listSort || {}), [id]: v };
       return d;
     });
-  const lastSeen = (it) => (pdata.history[`${it.type}:${it.id}`] || {}).at || 0;
+  const lastSeen = (it) => (histOf(pdata, it) || {}).at || 0;
   const listOrder = new Map(mine.map((it, i) => [`${it.type}:${it.id}`, mine.length - i]));
   const titleEntries = (items, badge) =>
     items.map((it) => ({

@@ -1,19 +1,24 @@
-import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { Art, DetailHero, heroPick, DownloadButton, Icon, RoundButton, Synopsis, TitleAction, dialog, haptic, useLongPress } from '../components/ui.jsx';
 import { askDownload, downloadKey, removeDownload, useDownloads } from '../lib/downloads.js';
 import { epName, nextEpisodeOf, playEpisode, seasonsOf } from '../lib/actions.js';
 import { isFinished } from '../lib/store.js';
-import { nextToWatch } from '../lib/continue.js';
+import { nextToWatch, placeOf } from '../lib/continue.js';
+import { artOf, histOf, ratingOf, startVersion } from '../lib/versions.js';
+import PillMenu from '../components/PillMenu.jsx';
+import Versions from '../components/Versions.jsx';
 import { loadInfo } from '../lib/infocache.js';
 import { cachedSynopsis, findSynopsis } from '../lib/art.js';
 import { isNativeIOS } from '../lib/player.js';
 import { fmtDur, seasonSummary, toSec } from '../lib/durations.js';
-import { Leaving, useLeave } from '../lib/leave.jsx';
+import { useLeave } from '../lib/leave.jsx';
 import { useEpTimes, useFocusTimes } from '../lib/epTimes.js';
 
 /** Página da série: temporadas e episódios (get_series_info), com progresso por episódio. */
-export default function SeriesDetail({ ctx, item, onClose }) {
+export default function SeriesDetail({ ctx, item: opened, onClose }) {
   const leave = useLeave();
+  // Vindo de Novos Episódios (goSeason), fica na versão que tem o episódio.
+  const [item, setItem] = useState(() => (opened.goSeason ? opened : startVersion(ctx.pdata, opened)));
   const [data, setData] = useState(null);
   const [err, setErr] = useState('');
   const [season, setSeason] = useState(null);
@@ -31,9 +36,9 @@ export default function SeriesDetail({ ctx, item, onClose }) {
 
   const seasons = useMemo(() => seasonsOf(data), [data]);
 
-  const h = ctx.pdata.history['series:' + item.id];
+  const h = histOf(ctx.pdata, item); // de qualquer versão: trocar continua no mesmo episódio
   useEffect(() => {
-    if (seasons.length && season == null) setSeason(item.goSeason && seasons.some((s) => s.n === item.goSeason) ? item.goSeason : h && h.season ? String(h.season) : seasons[0].n);
+    if (seasons.length && !seasons.some((s) => s.n === season)) setSeason(item.goSeason && seasons.some((s) => s.n === item.goSeason) ? item.goSeason : h && seasons.some((s) => s.n === String(h.season)) ? String(h.season) : seasons[0].n);
   }, [seasons]);
 
   const info = (data && data.info) || {};
@@ -64,7 +69,7 @@ export default function SeriesDetail({ ctx, item, onClose }) {
     const eh = ctx.pdata.history['ep:' + e.id];
     return toSec(e.dur) || times[e.id] || (eh && eh.dur) || 0;
   };
-  const r = ctx.pdata.ratings['series:' + item.id] || 0;
+  const r = ratingOf(ctx.pdata, item);
 
   const sItem = { ...item, wide: back || '' };
   const dls = useDownloads();
@@ -73,9 +78,10 @@ export default function SeriesDetail({ ctx, item, onClose }) {
       seriesId: item.id, seriesName: item.name, seriesImg: item.img, season: e.season, episode: e.episode, epTitle: e.title || '',
     });
   const queueEp = (e) => askDownload(ctx.api, epEntry(e));
-  const lastEp = h && seasons.flatMap((s) => s.eps).find((e) => e.id === h.epId);
+  const all = seasons.flatMap((s) => s.eps);
+  const lastEp = h && h.epId && all[placeOf(all, h)];
   // Episódio já assistido: o botão passa para o próximo não visto, o mesmo do Continuar Assistindo (com todos vistos, o seguinte).
-  const nextEp = lastEp && isFinished(h) ? nextToWatch(seasons, h, ctx.pdata.history, isFinished) || nextEpisodeOf(seasons, h.epId) : null;
+  const nextEp = lastEp && isFinished(h) ? nextToWatch(seasons, h, ctx.pdata.history, isFinished) || nextEpisodeOf(seasons, lastEp.id) : null;
   const nextAt = nextEp ? ctx.pdata.history['ep:' + nextEp.id] : null;
   const resumeEp = nextEp || lastEp;
 
@@ -104,7 +110,7 @@ export default function SeriesDetail({ ctx, item, onClose }) {
 
   return (
     <div className="detail" ref={leave}>
-      <DetailHero {...heroPick(ctx.pdata.art['series:' + item.id], back, item.img, { loading: !data && !err, detail: true })} name={item.name} onClose={onClose} cast={ctx.castButton} />
+      <DetailHero {...heroPick(artOf(ctx.pdata, item), back, item.img, { loading: !data && !err, detail: true })} name={item.name} onClose={onClose} cast={ctx.castButton} />
       <div className="detail-body col">
         <div className="detail-top">
           <Art src={item.img} name={item.name} className="detail-poster" />
@@ -112,6 +118,7 @@ export default function SeriesDetail({ ctx, item, onClose }) {
             <div className="eyebrow">Série</div>
             <h1>{item.name}</h1>
             <div className="muted">{[info.releaseDate && info.releaseDate.slice(0, 4), info.genre, seasons.length > 1 && `${seasons.length} temporadas`].filter(Boolean).join(' · ')}</div>
+            <Versions item={item} onPick={(v) => (setData(null), setErr(''), setItem(v))} />
             <div className="t-acts">
               {resumeEp && (
                 <button className="pill primary big play-btn" onClick={() => playEpisode(ctx, sItem, resumeEp, nextEp ? (nextAt && !isFinished(nextAt) ? nextAt.pos : 0) : isFinished(h) ? 0 : h.pos)}>
@@ -162,65 +169,20 @@ export default function SeriesDetail({ ctx, item, onClose }) {
 
 /** Pílula com a temporada atual; tocar abre o menu para trocar. Com uma temporada só, é apenas o nome. */
 function SeasonPicker({ seasons, season, onPick, durOf, seen }) {
-  const [open, setOpen] = useState(false);
-  const menu = useRef(null);
-  // Lista longa rola dentro do menu, que abre já na temporada atual. Sem espaço embaixo, abre para cima.
-  useLayoutEffect(() => {
-    const m = menu.current;
-    if (!open || !m) return;
-    const r = m.parentElement.getBoundingClientRect();
-    const below = window.innerHeight - r.bottom - 34;
-    const above = r.top - 70;
-    const up = below < Math.min(m.scrollHeight, 220) && above > below;
-    m.classList.toggle('up', up);
-    m.style.maxHeight = `${Math.max(160, Math.min(up ? above : below, 384))}px`;
-    const on = m.querySelector('.on');
-    if (on) m.scrollTop = on.offsetTop - (m.clientHeight - on.offsetHeight) / 2;
-  }, [open]);
-  useEffect(() => {
-    if (!open) return;
-    const esc = (ev) => ev.key === 'Escape' && setOpen(false);
-    window.addEventListener('keydown', esc);
-    return () => window.removeEventListener('keydown', esc);
-  }, [open]);
-  if (seasons.length < 2) return <span className="pill sp-pill one">Temporada {season}</span>;
   return (
-    <div className={'sp' + (open ? ' open' : '')}>
-      <button className="pill sp-pill" onClick={() => (haptic('light'), setOpen(!open))} aria-haspopup="menu" aria-expanded={open}>
-        Temporada {season} <Icon name="chevronDown" size={15} />
-      </button>
-      {open && (
-        <>
-          <div className="sp-out" onClick={() => setOpen(false)} />
-          <Leaving className="sp-menu" role="menu" menuRef={menu}>
-            {seasons.map((s) => {
-              const n = s.eps.filter(seen).length;
-              const all = n > 0 && n === s.eps.length;
-              return (
-                <button
-                  key={s.n}
-                  role="menuitemradio"
-                  aria-checked={s.n === season}
-                  className={'sp-row' + (s.n === season ? ' on' : '')}
-                  onClick={() => {
-                    haptic('light');
-                    onPick(s.n);
-                    setOpen(false);
-                  }}
-                >
-                  <span className="sp-check">{s.n === season && <Icon name="check" size={18} />}</span>
-                  <span className="sp-text">
-                    <b>Temporada {s.n}</b>
-                    <span className="muted small">{seasonSummary(s.eps, durOf)}</span>
-                  </span>
-                  {n > 0 && <span className={'sp-seen' + (all ? ' all' : '')}>{all ? 'Assistida' : `${n} de ${s.eps.length}`}</span>}
-                </button>
-              );
-            })}
-          </Leaving>
-        </>
-      )}
-    </div>
+    <PillMenu
+      label={`Temporada ${season}`}
+      value={season}
+      onPick={onPick}
+      rows={seasons.map((s) => {
+        const n = s.eps.filter(seen).length;
+        const all = n > 0 && n === s.eps.length;
+        return {
+          id: s.n, label: `Temporada ${s.n}`, sub: seasonSummary(s.eps, durOf),
+          end: n > 0 && <span className={'sp-seen' + (all ? ' all' : '')}>{all ? 'Assistida' : `${n} de ${s.eps.length}`}</span>,
+        };
+      })}
+    />
   );
 }
 

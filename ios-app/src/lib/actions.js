@@ -42,8 +42,7 @@ export function seasonsOf(data) {
     }));
 }
 
-/** Título do episódio sem repetir o nome da série. */
-export const epName = (e, seriesName) => (e.title || '').replace(seriesName || '', '').replace(/^[\s\-–:]+/, '');
+export { epName } from './titles.js';
 
 /** Episódio seguinte ao epId (pula para a próxima temporada no fim), ou null. */
 export function nextEpisodeOf(seasons, epId) {

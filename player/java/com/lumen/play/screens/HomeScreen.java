@@ -280,12 +280,13 @@ public final class HomeScreen implements Screen {
             final List<com.lumen.play.data.NewEps.Row> news = com.lumen.play.data.NewEps.rows(c, fresh);
             List<Media> newCards = new ArrayList<>();
             for (com.lumen.play.data.NewEps.Row r : news) newCards.add(r.card);
-            com.lumen.play.data.NewEps.mark(mySer, fresh.keySet());
-            com.lumen.play.data.NewEps.mark(ser, fresh.keySet());
-            for (List<Media> l : catItems.values()) com.lumen.play.data.NewEps.mark(l, fresh.keySet());
+            final java.util.Set<String> badges = com.lumen.play.data.NewEps.badges(c, fresh.keySet());
+            com.lumen.play.data.NewEps.mark(mySer, badges);
+            com.lumen.play.data.NewEps.mark(ser, badges);
+            for (List<Media> l : catItems.values()) com.lumen.play.data.NewEps.mark(l, badges);
             final com.lumen.play.data.Recs.Row recs = com.lumen.play.data.Recs.current(c);
             final String who = com.lumen.play.data.Users.name(c, com.lumen.play.data.Users.active(c));
-            com.lumen.play.data.NewEps.mark(recs.items, fresh.keySet());
+            com.lumen.play.data.NewEps.mark(recs.items, badges);
             // Destaques: sorteio entre Novidades, Minha Lista e Recomendados, novo a cada abertura do app.
             List<Media> newSer = new ArrayList<>();
             for (com.lumen.play.data.NewEps.Row r : news) newSer.add(r.series);

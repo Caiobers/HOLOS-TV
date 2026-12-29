@@ -3,6 +3,7 @@ import { Art, Brand, Card, HeroImage, heroPick, ChannelCard, EmptyCard, Icon, Ro
 import { byRecent, epName, playLive, recentChannels, resume } from '../lib/actions.js';
 import { fmtLeft } from '../lib/store.js';
 import { myListKeys } from '../lib/mylist.js';
+import { artOf, groupOf, inCategory, keysOf, uniqTitles } from '../lib/versions.js';
 import { isPhone } from '../lib/device.js';
 import { useRecs } from '../lib/useRecs.js';
 import { heroGroups, heroKey, heroSeeds, pickHero } from '../lib/hero.js';
@@ -44,7 +45,7 @@ export default function Home({ ctx }) {
   const [picker, setPicker] = useState(false);
   const recentMovies = useMemo(() => [...cat.movie].sort(byRecent).slice(0, 20), [cat]);
   const recentSeries = useMemo(() => [...cat.series].sort(byRecent).slice(0, 20), [cat]);
-  const mine = myListKeys(pdata, ctx.doneSeries).map((k) => cat.byKey.get(k)).filter(Boolean).map(ctx.withArt);
+  const mine = uniqTitles(myListKeys(pdata, ctx.doneSeries, (k) => (cat.byKey.has(k) ? keysOf(cat.byKey.get(k)) : [k])).map((k) => cat.byKey.get(k)).filter(Boolean)).map(ctx.withArt);
   const myMovies = mine.filter((x) => x.type === 'movie');
   const mySeries = mine.filter((x) => x.type === 'series');
   const recs = useRecs(ctx);
@@ -65,7 +66,7 @@ export default function Home({ ctx }) {
   const recKeys = recs.items.map(heroKey).join();
   const picks = useMemo(() => {
     const relCats = new Set(cat.cats.movie.filter((c) => isReleaseCat(c.name)).map((c) => c.id));
-    const rel = cat.movie.filter((m) => relCats.has(m.cat)).sort(byRecent).slice(0, 20);
+    const rel = uniqTitles([...relCats].flatMap((c) => inCategory(cat.movie, c))).sort(byRecent).slice(0, 20);
     const news = Object.keys(ctx.newEps).map((id) => cat.byKey.get('series:' + id)).filter(Boolean);
     const fresh = [
       ...(rel.length ? rel : recentMovies).map((it) => ({ it, why: rel.length ? 'Lançamento' : 'Adicionado recentemente' })),
@@ -138,7 +139,7 @@ export default function Home({ ctx }) {
   const pins = pdata.pins
     .map((p) => {
       const list = cat[p.kind] || [];
-      const items = list.filter((x) => x.cat === p.id);
+      const items = inCategory(list, p.id);
       return { ...p, items: p.kind === 'live' ? items.slice(0, 20) : [...items].sort(byRecent).slice(0, 20) };
     })
     .filter((p) => p.items.length);
@@ -151,7 +152,7 @@ export default function Home({ ctx }) {
       if (!heroArt.has(it.type + ':' + it.id)) loadHeroArt(ctx.api, it).then((b) => b && bump((n) => n + 1));
     });
   }, [hero, i]);
-  const hPick = h ? heroPick(pdata.art[h.type + ':' + h.id], heroArt.get(h.type + ':' + h.id) || h.backdrop, h.img) : null;
+  const hPick = h ? heroPick(artOf(pdata, h), heroArt.get(h.type + ':' + h.id) || h.backdrop, h.img) : null;
   const eyebrow = h && picks[i].why;
 
   const recentMenu = (c) => ctx.channelMenu(c, { recent: true });
@@ -187,7 +188,8 @@ export default function Home({ ctx }) {
   const news = Object.entries(ctx.newEps)
     .map(([id, eps]) => ({ it: cat.byKey.get('series:' + id), eps }))
     .filter((x) => x.it)
-    .sort((a, b) => lastAt(b.eps) - lastAt(a.eps));
+    .sort((a, b) => lastAt(b.eps) - lastAt(a.eps))
+    .filter((x, i, all) => all.findIndex((y) => groupOf(y.it) === groupOf(x.it)) === i);
   const newsMenu = (it, eps) =>
     ctx.ask(it.name, [
       { label: 'Ir para Episódios', icon: 'info', onClick: () => ctx.open({ ...ctx.withArt(it), goSeason: eps[0].n }) },
@@ -206,7 +208,7 @@ export default function Home({ ctx }) {
           {news.map(({ it, eps }) => {
             const e = eps[0];
             const name = epName(e, it.name);
-            const art = pdata.art['series:' + it.id];
+            const art = artOf(pdata, it);
             return (
               <Card
                 key={it.id}

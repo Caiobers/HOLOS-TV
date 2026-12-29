@@ -15,6 +15,8 @@ public final class Actions extends LinearLayout {
     public interface Hint { void hint(String s); }
 
     public final GlassButton play, list, like, dislike;
+    /** null enquanto o título tem uma versão só. */
+    public GlassButton version;
     private final boolean compact;
     private String skey, kind;
     private Hint hint;
@@ -45,6 +47,18 @@ public final class Actions extends LinearLayout {
         GlassButton b = add(new GlassButton(getContext(), "").icon(icon, 22));
         b.setContentDescription(label);
         return b;
+    }
+
+    /** Pílula com a versão do título (OK abre o menu), depois dos joinhas. */
+    public GlassButton version(String label, OnClickListener open) {
+        if (version == null) {
+            version = add(new GlassButton(getContext(), label).iconEnd(Icons.DOWN, 20));
+            version.setId(generateViewId());
+            version.setOnClickListener(open);
+        }
+        version.setText(label);
+        version.setContentDescription("Versão: " + label);
+        return version;
     }
 
     private GlassButton add(GlassButton b) {

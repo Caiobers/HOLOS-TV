@@ -41,7 +41,11 @@ public final class SeriesScreen implements Screen {
     private static final int HEADER_H = 318, SEASONS_H = 66, COLLAPSED_TOP = 22, GRID_PAD = 10, THUMB_W = 149, THUMB_H = 84;
     private final Context c;
     private final Host host;
-    private final Media series;
+    /** A versão aberta; as outras ficam em versions. */
+    private Media series;
+    private List<Media> versions = java.util.Collections.emptyList();
+    /** Onde a pessoa parou em outra versão (Db.stoppedElsewhere) ou null. */
+    private String[] stop;
     private final FrameLayout root, heroBg;
     private final LinearLayout pane, top;
     private final ImageView backdrop;
@@ -126,7 +130,6 @@ public final class SeriesScreen implements Screen {
             Media e = nextEpisode();
             if (e != null) playEpisode(e);
         });
-        actions.bind(s.skey, Db.SERIES, host::hint);
         if (com.lumen.play.util.Device.isMobile(c)) {
             // Celular: transmite o próximo episódio para a TV (como o botão do iPad).
             GlassButton cast = actions.extra(com.lumen.play.design.Icons.CAST, "Transmitir para a TV");
@@ -227,6 +230,34 @@ public final class SeriesScreen implements Screen {
             @Override public void onViewDetachedFromWindow(View v) { v.getViewTreeObserver().removeOnGlobalFocusChangeListener(focusWatch); }
         });
 
+        VersionPill.open(c, s, s.goSeason == null, (v, all) -> {
+            versions = all;
+            show(v);
+        });
+    }
+
+    /** Liga a página a uma versão da série (a primeira vez e a cada troca no menu): os episódios são outros. */
+    private void show(Media v) {
+        if (v != series) v.goSeason = null;
+        series = v;
+        if (versions.size() > 1)
+            actions.version(v.version, x -> VersionPill.menu(c, host, actions.version, root, versions, series, this::show));
+        actions.bind(v.skey, Db.SERIES, host::hint);
+        if (!allEps.isEmpty()) {
+            com.lumen.play.util.EpDur.unfocus();
+            bySeason.clear();
+            allEps.clear();
+            progress.clear();
+            seen.clear();
+            fresh.clear();
+            curSeason = null;
+            stop = null;
+            adapter.set(new ArrayList<>());
+            seasons.setVisibility(View.INVISIBLE);
+            actions.setPlayLabel("Assistir");
+        }
+        status.setText("Carregando episódios…");
+        status.setVisibility(View.VISIBLE);
         load();
     }
 
@@ -307,6 +338,11 @@ public final class SeriesScreen implements Screen {
     /** O último episódio começado e não terminado; senão o seguinte ao último visto; senão o primeiro. */
     private Media nextEpisode() {
         if (allEps.isEmpty()) return null;
+        // Parou em outra versão: o mesmo episódio aqui, ou o seguinte se aquele terminou.
+        if (stop != null) for (int i = 0; i < allEps.size(); i++) {
+            Media e = allEps.get(i);
+            if (stop[0].equals(e.year) && stop[1].equals(String.valueOf(e.number))) return "1".equals(stop[2]) && i + 1 < allEps.size() ? allEps.get(i + 1) : e;
+        }
         int last = -1;
         for (int i = 0; i < allEps.size(); i++) {
             String k = allEps.get(i).skey;
@@ -423,6 +459,7 @@ public final class SeriesScreen implements Screen {
     }
 
     private void load() {
+        final Media series = this.series;
         Bg.net(() -> {
             List<Media> eps;
             String err = null;
@@ -440,12 +477,15 @@ public final class SeriesScreen implements Screen {
                 long p = db.resumePos(e.skey);
                 if (p > 0) prog.put(e.skey, p);
             }
-            final java.util.Set<String> fs = db.seenOf(keys), nw = freshKeys();
+            final java.util.Set<String> fs = db.seenOf(keys), nw = freshKeys(series.sid);
+            final String[] at = db.stoppedElsewhere(series.sid);
             com.lumen.play.util.EpDur.fill(c, eps);
             final boolean inList = series.skey != null && db.isFav(series.skey);
             final List<Media> fe = eps;
             final String ferr = err;
             Bg.ui(() -> {
+                if (series != this.series) return; // já trocou de versão
+                stop = at;
                 progress.putAll(prog);
                 seen.addAll(fs);
                 fresh.addAll(nw);
@@ -453,6 +493,8 @@ public final class SeriesScreen implements Screen {
                 if (series.year != null) m.append(series.year);
                 if (series.genre != null) m.append(m.length() > 0 ? "  ·  " : "").append(series.genre);
                 if (series.rating != null) m.append(m.length() > 0 ? "  ·  " : "").append("★ ").append(series.rating);
+                String only = VersionPill.only(versions);
+                if (only != null) m.append(m.length() > 0 ? "  ·  " : "").append(only);
                 meta.setText(m);
                 plot.setText(series.synopsis == null || series.synopsis.isEmpty() ? "Sem sinopse." : series.synopsis);
                 Images.wide(backdrop, series.backdrop, series.poster);
@@ -466,15 +508,15 @@ public final class SeriesScreen implements Screen {
                     return;
                 }
                 status.setVisibility(View.GONE);
-                if (bySeason.size() < 2) {
-                    // Temporada única: não há o que escolher, a pílula é só o nome.
-                    pill.setCompoundDrawablesRelative(null, null, null, null);
-                    pill.setFocusable(false);
-                    pill.setClickable(false);
-                }
+                // Temporada única: não há o que escolher, a pílula é só o nome.
+                boolean many = bySeason.size() > 1;
+                if (many) pill.iconEnd(com.lumen.play.design.Icons.DOWN, 20);
+                else pill.setCompoundDrawablesRelative(null, null, null, null);
+                pill.setFocusable(many);
+                pill.setClickable(many);
                 seasons.setVisibility(View.VISIBLE);
-                for (View a : new View[] {actions.play, actions.list, actions.like, actions.dislike})
-                    a.setNextFocusDownId(bySeason.size() < 2 ? list.getId() : pill.getId());
+                for (View a : new View[] {actions.play, actions.list, actions.like, actions.dislike, actions.version})
+                    if (a != null) a.setNextFocusDownId(bySeason.size() < 2 ? list.getId() : pill.getId());
                 allEps.clear();
                 allEps.addAll(fe);
                 updatePlayLabel();
@@ -598,18 +640,16 @@ public final class SeriesScreen implements Screen {
         }
     }
 
-    private java.util.Set<String> freshKeys() {
+    private java.util.Set<String> freshKeys(String sid) {
         java.util.Set<String> out = new java.util.HashSet<>();
-        List<com.lumen.play.data.NewEps.Ep> l = com.lumen.play.data.NewEps.forActive(c).get(series.sid);
+        List<com.lumen.play.data.NewEps.Ep> l = com.lumen.play.data.NewEps.forActive(c).get(sid);
         if (l != null) for (com.lumen.play.data.NewEps.Ep e : l) out.add("x:episode:" + e.id);
         return out;
     }
 
     /** Tira o nome da série do título do episódio ("Série - S01E02 - Nome" vira "Nome"). */
     private String epTitle(Media e) {
-        String t = e.title == null ? "" : e.title;
-        if (series.title != null && t.startsWith(series.title)) t = t.substring(series.title.length());
-        t = t.replaceFirst("^[\\s\\-–:|]+", "").replaceFirst("^[Ss]\\d+\\s*[Ee]\\d+[\\s\\-–:|]*", "").trim();
+        String t = com.lumen.play.data.Versions.episode(e.title, series.title);
         return t.isEmpty() ? "Episódio " + e.number : t;
     }
 
@@ -641,6 +681,7 @@ public final class SeriesScreen implements Screen {
         if (allEps.isEmpty()) return;
         final List<String> keys = new ArrayList<>();
         for (Media e : allEps) keys.add(e.skey);
+        final Media series = this.series;
         Bg.run(() -> {
             Db db = Db.get(c);
             final Map<String, Long> prog = new java.util.HashMap<>();
@@ -648,8 +689,11 @@ public final class SeriesScreen implements Screen {
                 long p = db.resumePos(k);
                 if (p > 0) prog.put(k, p);
             }
-            final java.util.Set<String> fs = db.seenOf(keys), nw = freshKeys();
+            final java.util.Set<String> fs = db.seenOf(keys), nw = freshKeys(series.sid);
+            final String[] at = db.stoppedElsewhere(series.sid);
             Bg.ui(() -> {
+                if (series != this.series) return;
+                stop = at;
                 progress.clear();
                 progress.putAll(prog);
                 seen.clear();

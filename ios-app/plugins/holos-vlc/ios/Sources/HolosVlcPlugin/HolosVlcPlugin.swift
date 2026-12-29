@@ -21,6 +21,7 @@ public class HolosVlcPlugin: CAPPlugin, CAPBridgedPlugin {
         CAPPluginMethod(name: "duration", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "cancelDuration", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "network", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "saveFile", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "download", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "cancelDownload", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "removeDownload", returnType: CAPPluginReturnPromise),
@@ -126,6 +127,37 @@ public class HolosVlcPlugin: CAPPlugin, CAPBridgedPlugin {
             }
         }
     }
+
+    // MARK: Backup
+
+    /// Abre o menu de compartilhar do iOS com um arquivo de texto (Salvar em Arquivos, AirDrop…). { name, text } → { saved }
+    @objc func saveFile(_ call: CAPPluginCall) {
+        guard let text = call.getString("text") else { return call.reject("Arquivo vazio") }
+        let name = ((call.getString("name") ?? "Holos TV.json") as NSString).lastPathComponent
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent(name)
+        do {
+            try Data(text.utf8).write(to: file, options: .atomic)
+        } catch {
+            return call.reject(error.localizedDescription)
+        }
+        DispatchQueue.main.async {
+            guard let host = self.bridge?.viewController else { return call.reject("Tela indisponível") }
+            let sheet = UIActivityViewController(activityItems: [file], applicationActivities: nil)
+            sheet.completionWithItemsHandler = { _, done, _, error in
+                try? FileManager.default.removeItem(at: file)
+                if let error = error { call.reject(error.localizedDescription) } else { call.resolve(["saved": done]) }
+            }
+            // No iPad o menu é um balão e precisa de um ponto de apoio.
+            if let pop = sheet.popoverPresentationController {
+                pop.sourceView = host.view
+                pop.sourceRect = CGRect(x: host.view.bounds.midX, y: host.view.bounds.midY, width: 1, height: 1)
+                pop.permittedArrowDirections = []
+            }
+            HolosPresent.show(sheet, from: host)
+        }
+    }
+
+    // MARK: Atender outro iPhone/iPad (sincronizar sem a TV)
 
     private var syncName = "" // vazio = não atende
     private var syncWaiting: [String: ([String: Any]) -> Void] = [:]

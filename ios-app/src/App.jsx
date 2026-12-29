@@ -6,10 +6,11 @@ import WebPlayer from './components/WebPlayer.jsx';
 import ArtPicker from './components/ArtPicker.jsx';
 import { CastControl, CastPicker } from './components/Cast.jsx';
 import { castNow, castTo, initCast, openCastHub, openCastPicker, setCompatOffer, useCast } from './lib/cast.js';
-import { nextEpisodeOf, playEpisode, seasonsOf } from './lib/actions.js';
+import { epName, nextEpisodeOf, playEpisode, seasonsOf } from './lib/actions.js';
 import { peekInfo } from './lib/infocache.js';
 import { dismissNext, keepDur } from './lib/continue.js';
 import { useContinue } from './lib/useContinue.js';
+import { artOf, followVersion, keysOf, oneCont, ratingOf } from './lib/versions.js';
 import { indexCatalog, loadCatalog, cachedCatalog } from './lib/catalog.js';
 import { NativePlayer, VlcPlayer, isNativeIOS, isNativeAndroid, unsupportedOnIOS } from './lib/player.js';
 import * as S from './lib/store.js';
@@ -21,7 +22,8 @@ import { useListTimes, whilePlaying } from './lib/epTimes.js';
 import { findArt } from './lib/art.js';
 import { saveSubChoice, subsOpts, lookOpts } from './lib/subs.js';
 import { cancelPin, markDel, serveSync, syncNow, lanState } from './lib/lansync.js';
-import { castable, downloadKey, extLabel, getDownload, initDownloads, localUrl, queueDownload, removeDownload } from './lib/downloads.js';
+import { autoDlMode, nextToDownload } from './lib/autodl.js';
+import { autoDl, castable, downloadKey, extLabel, getDownload, initDownloads, localUrl, queueDownload, removeDownload, setAutoDl } from './lib/downloads.js';
 import Catalog from './screens/Catalog.jsx';
 import Home from './screens/Home.jsx';
 import Live from './screens/Live.jsx';
@@ -77,7 +79,9 @@ export default function App() {
   const [unlocked, setUnlocked] = useState(false);
   const locked = !!prefs.pin && !unlocked;
   const hidden = pdata ? pdata.hidden : null;
-  const cat = useMemo(() => (rawCat ? indexCatalog(rawCat, locked, isAdultCat, hidden || [], isAdultTitle) : null), [rawCat, locked, hidden]);
+  const cat = useMemo(() => (rawCat ? indexCatalog(rawCat, locked, isAdultCat, hidden || [], isAdultTitle, prefs.audioLang) : null), [rawCat, locked, hidden, prefs.audioLang]);
+  const catRef = useRef(null);
+  catRef.current = cat;
   const [options, setOptions] = useState(null);
   const [switcher, setSwitcher] = useState(false);
   const [setKey, setSetKey] = useState(0); // abrir Ajustes sempre volta ao mosaico de Ajustes
@@ -360,20 +364,21 @@ export default function App() {
   }, [api, catAt, personId, followed, people.length]);
   const newEps = useMemo(() => (pdata && account ? newEpisodesFor(account, personId, pdata) : {}), [account, personId, pdata, epsTick]);
 
-  const { cont, doneSeries } = useContinue({ api, pdata, cat, tick: epsTick });
+  const { cont: contAll, doneSeries } = useContinue({ api, pdata, cat, tick: epsTick });
+  const cont = useMemo(() => (cat && pdata ? oneCont(contAll, pdata, cat.byKey) : contAll), [contAll, cat]);
 
   // Tempos dos episódios das séries da Minha Lista, lidos aos poucos (ocultas ou travadas ficam de fora).
   const listSeries = pdata && cat ? pdata.myList.filter((k) => k.startsWith('series:') && cat.byKey.has(k)).map((k) => k.slice(7)).join(',') : '';
   useListTimes({ api, account, ids: listSeries, tick: epsTick });
 
-  const inList = (it) => !!pdata && pdata.myList.some((k) => k === S.itemKey(it));
+  const inList = (it) => !!pdata && keysOf(it).some((k) => pdata.myList.includes(k));
   const toggleList = (it) => {
     const k = S.itemKey(it);
     const had = inList(it);
     update((d) => {
-      d.myList = had ? d.myList.filter((x) => x !== k) : [k, ...d.myList];
+      d.myList = had ? d.myList.filter((x) => !keysOf(it).includes(x)) : [k, ...d.myList];
       d.listAt = { ...(d.listAt || {}) };
-      if (had) delete d.listAt[k], markDel(d, 'list', k);
+      if (had) for (const x of keysOf(it)) delete d.listAt[x], markDel(d, 'list', x);
       else d.listAt[k] = Date.now();
       return d;
     });
@@ -384,8 +389,10 @@ export default function App() {
     update((d) => {
       const k = S.itemKey(it);
       d.rateAt = { ...(d.rateAt || {}) };
-      if (d.ratings[k] === v) delete d.ratings[k], delete d.rateAt[k], markDel(d, 'rate', k);
-      else (d.ratings[k] = v), (d.rateAt[k] = Date.now());
+      const off = ratingOf(d, it) === v;
+      // Vale para o título: a avaliação dada em outra versão sai.
+      for (const x of keysOf(it)) if (d.ratings[x]) delete d.ratings[x], delete d.rateAt[x], markDel(d, 'rate', x);
+      if (!off) (d.ratings[k] = v), (d.rateAt[k] = Date.now());
       return d;
     });
   const toggleFav = (ch) => {
@@ -421,7 +428,7 @@ export default function App() {
   const hideKey = (h) => `${h.kind}:${h.type}:${h.id}`;
   const hide = (h) => {
     update((d) => {
-      d.hidden = [...d.hidden.filter((x) => hideKey(x) !== hideKey(h)), { kind: h.kind, type: h.type, id: h.id, name: h.name }];
+      d.hidden = [...d.hidden.filter((x) => hideKey(x) !== hideKey(h)), { kind: h.kind, type: h.type, id: h.id, name: h.name, ...(h.ids ? { ids: h.ids } : {}) }];
       if (h.type === 'cat') d.pins = d.pins.filter((p) => !(p.kind === h.kind && p.id === h.id));
       return d;
     });
@@ -459,7 +466,12 @@ export default function App() {
   };
   const forget = (key) => update((d) => forgetIn(d, key));
   /** "Remover da lista" no Continuar Assistindo: o próximo episódio só sai da fileira; o já visto fica no histórico. */
-  const forgetCont = (x) => (x.next ? update((d) => dismissNext(d, x.key)) : forget(x.key));
+  const forgetCont = (x) => {
+    if (x.next) return update((d) => dismissNext(d, x.key));
+    // Todas as versões: senão a outra, vista antes, apareceria no lugar.
+    const it = cat.byKey.get(x.key);
+    return update((d) => (it ? keysOf(it) : [x.key]).reduce((o, k) => (o.history[k] ? forgetIn(o, k) : o), d));
+  };
 
   const saveProgress = useCallback(
     (meta, r) => {
@@ -470,6 +482,9 @@ export default function App() {
         const dur = keepDur(d.history, meta, Number(r.duration) || 0);
         const rec = { ...meta, pos, dur, at: Date.now() };
         d.history[meta.key] = rec;
+        const it = catRef.current && catRef.current.byKey.get(meta.key);
+        const old = it && followVersion(d, it, rec.at);
+        if (old) markDel(d, 'list', old);
         if (meta.epId) {
           const ek = 'ep:' + meta.epId;
           const oe = d.history[ek] || {};
@@ -505,6 +520,34 @@ export default function App() {
   const ctxRef = useRef(null);
   const prefsRef = useRef(prefs);
   prefsRef.current = prefs;
+  // Baixar o próximo episódio sozinho: só quando o que está sendo visto também foi baixado.
+  const streaming = useRef(false);
+  const accountRef = useRef(account);
+  accountRef.current = account;
+  useEffect(() => {
+    setAutoDl({
+      mode: () => autoDlMode(prefsRef.current),
+      // Vídeo pela internet e transmissão também usam a conexão da conta: com uma tela só, o download espera.
+      free: () => !(streaming.current || castNow().active) || ((accountRef.current && accountRef.current.maxConn) || 0) > 1,
+    });
+  }, []);
+  useEffect(() => {
+    autoDl.guard();
+    autoDl.kick();
+  }, [prefs.autoDl]);
+  const autoNextDl = useCallback(async (meta, d) => {
+    if (!d || d.kind !== 'ep' || !meta || meta.type !== 'series' || autoDlMode(prefsRef.current) === 'off') return;
+    try {
+      const seen = (id) => S.isFinished(pdataRef.current && pdataRef.current.history['ep:' + id]);
+      const ep = nextToDownload(seasonsOf(peekInfo('series', meta.id) || (await ctxRef.current.api.seriesInfo(meta.id))), meta.epId, seen);
+      if (!ep) return;
+      await autoDl.ensure({
+        key: downloadKey('ep', ep.id), kind: 'ep', id: ep.id, ext: ep.ext, compat: !!(d.compat || d.converted),
+        name: `${meta.name} · T${ep.season}E${ep.episode}`, img: ep.img || d.seriesImg || meta.img,
+        seriesId: meta.id, seriesName: meta.name, seriesImg: d.seriesImg || meta.img, season: ep.season, episode: ep.episode, epTitle: ep.title || '',
+      });
+    } catch {}
+  }, []);
   const afterPlay = useCallback(async (meta, r) => {
     // Download já assistido até o fim: apaga o arquivo para liberar espaço.
     const dk = dlKeyOf(meta);
@@ -512,8 +555,11 @@ export default function App() {
       const pos = r.position || 0;
       const dur = r.duration || 0;
       if (r.ended || S.isFinished({ pos, dur })) {
+        const d = getDownload(dk);
         removeDownload(dk);
         say('Download apagado: já foi assistido');
+        // Já pedido quando o episódio abriu; aqui cobre a ficha da série que não carregou naquela hora.
+        if (!(r.ended && prefsRef.current.autoNext && !r.noNext)) autoNextDl(meta, d);
       }
     }
     if (!meta || meta.type !== 'series' || !r || !r.ended || !prefsRef.current.autoNext || r.noNext) return;
@@ -577,7 +623,11 @@ export default function App() {
   };
 
   const play = useCallback(
-    (req) => whilePlaying(() => playNow(req)),
+    (req) =>
+      whilePlaying(() => playNow(req)).finally(() => {
+        streaming.current = false;
+        autoDl.kick();
+      }),
     [prefs.engine, prefs.idleMin, saveProgress, afterPlay, say, api],
   );
   const playNow = useCallback(
@@ -599,7 +649,8 @@ export default function App() {
       // TV já escolhida no botão do topo: vai direto para ela e abre o controle remoto.
       const target = here ? null : castNow().target;
       if (target) {
-        const a = meta && meta.key && pdataRef.current && pdataRef.current.art ? pdataRef.current.art[meta.key] : null;
+        if (!live && dlKeyOf(meta)) autoDl.takeOver(dlKeyOf(meta));
+        const a = meta && meta.key && pdataRef.current && pdataRef.current.art ? artOf(pdataRef.current, (catRef.current && catRef.current.byKey.get(meta.key)) || meta) : null;
         const poster = (a && a.manual && a.img) || (meta && meta.img) || '';
         try {
           await castTo(target, { sources, title, startAt, live, meta, poster, wide: (a && a.manual && a.wide) || '', local: () => play({ sources, title, startAt, live, meta, asked: true, here: true }) }, api);
@@ -629,7 +680,7 @@ export default function App() {
             (await Promise.race([api.seriesInfo(meta.id), new Promise((ok) => setTimeout(() => ok(null), 1500))]));
           const nx = info && nextEpisodeOf(seasonsOf(info), meta.epId);
           if (nx) {
-            const t = (nx.title || '').replace(meta.name, '').replace(/^[\s\-–:]+/, '');
+            const t = epName(nx, meta.name);
             upNextOpt = { upNext: `T${nx.season}E${nx.episode}${t ? ' · ' + t : ''}`, upNextSeries: meta.name || '', upNextSec: prefs.upNextSec || 10 };
           }
         } catch {}
@@ -730,10 +781,14 @@ export default function App() {
       const dk = !live && dlKeyOf(meta);
       const local = dk ? await localUrl(dk) : null;
       if (local) {
+        autoNextDl(meta, getDownload(dk));
         const r = await vlc(local, false);
         if (r.ok) return;
         say('O arquivo baixado não abriu, tentando pela internet…');
       }
+      streaming.current = true;
+      if (dk) autoDl.takeOver(dk);
+      autoDl.guard();
       // Holos TV Pro (Android TV): tudo abre no player Media3; ao vivo tenta o outro formato (m3u8/ts) se o primeiro falhar.
       if (isNativeAndroid()) {
         let err = null;
@@ -873,7 +928,7 @@ export default function App() {
     markWatched,
     newEps,
     /** Selo da capa: "Novo episódio" para as séries acompanhadas. */
-    newBadge: (it) => (it.type === 'series' && newEps[it.id] ? 'Novo episódio' : null),
+    newBadge: (it) => (it.type === 'series' && keysOf(it).some((k) => newEps[k.slice(7)]) ? 'Novo episódio' : null),
     hide,
     unhide,
     isHidden: (h) => !!pdata && pdata.hidden.some((x) => hideKey(x) === hideKey(h)),
@@ -881,12 +936,12 @@ export default function App() {
     togglePin,
     /** Item da Minha Lista com a capa melhor (Atualizar capas), em alta. */
     withArt: (it) => {
-      const a = pdata && pdata.art[S.itemKey(it)];
+      const a = pdata && artOf(pdata, it);
       return a && a.img ? { ...it, img: a.img, hq: true } : it;
     },
     /** Continuar Assistindo em imagem larga (cena do episódio / fundo do filme) quando existe. */
     wideOf: (h) => {
-      const a = pdata && pdata.art[h.type + ':' + h.id];
+      const a = pdata && artOf(pdata, (cat && cat.byKey.get(h.type + ':' + h.id)) || h);
       const w = h.wide || (a && a.wide);
       return w ? { ...h, img: w } : h;
     },
@@ -905,7 +960,7 @@ export default function App() {
             : { label: 'Adicionar à Minha Lista', icon: 'plus', onClick: () => toggleList(it) },
           { label: it.type === 'series' ? 'Ir para Episódios' : 'Ver detalhes', icon: 'info', onClick: () => setDetail(it) },
           ...(it.type === 'movie' || it.type === 'series' ? [{ label: 'Trocar capa', icon: 'photo', onClick: () => setArtFor(it) }] : []),
-          { label: it.type === 'movie' ? 'Ocultar filme' : 'Ocultar série', icon: 'eyeSlash', danger: true, onClick: () => hide({ kind: it.type, type: 'item', id: it.id, name: it.name }) },
+          { label: it.type === 'movie' ? 'Ocultar filme' : 'Ocultar série', icon: 'eyeSlash', danger: true, onClick: () => hide({ kind: it.type, type: 'item', id: it.id, name: it.name, ids: it.versions && it.versions.map((v) => v.id) }) },
         ],
       }),
     /** Segurar um item do Continuar Assistindo: abre a página do título ou tira da fileira. */
@@ -1057,20 +1112,19 @@ export default function App() {
           tmdbKey={prefs.tmdbKey || ''}
           onClose={() => setArtFor(null)}
           onPick={(c) => {
-            const k = S.itemKey(artFor);
             update((d) => {
-              const old = d.art[k] || {};
-              d.art = { ...d.art, [k]: { img: c.img, wide: c.wide || old.wide || '', at: Date.now(), manual: true } };
+              const old = artOf(d, artFor) || {};
+              const art = { img: c.img, wide: c.wide || old.wide || '', at: Date.now(), manual: true };
+              d.art = { ...d.art, ...Object.fromEntries(keysOf(artFor).map((x) => [x, art])) };
               return d;
             });
             setArtFor(null);
             say('Capa trocada');
           }}
           onReset={() => {
-            const k = S.itemKey(artFor);
             update((d) => {
               const art = { ...d.art };
-              delete art[k];
+              for (const x of keysOf(artFor)) delete art[x];
               d.art = art;
               return d;
             });
@@ -1124,7 +1178,7 @@ export default function App() {
           <div className="eyebrow">Próximo episódio em {upNext.left} s</div>
           <div className="upnext-title">
             {upNext.series.name} · T{upNext.ep.season}E{upNext.ep.episode}
-            {upNext.ep.title ? <span className="muted"> {upNext.ep.title.replace(upNext.series.name, '').replace(/^[\s\-–:]+/, '')}</span> : null}
+            {upNext.ep.title ? <span className="muted"> {epName(upNext.ep, upNext.series.name)}</span> : null}
           </div>
           <div className="row-gap">
             <button className="pill primary" onClick={() => setUpNext((u) => u && { ...u, left: 0 })}>

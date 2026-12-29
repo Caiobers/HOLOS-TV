@@ -102,6 +102,10 @@ public final class MainActivity extends Activity implements Screen.Host, NavBar.
         } else {
             refreshGuide(false);
         }
+        // Lista baixada por uma versão antiga do app: junta as versões de cada título e redesenha.
+        Bg.thread(() -> {
+            if (Db.get(this).mergePending()) Bg.ui(this::refreshAll);
+        });
         com.lumen.play.util.Nightly.schedule(this); // atualização da madrugada
         Bg.run(() -> android.util.Log.i("HolosArt", Db.get(this).artReport()));
         handleIntent(getIntent());
