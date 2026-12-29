@@ -1,17 +1,18 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import ListPage from './ListPage.jsx';
 import { Brand, Card, Collapsible, Icon, Shelf, dialog } from '../components/ui.jsx';
-import { finishedList, myListKeys, playEpisode, playMovie, resume, seasonsOf } from '../lib/actions.js';
+import { finishedList, playEpisode, playMovie, resume, seasonsOf } from '../lib/actions.js';
 import { storedInfo } from '../lib/infocache.js';
 import { fmtBytes, queueDownload, removeDownload, useDownloads } from '../lib/downloads.js';
 import { fmtLeft, isFinished } from '../lib/store.js';
+import { myListKeys } from '../lib/mylist.js';
 import { deviceName } from '../lib/device.js';
 
 /** Minha Lista: Continuar Assistindo, Séries, Filmes e Já assistidos (filme visto até o fim ou avaliado; série com todos os episódios vistos). */
 export default function MyList({ ctx }) {
   const { cat, pdata, cont } = ctx;
   const done = finishedList(pdata);
-  const mine = myListKeys(pdata).map((k) => cat.byKey.get(k)).filter(Boolean).map(ctx.withArt);
+  const mine = myListKeys(pdata, ctx.doneSeries).map((k) => cat.byKey.get(k)).filter(Boolean).map(ctx.withArt);
   const ser = mine.filter((x) => x.type === 'series');
   const vod = mine.filter((x) => x.type === 'movie');
   // Já assistidos: filme visto até o fim ou avaliado (Gostei/Não gostei); série só com TODOS os episódios vistos.

@@ -12,10 +12,15 @@
  */
 export function nextToWatch(seasons, h, history, isFinished) {
   const all = seasons.flatMap((s) => s.eps);
-  let i = all.findIndex((e) => e.id === String(h.epId));
-  if (i < 0) i = all.findIndex((e) => e.season === Number(h.season) && e.episode === Number(h.episode));
+  const i = placeOf(all, h);
   if (i < 0) return null;
   return all.slice(i + 1).find((e) => !isFinished(history['ep:' + e.id])) || null;
+}
+
+/** Lugar do último assistido (h) entre os episódios, ou -1. */
+export function placeOf(all, h) {
+  const i = all.findIndex((e) => e.id === String(h.epId));
+  return i >= 0 ? i : all.findIndex((e) => e.season === Number(h.season) && e.episode === Number(h.episode));
 }
 
 /** Itens da fileira, do mais recente para o mais antigo. seasonsById: { [seriesId]: temporadas (seasonsOf) }. */
