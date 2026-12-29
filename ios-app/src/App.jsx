@@ -338,7 +338,7 @@ export default function App() {
   }, [api, catAt, personId, followed, people.length]);
   const newEps = useMemo(() => (pdata && account ? newEpisodesFor(account, personId, pdata) : {}), [account, personId, pdata, epsTick]);
 
-  const cont = useContinue({ api, pdata, cat, tick: epsTick });
+  const { cont, doneSeries } = useContinue({ api, pdata, cat, tick: epsTick });
 
   // Tempos dos episódios das séries da Minha Lista, lidos aos poucos (ocultas ou travadas ficam de fora).
   const listSeries = pdata && cat ? pdata.myList.filter((k) => k.startsWith('series:') && cat.byKey.has(k)).map((k) => k.slice(7)).join(',') : '';
@@ -882,6 +882,7 @@ export default function App() {
     rate,
     toggleFav,
     cont,
+    doneSeries,
     forget,
     forgetCont,
     forgetIn,

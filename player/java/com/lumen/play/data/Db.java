@@ -411,7 +411,7 @@ public final class Db extends SQLiteOpenHelper {
 
     /**
      * Minha Lista (filmes e séries): o que foi adicionado ou assistido por último vem primeiro (a série conta o
-     * episódio assistido mais recente). Empate: ordem de adição.
+     * episódio assistido mais recente). Empate: ordem de adição. Séries terminadas ficam depois de todo o resto.
      */
     private static final String RECENT = "MAX(f.ts, COALESCE((SELECT MAX(h.ts) FROM hist h WHERE h.usr=? AND (h.skey=i.skey "
             + "OR (i.kind='series' AND h.skey IN (SELECT e.skey FROM epi e WHERE e.series=i.sid)))), 0))";
@@ -420,9 +420,12 @@ public final class Db extends SQLiteOpenHelper {
 
     private Cursor favorites(String kind, int limit, int sort) {
         boolean live = LIVE.equals(kind), recent = !live && sort == SORT_NEW;
+        StringBuilder last = new StringBuilder();
+        if (recent && SERIES.equals(kind))
+            for (String sid : doneSeries()) last.append(last.length() == 0 ? "" : ",").append(android.database.DatabaseUtils.sqlEscapeString(sid));
         return getReadableDatabase().rawQuery("SELECT " + prefixed("i").replace("i.logo", "COALESCE(a.poster, i.logo) AS logo")
                 + " FROM item i JOIN fav f ON f.skey=i.skey AND f.usr=? LEFT JOIN art a ON a.skey=i.skey "
-                + "WHERE i.kind=?" + safe("i.") + " GROUP BY i.skey ORDER BY " + (live ? "f.ts DESC" : recent ? RECENT + " DESC, f.ts DESC" : sortBy(sort, "i."))
+                + "WHERE i.kind=?" + safe("i.") + " GROUP BY i.skey ORDER BY " + (live ? "f.ts DESC" : recent ? (last.length() == 0 ? "" : "i.sid IN (" + last + "), ") + RECENT + " DESC, f.ts DESC" : sortBy(sort, "i."))
                 + (limit > 0 ? " LIMIT " + limit : ""),
                 recent ? new String[] {u(), kind, u()} : new String[] {u(), kind});
     }
@@ -820,37 +823,85 @@ public final class Db extends SQLiteOpenHelper {
 
     private static final java.util.regex.Pattern EP_NUM = java.util.regex.Pattern.compile("^T(\\d+) · E(\\d+)");
 
-    /** O episódio a ver depois de l (pula os já vistos), ou null: acabou a série, sem a lista de episódios ou série fora do catálogo. */
-    private Cw nextOf(Last l) {
-        SQLiteDatabase db = getReadableDatabase();
+    /** Onde um episódio está na lista da série. */
+    private static final class Place {
         long ord = -1;
-        String season = null;
-        int num = 0;
+        String season;
+        int num;
+    }
+
+    /** O lugar de l na lista de episódios, ou null (sem a lista, ou o episódio saiu dela). */
+    private Place place(Last l) {
+        SQLiteDatabase db = getReadableDatabase();
+        Place p = new Place();
         try (Cursor c = db.rawQuery("SELECT ord, season, num FROM eplist WHERE series=? AND 'x:episode:' || sid = ?", new String[] {l.series, l.skey})) {
             if (c.moveToFirst()) {
-                ord = c.getLong(0);
-                season = c.getString(1);
-                num = c.getInt(2);
+                p.ord = c.getLong(0);
+                p.season = c.getString(1);
+                p.num = c.getInt(2);
             }
         }
         java.util.regex.Matcher m = EP_NUM.matcher(l.sub == null ? "" : l.sub);
-        if (ord < 0 && m.find()) {
+        if (p.ord < 0 && m.find()) {
             // O provedor trocou o arquivo (e o id) do episódio: acha o lugar por temporada e número.
             try (Cursor c = db.rawQuery("SELECT MAX(ord) FROM eplist WHERE series=? AND season=? AND num=" + Long.parseLong(m.group(2)),
                     new String[] {l.series, m.group(1)})) {
-                if (c.moveToFirst() && !c.isNull(0)) ord = c.getLong(0);
+                if (c.moveToFirst() && !c.isNull(0)) p.ord = c.getLong(0);
             }
         }
-        if (ord < 0) return null;
-        Media s = visible("x:series:" + l.series);
-        if (s == null) return null;
+        return p.ord < 0 ? null : p;
+    }
+
+    /** O primeiro episódio ainda não visto depois de p: {sid, season, num, title, img, ext, pos, dur}, ou vazio. */
+    private Cursor unseenAfter(String series, Place p) {
         // O mesmo episódio pode vir repetido (dublado e legendado): o repetido não é o próximo.
-        String same = num > 0 ? " AND NOT (l.season=?3 AND l.num=" + num + ")" : "";
-        String[] args = num > 0 ? new String[] {u(), l.series, season} : new String[] {u(), l.series};
-        try (Cursor c = db.rawQuery("SELECT l.sid, l.season, l.num, l.title, l.img, l.ext, h.pos, h.dur FROM eplist l "
-                + "LEFT JOIN hist h ON h.usr=?1 AND h.skey='x:episode:' || l.sid WHERE l.series=?2 AND l.ord>" + ord + same
-                + " AND NOT EXISTS (SELECT 1 FROM seen s WHERE s.usr=?1 AND s.skey='x:episode:' || l.sid)"
-                + " AND (h.skey IS NULL OR NOT " + done("h.") + ") ORDER BY l.ord LIMIT 1", args)) {
+        String same = p.num > 0 ? " AND NOT (l.season=?3 AND l.num=" + p.num + ")" : "";
+        String[] args = p.num > 0 ? new String[] {u(), series, p.season} : new String[] {u(), series};
+        return getReadableDatabase().rawQuery("SELECT l.sid, l.season, l.num, l.title, l.img, l.ext, h.pos, h.dur FROM eplist l "
+                + "LEFT JOIN hist h ON h.usr=?1 AND h.skey='x:episode:' || l.sid WHERE l.series=?2 AND l.ord>" + p.ord + same
+                + " AND NOT " + SEEN + " AND (h.skey IS NULL OR NOT " + done("h.") + ") ORDER BY l.ord LIMIT 1", args);
+    }
+
+    /** Episódio l (eplist) marcado como assistido pela pessoa ?1. */
+    private static final String SEEN = "EXISTS (SELECT 1 FROM seen s WHERE s.usr=?1 AND s.skey='x:episode:' || l.sid)";
+
+    /**
+     * Séries da Minha Lista já terminadas (sid), como no iPad (isSeriesDone, em ios-app/src/lib/continue.js): todos os
+     * episódios vistos, ou o último visto foi terminado e não sobrou nenhum depois dele. Um episódio pela metade ou um
+     * novo no servidor tira a série daqui.
+     */
+    private java.util.Set<String> doneSeries() {
+        java.util.Set<String> out = new java.util.HashSet<>(), listed = new java.util.HashSet<>();
+        try (Cursor c = getReadableDatabase().rawQuery("SELECT substr(skey, 10) FROM fav WHERE usr=? AND skey LIKE 'x:series:%'", new String[] {u()})) {
+            while (c.moveToNext()) listed.add(c.getString(0));
+        }
+        if (listed.isEmpty()) return out;
+        try (Cursor c = getReadableDatabase().rawQuery("SELECT l.series FROM eplist l LEFT JOIN hist h ON h.usr=?1 AND h.skey='x:episode:' || l.sid "
+                + "WHERE l.series IN (SELECT substr(skey, 10) FROM fav WHERE usr=?1 AND skey LIKE 'x:series:%') "
+                + "GROUP BY l.series HAVING MIN(" + SEEN + " OR (h.skey IS NOT NULL AND " + done("h.") + "))=1", new String[] {u()})) {
+            while (c.moveToNext()) out.add(c.getString(0));
+        }
+        for (Last l : lastEpisodes()) {
+            if (!listed.contains(l.series)) continue;
+            if (!l.done) {
+                out.remove(l.series);
+                continue;
+            }
+            Place p = out.contains(l.series) ? null : place(l);
+            if (p == null) continue;
+            try (Cursor c = unseenAfter(l.series, p)) {
+                if (!c.moveToFirst()) out.add(l.series);
+            }
+        }
+        return out;
+    }
+
+    /** O episódio a ver depois de l (pula os já vistos), ou null: acabou a série, sem a lista de episódios ou série fora do catálogo. */
+    private Cw nextOf(Last l) {
+        Place p = place(l);
+        Media s = p == null ? null : visible("x:series:" + l.series);
+        if (s == null) return null;
+        try (Cursor c = unseenAfter(l.series, p)) {
             if (!c.moveToFirst()) return null;
             Cw w = new Cw();
             w.next = true;

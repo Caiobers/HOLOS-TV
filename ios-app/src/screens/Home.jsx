@@ -1,7 +1,8 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Art, Brand, Card, HeroImage, heroPick, ChannelCard, EmptyCard, Icon, RoundButton, SeeAll, Shelf, dialog } from '../components/ui.jsx';
-import { byRecent, epName, myListKeys, playLive, recentChannels, resume } from '../lib/actions.js';
+import { byRecent, epName, playLive, recentChannels, resume } from '../lib/actions.js';
 import { fmtLeft } from '../lib/store.js';
+import { myListKeys } from '../lib/mylist.js';
 import { isPhone } from '../lib/device.js';
 import { useRecs } from '../lib/useRecs.js';
 import { heroGroups, heroKey, heroSeeds, pickHero } from '../lib/hero.js';
@@ -43,7 +44,7 @@ export default function Home({ ctx }) {
   const [picker, setPicker] = useState(false);
   const recentMovies = useMemo(() => [...cat.movie].sort(byRecent).slice(0, 20), [cat]);
   const recentSeries = useMemo(() => [...cat.series].sort(byRecent).slice(0, 20), [cat]);
-  const mine = myListKeys(pdata).map((k) => cat.byKey.get(k)).filter(Boolean).map(ctx.withArt);
+  const mine = myListKeys(pdata, ctx.doneSeries).map((k) => cat.byKey.get(k)).filter(Boolean).map(ctx.withArt);
   const myMovies = mine.filter((x) => x.type === 'movie');
   const mySeries = mine.filter((x) => x.type === 'series');
   const recs = useRecs(ctx);
