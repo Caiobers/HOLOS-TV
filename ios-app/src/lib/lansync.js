@@ -7,6 +7,9 @@ import { VlcPlayer, isNativeIOS } from './player.js';
  * joinhas e canais favoritos de cada pessoa. Sem nuvem. Só com TV pareada por PIN e com a mesma conta
  * (a chave da dupla sai do usuário+senha, que nunca trafegam). Protocolo e regra de merge iguais ao
  * util/LanSync.java da TV; descrição em /mnt/project-files/dev/holos-sync-protocolo.md.
+ *
+ * Entre iPhone e iPad vale o mesmo protocolo, sem a TV: cada aparelho pede (syncNow) e também atende
+ * (answer, com o servidor de HolosSync.swift). Os dois ficam em state.tvs, com kind 'ios'.
  */
 
 // ---------- SHA-256 / HMAC (puro JS: não depende do crypto.subtle do WebView) ----------
@@ -310,7 +313,7 @@ export function markDel(d, what, key, t = Date.now()) {
   return d;
 }
 
-// ---------- estado (TVs pareadas) ----------
+// ---------- estado (TVs, iPhones e iPads pareados) ----------
 
 const SK = 'holos.sync';
 function load() {
@@ -332,6 +335,7 @@ function set(p, persist = true) {
     localStorage.setItem(SK, JSON.stringify(keep));
   }
   subs.forEach((f) => f());
+  if (p.tvs) refreshServer();
 }
 export const useLanSync = () =>
   useSyncExternalStore(
@@ -339,7 +343,7 @@ export const useLanSync = () =>
     () => state,
   );
 export const lanState = () => state;
-/** Hora da última sincronização que deu certo, com qualquer TV pareada (0 = nunca). */
+/** Hora da última sincronização que deu certo, com qualquer aparelho pareado (0 = nunca). */
 export const lastSync = (tvs) => Math.max(0, ...Object.values(tvs || {}).map((t) => t.last || 0));
 export const setAuto = (on) => set({ auto: !!on });
 export function forgetTv(tvId) {
@@ -372,14 +376,31 @@ export function tvUserFor(tv, person) {
   return m ? m.id : null;
 }
 
+/** Outro iPhone ou iPad (e não uma TV). */
+export const isPeer = (tv) => !!tv && tv.kind === 'ios';
+/** As mensagens da rede dizem sempre "TV": com outro iPhone/iPad, mostra o nome dele. */
+const about = (tv, m) =>
+  !isPeer(tv)
+    ? String(m)
+    : String(m)
+        .replace(/\bA TV\b/g, 'O ' + tv.name)
+        .replace(/\ba TV\b/g, 'o ' + tv.name)
+        .replace(/\b([dn])a TV\b/g, '$1o ' + tv.name);
 /** As mensagens que vêm da TV dizem sempre "iPad": mostra o nome deste aparelho. */
-const tvError = (r) => String((r && r.error) || 'A TV não respondeu').replace(/\biPad\b/g, deviceName);
+const tvError = (r, tv) =>
+  isPeer(tv) ? about(tv, (r && r.error) || 'A TV não respondeu') : String((r && r.error) || 'A TV não respondeu').replace(/\biPad\b/g, deviceName);
+/** "a TV", "o iPad", ou "os aparelhos" quando há mais de um tipo. */
+function pairedNoun() {
+  const all = Object.values(state.tvs);
+  if (!all.some(isPeer)) return { it: 'a TV', on: 'nela' };
+  return all.length === 1 ? { it: 'o ' + all[0].name, on: 'nele' } : { it: 'os outros aparelhos', on: 'neles' };
+}
 
 // ---------- rede ----------
 
 const req = (device, path, body, method = 'POST', timeout = 15) => VlcPlayer.syncRequest({ device, path, method, body, timeout });
 
-/** TVs com Holos TV aberto na rede: [{device, tvId, name, paired}]. */
+/** TVs, iPhones e iPads com o Holos TV aberto na rede: [{device, tvId, name, paired, kind}]. */
 export async function findTvs(wait = 2.5) {
   if (!isNativeIOS()) return [];
   const r = await VlcPlayer.syncFind({ wait });
@@ -387,32 +408,179 @@ export async function findTvs(wait = 2.5) {
   for (const d of (r && r.devices) || []) {
     try {
       const info = await req(d.id, '/info', null, 'GET', 4);
-      if (info && info.app === 'holos' && info.sync && info.id) out.push({ device: d.id, tvId: info.id, name: info.name || d.name, paired: !!state.tvs[info.id] });
+      if (!info || info.app !== 'holos' || !info.sync || !info.id || info.id === state.device) continue; // o próprio aparelho também se anuncia
+      if (out.some((x) => x.tvId === info.id)) continue;
+      out.push({ device: d.id, tvId: info.id, name: info.name || d.name, paired: !!state.tvs[info.id], ...(d.kind === 'peer' ? { kind: 'ios' } : {}) });
     } catch {}
   }
   return out;
 }
 
-/** Pede o código: a TV mostra 6 dígitos na tela. */
+/** Pede o código: a TV (ou o outro iPhone/iPad) mostra 6 dígitos na tela. */
 export async function pairStart(tv) {
-  const r = await req(tv.device, '/sync/pair/start', { device: state.device, name: deviceName });
-  if (!r || !r.ok) throw new Error(tvError(r));
+  const r = await req(tv.device, '/sync/pair/start', { device: state.device, name: deviceName }).catch((e) => {
+    throw new Error(about(tv, e.message || e));
+  });
+  if (!r || !r.ok) throw new Error(tvError(r, tv));
   return r;
 }
 
-/** Confere o código digitado e guarda a TV. */
-export async function pairFinish(tv, pin, account) {
+/** Dois iPhones em casa: o segundo aparece como "iPhone 2". */
+function freeName(name, id) {
+  const used = Object.entries(state.tvs).filter(([k]) => k !== id).map(([, t]) => t.name);
+  let n = name;
+  for (let i = 2; used.includes(n); i++) n = `${name} ${i}`;
+  return n;
+}
+
+/** Confere o código digitado e guarda o aparelho. people: pessoas daqui, para o outro iPhone/iPad casar pelo nome. */
+export async function pairFinish(tv, pin, account, people = []) {
   const code = String(pin || '').replace(/\D/g, '');
-  const r = await req(tv.device, '/sync/pair', { device: state.device, name: deviceName, pin: code, proof: hmac(acctHash(account), 'pair|' + code) });
-  if (!r || !r.ok) throw new Error(tvError(r));
-  set({ tvs: { ...state.tvs, [r.tv]: { name: r.name || tv.name, seed: r.seed, people: r.people || [], map: {}, last: 0, err: '' } } });
+  const r = await req(tv.device, '/sync/pair', {
+    device: state.device,
+    name: deviceName,
+    pin: code,
+    proof: hmac(acctHash(account), 'pair|' + code),
+    ...(isPeer(tv) ? { people: people.map((p) => ({ id: p.id, name: p.name })) } : {}),
+  }).catch((e) => {
+    throw new Error(about(tv, e.message || e));
+  });
+  if (!r || !r.ok) throw new Error(tvError(r, tv));
+  const name = r.name || tv.name;
+  set({
+    tvs: {
+      ...state.tvs,
+      [r.tv]: { name: isPeer(tv) ? freeName(name, r.tv) : name, seed: r.seed, people: r.people || [], map: {}, last: 0, err: '', ...(isPeer(tv) ? { kind: 'ios' } : {}) },
+    },
+  });
   return r;
+}
+
+// ---------- atender outro iPhone/iPad (o papel da TV, feito por este aparelho) ----------
+
+const SKEW = 30 * 60000;
+const fail = (error) => ({ ok: false, error });
+let getHost = () => null; // mesmo host do syncNow
+let ui = {}; // { onPin(código, nome) | onPin(null), onPaired(nome) }
+let pending = null; // código na tela: { pin, device, until, tries }
+
+const peopleOf = (host) => host.people.map((p) => ({ id: p.id, name: p.name }));
+const randomHex = (n) => hex(crypto.getRandomValues(new Uint8Array(n)));
+function randomPin() {
+  const b = new Uint32Array(1);
+  do crypto.getRandomValues(b);
+  while (b[0] >= 4294000000); // sem viés no resto da divisão
+  return String(b[0] % 1000000).padStart(6, '0');
+}
+
+/** Fechou o aviso do código: ele deixa de valer. */
+export const cancelPin = () => (pending = null);
+
+/** Responde um pedido de outro iPhone/iPad. busy: há um vídeo por cima do app (o código não apareceria). */
+export function answer(path, body, { busy = false } = {}) {
+  if (path === '/info') return { app: 'holos', id: state.device, name: deviceName, sync: 1 };
+  const host = getHost();
+  if (!host || !host.account) return fail(`Entre na sua conta no ${deviceName} primeiro.`);
+  const dev = String((body && body.device) || '');
+  if (!dev || dev === state.device) return fail('faltou o aparelho');
+  const who = String(body.name || 'iPhone').slice(0, 40);
+  if (path === '/sync/pair/start') {
+    if (busy) return fail(`Feche o vídeo no ${deviceName} para parear.`);
+    pending = { pin: randomPin(), device: dev, until: Date.now() + 3 * 60000, tries: 0 };
+    ui.onPin && ui.onPin(pending.pin, who);
+    return { ok: true, tv: state.device, name: deviceName };
+  }
+  if (path === '/sync/pair') {
+    if (!pending || Date.now() > pending.until || pending.device !== dev) return fail('O código venceu. Peça outro.');
+    const end = () => {
+      pending = null;
+      ui.onPin && ui.onPin(null);
+    };
+    if (++pending.tries > 5) {
+      end();
+      return fail('Muitas tentativas. Peça outro código.');
+    }
+    if (String(body.pin || '') !== pending.pin) return fail('Código errado.');
+    const same = hmac(acctHash(host.account), 'pair|' + pending.pin) === body.proof;
+    end();
+    if (!same) return fail(`O ${who} e o ${deviceName} estão com contas diferentes.`);
+    const seed = randomHex(32);
+    const name = freeName(who, dev);
+    set({ tvs: { ...state.tvs, [dev]: { kind: 'ios', name, seed, people: Array.isArray(body.people) ? body.people : [], map: {}, last: 0, err: '' } } });
+    ui.onPaired && ui.onPaired(name);
+    return { ok: true, tv: state.device, name: deviceName, seed, people: peopleOf(host) };
+  }
+  if (path !== '/sync') return fail('rota desconhecida');
+  const peer = state.tvs[dev];
+  if (!isPeer(peer)) return fail('unpaired');
+  const key = hmac(acctHash(host.account), peer.seed);
+  if (hmac(key, body.ts + '\n' + body.payload) !== body.sig) return fail('sig');
+  if (!(Math.abs(Date.now() - body.ts) <= SKEW)) return fail('O relógio dos dois aparelhos está muito diferente.');
+  const inp = JSON.parse(body.payload);
+  // "Sincronizar sozinho" desligado aqui: só atende quem tocou em "Sincronizar agora".
+  if (!state.auto && !inp.manual) return fail('auto-off');
+  const people = [];
+  for (const p of inp.people || []) {
+    const mine = host.people.find((x) => x.id === p.tv);
+    if (!mine || (peer.map || {})[mine.id] === '') continue; // desligada aqui em "Parear usuários"
+    people.push({ tv: mine.id, doc: merge(toDoc(host.read(mine.id)), p.doc) });
+    host.write(mine.id, (cur) => applyDoc(cur, merge(toDoc(cur), p.doc)));
+  }
+  set({ tvs: { ...state.tvs, [dev]: { ...peer, people: inp.from || peer.people, err: '', last: people.length ? Date.now() : peer.last } } });
+  const payload = JSON.stringify({ people, tvPeople: peopleOf(host), name: deviceName });
+  const ts = Date.now();
+  return { ok: true, ts, payload, sig: hmac(key, ts + '\n' + payload) };
+}
+
+let serving = false; // o app já pode atender (serveSync)
+let looking = 0; // telas de Sincronização abertas: visível para parear mesmo sem nada pareado
+let serverOn = false;
+
+/** No ar só com algo pareado ou com a tela de Sincronização aberta: sem isso, o iOS pediria a "Rede local" sem motivo. */
+function refreshServer() {
+  const on = serving && (looking > 0 || Object.keys(state.tvs).length > 0);
+  if (on === serverOn || !isNativeIOS()) return;
+  serverOn = on;
+  VlcPlayer.syncServe({ on, name: `Holos TV ${deviceName} ${state.device.slice(4, 8)}` }).catch(() => {});
+}
+
+/** Deixa este aparelho visível para parear enquanto a tela de Sincronização está aberta. Devolve a função que desfaz. */
+export function showForPairing() {
+  looking++;
+  refreshServer();
+  return () => {
+    looking--;
+    refreshServer();
+  };
+}
+
+/** Começa a atender outros iPhones/iPads. Devolve a função que para. */
+export function serveSync(host, screen = {}) {
+  if (!isNativeIOS()) return () => {};
+  getHost = host;
+  ui = screen;
+  serving = true;
+  const sub = VlcPlayer.addListener('syncServe', (q) => {
+    let body;
+    try {
+      body = answer(q.path, q.body || {}, { busy: q.busy });
+    } catch (e) {
+      body = fail('Não deu para sincronizar: ' + (e.message || e));
+    }
+    VlcPlayer.syncReply({ id: q.id, body }).catch(() => {});
+  });
+  refreshServer();
+  return () => {
+    serving = false;
+    refreshServer();
+    Promise.resolve(sub).then((s) => s && s.remove && s.remove());
+  };
 }
 
 let running = null;
 
 /**
- * Sincroniza com as TVs pareadas que estão na rede agora. host: { account, people, read(id), write(id, fn) }.
+ * Sincroniza com as TVs, iPhones e iPads pareados que estão na rede agora. host: { account, people, read(id), write(id, fn) }.
  * manual: mostra o resultado mesmo sem mudança. Devolve { synced: [nomes], errors: [texto], none: bool }.
  */
 export function syncNow(host, { manual = false } = {}) {
@@ -421,15 +589,16 @@ export function syncNow(host, { manual = false } = {}) {
     const res = { synced: [], errors: [], none: false };
     if (!isNativeIOS() || !host || !host.account || !Object.keys(state.tvs).length) {
       if (manual)
-        set({ msg: !Object.keys(state.tvs).length ? 'Nenhuma TV pareada ainda. Use "Localizar nova TV" logo abaixo.' : `A sincronização só funciona no app do ${deviceName}.` }, false);
+        set({ msg: !Object.keys(state.tvs).length ? 'Nenhum aparelho pareado ainda. Use "Localizar aparelho" logo abaixo.' : `A sincronização só funciona no app do ${deviceName}.` }, false);
       return { ...res, none: true };
     }
-    set({ busy: true, ok: false, msg: manual ? 'Procurando a TV…' : '' }, false);
+    const noun = pairedNoun();
+    set({ busy: true, ok: false, msg: manual ? `Procurando ${noun.it}…` : '' }, false);
     try {
       const found = (await findTvs(manual ? 3 : 2.5)).filter((t) => state.tvs[t.tvId]);
       if (!found.length) {
         res.none = true;
-        if (manual) set({ msg: `Não achei a TV. Abra o Holos TV nela, no mesmo Wi-Fi, e confira se a "Rede local" está permitida em Ajustes do ${deviceName} › Holos TV.` }, false);
+        if (manual) set({ msg: `Não achei ${noun.it}. Abra o Holos TV ${noun.on}, no mesmo Wi-Fi, e confira se a "Rede local" está permitida em Ajustes do ${deviceName} › Holos TV.` }, false);
         return res;
       }
       const acct = acctHash(host.account);
@@ -445,20 +614,24 @@ export function syncNow(host, { manual = false } = {}) {
           people.push({ tv: u, name: p.name, pid: p.id, doc: toDoc(host.read(p.id)) });
         }
         if (manual) set({ msg: 'Sincronizando com ' + tv.name + '…' }, false);
-        const payload = JSON.stringify({ people: people.map(({ pid, ...x }) => x) });
+        const payload = JSON.stringify({ people: people.map(({ pid, ...x }) => x), ...(isPeer(tv) ? { from: peopleOf(host), manual } : {}) });
         const ts = Date.now();
         let r;
         try {
           r = await req(f.device, '/sync', { device: state.device, ts, payload, sig: hmac(key, ts + '\n' + payload) }, 'POST', 25);
         } catch (e) {
-          res.errors.push(tv.name + ': ' + (e.message || e));
+          res.errors.push(tv.name + ': ' + about(tv, e.message || e));
           continue;
         }
+        if (!state.tvs[f.tvId]) continue; // esquecido enquanto respondia
         const now = { ...state.tvs[f.tvId] };
+        if (r && r.error === 'auto-off') continue;
         if (!r || !r.ok) {
-          const e = tvError(r);
-          now.err =
-            e === 'unpaired' ? `A TV esqueceu este ${deviceName}. Pareie de novo.` : e === 'sig' ? 'A TV está com outra conta (usuário ou senha diferentes).' : e;
+          const e = tvError(r, tv);
+          now.err = about(
+            tv,
+            e === 'unpaired' ? `A TV esqueceu este ${deviceName}. Pareie de novo.` : e === 'sig' ? 'A TV está com outra conta (usuário ou senha diferentes).' : e,
+          );
           set({ tvs: { ...state.tvs, [f.tvId]: now } });
           res.errors.push(tv.name + ': ' + now.err);
           continue;
@@ -471,17 +644,17 @@ export function syncNow(host, { manual = false } = {}) {
         for (const o of out.people || []) {
           const mine = people.find((x) => x.tv === o.tv);
           if (!mine) continue;
-          // Junta de novo com o que mudou no iPad enquanto a TV respondia.
+          // Junta de novo com o que mudou aqui enquanto o outro respondia.
           host.write(mine.pid, (cur) => applyDoc(cur, merge(toDoc(cur), o.doc)));
         }
         if (people.length) now.last = Date.now();
         now.err = '';
         now.people = out.tvPeople || now.people;
-        now.name = out.name || now.name;
+        if (!isPeer(tv)) now.name = out.name || now.name;
         set({ tvs: { ...state.tvs, [f.tvId]: now } });
         // Ninguém daqui tem par na TV (nomes diferentes): nada foi trocado, então não é "Sincronizado".
         if (people.length) res.synced.push(now.name);
-        else res.errors.push(`Nenhuma pessoa deste ${deviceName} tem o mesmo nome na ${now.name}. Toque em ⋯ ao lado da TV e escolha "Parear usuários".`);
+        else res.errors.push(`Nenhuma pessoa deste ${deviceName} tem o mesmo nome ${isPeer(tv) ? 'no' : 'na'} ${now.name}. Toque em ⋯ ao lado do aparelho e escolha "Parear usuários".`);
       }
       if (manual) set({ ok: !!res.synced.length, msg: res.synced.length ? 'Sincronizado com ' + res.synced.join(' e ') + '.' : res.errors.join(' · ') }, false);
       return res;

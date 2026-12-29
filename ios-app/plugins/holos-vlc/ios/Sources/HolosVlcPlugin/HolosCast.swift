@@ -54,25 +54,54 @@ final class HolosCast {
     }
 
     private var syncBrowsing = 0
+    /// Endereços de iPhones e iPads já vistos (`_holossync._tcp`). Ficam fora de `devices`: não recebem transmissão.
+    private var peers: [String: Device] = [:]
+    private var peerBrowser: NWBrowser?
 
-    /// Sincronizar com a TV: procura por `wait` segundos e devolve os Holos TV achados (sem atrapalhar o card de Transmitir).
+    private func browsePeers() {
+        guard peerBrowser == nil else { return }
+        let params = NWParameters()
+        params.includePeerToPeer = false
+        let b = NWBrowser(for: .bonjour(type: HolosSyncServer.service, domain: nil), using: params)
+        b.browseResultsChangedHandler = { [weak self] results, _ in
+            guard let self = self else { return }
+            for r in results {
+                guard case let .service(name, _, _, _) = r.endpoint else { continue }
+                self.peers["peer:" + name] = Device(id: "peer:" + name, name: name, kind: "peer", model: "", endpoint: r.endpoint)
+            }
+        }
+        b.start(queue: .main)
+        peerBrowser = b
+    }
+
+    /// Sincronizar: procura por `wait` segundos e devolve os Holos TV achados, na TV e em outros iPhones/iPads
+    /// (sem atrapalhar o card de Transmitir).
     func findForSync(wait: Double, done: @escaping ([[String: Any]]) -> Void) {
         let wasBrowsing = !browsers.isEmpty
         syncBrowsing += 1
         startBrowsing()
-        let delay = wasBrowsing && devices.values.contains { $0.kind == "holos" } ? 0.2 : wait
-        DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
+        browsePeers()
+        // Espera sempre: a TV pode já estar achada e o outro iPhone/iPad ainda não.
+        DispatchQueue.main.asyncAfter(deadline: .now() + wait) {
             self.syncBrowsing -= 1
-            let list = self.deviceList().filter { ($0["kind"] as? String) == "holos" }
-            if !wasBrowsing && self.syncBrowsing == 0 { self.stopBrowsing() }
+            var list = self.deviceList().filter { ($0["kind"] as? String) == "holos" }
+            // Só os que estão na rede agora; "peers" guarda também os endereços de antes.
+            for r in self.peerBrowser?.browseResults ?? [] {
+                if case let .service(name, _, _, _) = r.endpoint { list.append(["id": "peer:" + name, "name": name, "kind": "peer"]) }
+            }
+            if self.syncBrowsing == 0 {
+                if !wasBrowsing { self.stopBrowsing() }
+                self.peerBrowser?.cancel() // os endereços achados continuam valendo para os pedidos
+                self.peerBrowser = nil
+            }
             done(list)
         }
     }
 
-    /// Pedido HTTP para um Holos TV achado (rotas /info e /sync*).
+    /// Pedido HTTP para um Holos TV achado, na TV ou em outro iPhone/iPad (rotas /info e /sync*).
     func request(deviceId: String, method: String, path: String, body: [String: Any]?, timeout: Double,
                  done: @escaping ([String: Any]?, String?) -> Void) {
-        guard let d = devices[deviceId], d.kind == "holos" else { return done(nil, "A TV não está na rede") }
+        guard let d = devices[deviceId] ?? peers[deviceId], d.kind != "cast" else { return done(nil, "A TV não está na rede") }
         HolosHTTP.request(d.endpoint, method: method, path: path, body: body, timeout: timeout, done: done)
     }
 
