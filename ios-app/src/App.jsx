@@ -20,7 +20,7 @@ import { checkNewEpisodes, followedSeries, newEpisodesFor } from './lib/newEps.j
 import { useListTimes, whilePlaying } from './lib/epTimes.js';
 import { findArt } from './lib/art.js';
 import { saveSubChoice, subsOpts, lookOpts } from './lib/subs.js';
-import { markDel, syncNow, lanState } from './lib/lansync.js';
+import { cancelPin, markDel, serveSync, syncNow, lanState } from './lib/lansync.js';
 import { castable, downloadKey, extLabel, getDownload, initDownloads, localUrl, queueDownload, removeDownload } from './lib/downloads.js';
 import Catalog from './screens/Catalog.jsx';
 import Home from './screens/Home.jsx';
@@ -231,7 +231,7 @@ export default function App() {
     [personId],
   );
 
-  // ---------- sincronizar com a TV pela rede de casa (lib/lansync.js) ----------
+  // ---------- sincronizar com a TV e com outro iPhone/iPad pela rede de casa (lib/lansync.js) ----------
   // Sozinho: ao abrir e ao voltar para o app, a cada 5 min aberto e ~20 s depois de mudar a lista ou o histórico.
   const lanSoon = useRef(null);
   const lanHost = useRef(null);
@@ -271,6 +271,29 @@ export default function App() {
       document.removeEventListener('visibilitychange', vis);
       lanSoon.current = null;
     };
+  }, [account]);
+
+  // Atende o outro iPhone/iPad: mostra o código para parear em qualquer tela e responde às sincronizações.
+  useEffect(() => {
+    if (!account) return;
+    let shown = null;
+    return serveSync(() => lanHost.current, {
+      onPin: (pin, who) => {
+        if (shown) shown.close();
+        shown = null;
+        if (!pin) return;
+        const d = (shown = dialog.code(pin, `Parear com o ${who}`, { sub: `Digite este código no ${who}. Vale por 3 minutos.` }));
+        haptic('light');
+        d.closed.then((byUser) => {
+          if (shown === d) shown = null;
+          if (byUser) cancelPin();
+        });
+      },
+      onPaired: (who) => {
+        haptic('success');
+        say(`Pareado com o ${who}`);
+      },
+    });
   }, [account]);
 
   // Capas da Minha Lista: busca sozinha as que faltam (sem pôster do provedor, ou nunca buscadas);

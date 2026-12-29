@@ -489,6 +489,18 @@ const ICONS = {
       <rect x="12" y="11.5" width="6.5" height="5" rx="1" fill="currentColor" stroke="none" />
     </>
   ),
+  phone: (
+    <>
+      <rect x="7" y="3" width="10" height="18" rx="2.6" />
+      <path d="M11 18h2" />
+    </>
+  ),
+  tablet: (
+    <>
+      <rect x="4.5" y="3" width="15" height="18" rx="2.6" />
+      <path d="M10.5 18h3" />
+    </>
+  ),
   tv: (
     <>
       <rect x="3" y="5" width="18" height="12" rx="2.6" />
@@ -556,6 +568,7 @@ export function haptic(style = 'light') {
 
 /* ---------- Diálogos no estilo iOS (no lugar de confirm/prompt do navegador) ---------- */
 let pushDialog = null;
+let dropDialog = null;
 export const dialog = {
   /** Promise<boolean> */
   confirm: (title, { sub = '', ok = 'Confirmar', danger = false, cancel = 'Cancelar' } = {}) =>
@@ -568,17 +581,34 @@ export const dialog = {
     new Promise((resolve) =>
       pushDialog ? pushDialog({ kind: 'prompt', title, sub, value, placeholder, ok, numeric, secure, maxLength, raw, resolve }) : resolve(window.prompt(title, value)),
     ),
+  /** Código grande para digitar em outro aparelho. { close(), closed: Promise<true se a pessoa fechou> } */
+  code: (code, title, { sub = '' } = {}) => {
+    const d = { kind: 'code', code, title, sub };
+    const closed = new Promise((r) => (d.resolve = (v) => r(v !== undefined)));
+    if (pushDialog) pushDialog(d);
+    return { closed, close: () => dropDialog && dropDialog(d) };
+  },
 };
 
 export function DialogHost() {
   const [d, setD] = useState(null);
   const [val, setVal] = useState('');
+  const open = useRef(null);
+  open.current = d;
   useEffect(() => {
     pushDialog = (x) => {
+      // Um diálogo por cima de outro (o código chega a qualquer hora): o de baixo conta como cancelado.
+      const was = open.current;
+      if (was) was.resolve(was.kind === 'confirm' ? false : null);
       setVal(x.value || '');
       setD(x);
     };
-    return () => (pushDialog = null);
+    dropDialog = (x) => {
+      if (open.current !== x) return;
+      setD(null);
+      x.resolve(undefined);
+    };
+    return () => (pushDialog = dropDialog = null);
   }, []);
   if (!d) return null;
   const done = (v) => {
@@ -599,6 +629,11 @@ export function DialogHost() {
         <div className="alert-body">
           <h3>{d.title}</h3>
           {d.sub && <p>{d.sub}</p>}
+          {d.kind === 'code' && (
+            <div className="alert-code" aria-label={d.code.split('').join(' ')}>
+              {d.code.slice(0, 3)} {d.code.slice(3)}
+            </div>
+          )}
           {d.kind === 'prompt' && (
             <input
               className="alert-input"
@@ -641,7 +676,13 @@ export function DialogHost() {
             </div>
           )}
         </div>
-        {d.kind === 'choose' ? (
+        {d.kind === 'code' ? (
+          <div className="alert-btns stack">
+            <button type="button" onClick={cancel}>
+              Cancelar
+            </button>
+          </div>
+        ) : d.kind === 'choose' ? (
           <div className="alert-btns stack">
             {d.options.map((o) => (
               <button type="button" key={o.value} className="strong" onClick={() => done(o.value)}>

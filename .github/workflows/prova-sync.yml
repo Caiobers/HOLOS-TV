@@ -1,0 +1,12 @@
+name: Prova sync (temporário)
+on:
+  push:
+    branches: ['claude/project-thread-lhdfhl']
+    paths: ['.github/workflows/prova-sync.yml']
+jobs:
+  prova:
+    runs-on: macos-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - run: ios-app/test/ios-sync/run.sh
