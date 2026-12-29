@@ -10,7 +10,7 @@ import { applyRestore, backupName, makeBackup, planRestore, readBackup } from '.
 import { playLive, resume } from '../lib/actions.js';
 import { deviceName, isAndroidTouch } from '../lib/device.js';
 import { Leaving } from '../lib/leave.jsx';
-import { sha256, findTvs, forgetTv, lanState, lastSync, pairFinish, pairStart, setAuto, setPersonMap, tvUserFor, useLanSync } from '../lib/lansync.js';
+import { sha256, findTvs, forgetTv, isPeer, lanState, lastSync, pairFinish, pairStart, setAuto, setPersonMap, showForPairing, tvUserFor, useLanSync } from '../lib/lansync.js';
 
 function Row({ label, hint, children }) {
   return (
@@ -854,15 +854,22 @@ function HistRow({ h, onOpen, onDelete, selecting, selected, onToggle, onLong, s
   );
 }
 
-/** Sincronizar com a TV (Holos TV Android) pela rede de casa: parear com código, sozinho e "Sincronizar agora". */
+const peerIcon = (name) => (/iPhone/.test(name) ? 'phone' : 'tablet');
+const the = (tv) => (isPeer(tv) ? `o ${tv.name}` : `a ${tv.name}`);
+const on = (tv) => (isPeer(tv) ? `no ${tv.name}` : `na ${tv.name}`);
+
+/** Sincronizar com a TV e com outro iPhone/iPad pela rede de casa: parear com código, sozinho e "Sincronizar agora". */
 function LanSyncPanel({ ctx }) {
   const st = useLanSync();
   const [found, setFound] = useState(null);
   const [busy, setBusy] = useState(false);
   const [pairMsg, setPairMsg] = useState('');
-  const [finder, setFinder] = useState(false); // janela "Parear com uma TV" (como a de Transmitir)
+  const [finder, setFinder] = useState(false); // janela "Parear aparelho" (como a de Transmitir)
   const tvs = Object.entries(st.tvs);
   const last = lastSync(st.tvs);
+  // Com esta tela aberta, o outro iPhone/iPad consegue achar este aparelho.
+  useEffect(() => showForPairing(), []);
+  const lastTv = tvs.map(([, t]) => t).sort((a, b) => (b.last || 0) - (a.last || 0))[0];
   // "há 5 min" continua certo com a tela aberta.
   const [, tick] = useState(0);
   useEffect(() => {
@@ -872,7 +879,7 @@ function LanSyncPanel({ ctx }) {
   // Deu certo: a linha da última vez já diz tudo. Não deu: o motivo aparece junto da última vez.
   const syncHint = [
     st.ok ? '' : st.msg,
-    last ? `Sincronizado com a TV pela última vez ${fmtSince(last)} · ${fmtStamp(last)}` : tvs.length ? 'Ainda não sincronizou com a TV.' : st.msg ? '' : 'Pareie uma TV primeiro.',
+    last ? `Sincronizado com ${isPeer(lastTv) ? the(lastTv) : 'a TV'} pela última vez ${fmtSince(last)} · ${fmtStamp(last)}` : tvs.length ? 'Ainda não sincronizou.' : st.msg ? '' : 'Pareie um aparelho primeiro.',
   ].filter(Boolean);
   const search = async () => {
     setFinder(true);
@@ -889,7 +896,7 @@ function LanSyncPanel({ ctx }) {
   };
   const pair = async (tv) => {
     setFinder(false);
-    setPairMsg(`Pedindo o código à ${tv.name}…`);
+    setPairMsg(`Pedindo o código ${isPeer(tv) ? 'ao' : 'à'} ${tv.name}…`);
     try {
       await pairStart(tv);
     } catch (e) {
@@ -898,11 +905,11 @@ function LanSyncPanel({ ctx }) {
     }
     setPairMsg('');
     for (let i = 0; i < 5; i++) {
-      const pin = await dialog.prompt(`Digite o código que apareceu na ${tv.name}`, { numeric: true, maxLength: 6, placeholder: '000000' });
+      const pin = await dialog.prompt(`Digite o código que apareceu ${on(tv)}`, { numeric: true, maxLength: 6, placeholder: '000000' });
       if (pin == null) return;
-      setPairMsg('Conferindo o código com a TV…');
+      setPairMsg('Conferindo o código…');
       try {
-        await pairFinish(tv, pin, ctx.account);
+        await pairFinish(tv, pin, ctx.account, ctx.people);
         haptic('success');
         setPairMsg(`Pareado com ${tv.name}. Sincronizando…`);
         setFound(null);
@@ -918,7 +925,7 @@ function LanSyncPanel({ ctx }) {
   };
   const mapMenu = (tvId, tv, p) => {
     const cur = tvUserFor(tv, p);
-    ctx.ask(`${p.name} na ${tv.name}`, [
+    ctx.ask(`${p.name} ${on(tv)}`, [
       ...(tv.people || []).map((u) => ({
         label: u.name,
         icon: cur === u.id ? 'check' : null,
@@ -928,14 +935,14 @@ function LanSyncPanel({ ctx }) {
       { label: 'Automático (pelo nome)', onClick: () => setPersonMap(tvId, p.id, undefined) },
     ]);
   };
-  // Um botão de opções por TV: parear as pessoas, sincronizar agora e esquecer a TV.
+  // Um botão de opções por aparelho: parear as pessoas, sincronizar agora e esquecer.
   const tvMenu = (id, tv) =>
     ctx.ask(tv.name, [
       {
         label: 'Parear usuários',
         icon: 'people',
         onClick: () =>
-          ctx.ask(`Pessoas na ${tv.name}`, ctx.people.map((p) => {
+          ctx.ask(`Pessoas ${on(tv)}`, ctx.people.map((p) => {
             const u = tvUserFor(tv, p);
             const name = u ? ((tv.people || []).find((x) => x.id === u) || {}).name || u : null;
             return { label: `${p.name} → ${name || 'não sincroniza'}`, onClick: () => mapMenu(id, tv, p) };
@@ -951,7 +958,7 @@ function LanSyncPanel({ ctx }) {
         },
       },
       {
-        label: 'Esquecer TV',
+        label: isPeer(tv) ? 'Esquecer aparelho' : 'Esquecer TV',
         icon: 'trash',
         danger: true,
         onClick: async () =>
@@ -960,10 +967,10 @@ function LanSyncPanel({ ctx }) {
     ]);
   return (
     <>
-      <Panel title={`${deviceName} e TV juntos`}>
+      <Panel title="Aparelhos juntos">
         <p className="muted small">
-          Minha Lista, Já assistidos, onde parou em cada título, joinhas e canais favoritos de cada pessoa ficam iguais aqui e no Holos TV da TV.
-          Acontece sozinho quando os dois estão abertos na mesma rede Wi-Fi, só com TVs pareadas e com a mesma conta.
+          Minha Lista, Já assistidos, onde parou em cada título, joinhas e canais favoritos de cada pessoa ficam iguais no iPhone, no iPad e na TV.
+          Acontece sozinho quando os aparelhos estão com o Holos TV aberto na mesma rede Wi-Fi, só entre aparelhos pareados e com a mesma conta.
         </p>
         <Row label="Sincronizar agora" hint={syncHint.map((t) => <div key={t}>{t}</div>)}>
           <Pill
@@ -979,18 +986,18 @@ function LanSyncPanel({ ctx }) {
           <Toggle on={st.auto} onChange={setAuto} label="Sincronizar sozinho" />
         </Row>
       </Panel>
-      <Panel title="TVs pareadas">
+      <Panel title="Aparelhos pareados">
         {tvs.map(([id, tv]) => {
           const linked = ctx.people.filter((p) => tvUserFor(tv, p)).length;
           return (
             <div key={id} className="tv-row">
               <span className="tv-row-ic">
-                <Icon name="tv" size={20} />
+                <Icon name={isPeer(tv) ? peerIcon(tv.name) : 'tv'} size={20} />
               </span>
               <span className="tv-row-t">
                 <b>{tv.name}</b>
                 <span className={tv.err ? 'bad' : ''}>
-                  {/* Com uma TV só, a hora já está em "Sincronizar agora". */}
+                  {/* Com um aparelho só, a hora já está em "Sincronizar agora". */}
                   {tv.err ? `${tv.err} · ` : tvs.length < 2 ? '' : tv.last ? `Sincronizou ${fmtSince(tv.last)} · ` : 'Ainda não sincronizou · '}
                   {linked} de {ctx.people.length} pessoas
                 </span>
@@ -1001,10 +1008,10 @@ function LanSyncPanel({ ctx }) {
             </div>
           );
         })}
-        {!tvs.length && <p className="muted small">Nenhuma TV pareada ainda.</p>}
+        {!tvs.length && <p className="muted small">Nenhum aparelho pareado ainda.</p>}
         <div className="row-gap wrap" style={{ marginTop: 10 }}>
           <Pill onClick={search}>
-            <Icon name="plus" size={16} /> Localizar nova TV
+            <Icon name="plus" size={16} /> Localizar aparelho
           </Pill>
         </div>
         {pairMsg && <p className="small">{pairMsg}</p>}
@@ -1015,17 +1022,21 @@ function LanSyncPanel({ ctx }) {
             <div className="cast-hub glass-strong" onClick={(e) => e.stopPropagation()}>
               <div className="cast-hub-head">
                 <span className="cast-hub-ic">
-                  <Icon name="tv" size={22} />
+                  <Icon name="sync" size={22} />
                 </span>
-                <b>Parear com uma TV</b>
+                <b>Parear aparelho</b>
               </div>
               <div className="cast-hub-list">
                 {(found || []).map((tv) => (
                   <button key={tv.tvId} className="cast-row hub" onClick={() => pair(tv)}>
-                    <span className="cast-ic holos"><img src="holos-icon.png" alt="" /></span>
+                    {isPeer(tv) ? (
+                      <span className="cast-ic"><Icon name={peerIcon(tv.name)} size={22} /></span>
+                    ) : (
+                      <span className="cast-ic holos"><img src="holos-icon.png" alt="" /></span>
+                    )}
                     <span className="cast-t">
                       <b>{tv.name}</b>
-                      <span>{tv.paired ? 'Já pareada · parear de novo' : 'Toque e digite o código da TV'}</span>
+                      <span>{tv.paired ? 'Já pareado · parear de novo' : `Toque e digite o código que aparecer ${isPeer(tv) ? 'nele' : 'na TV'}`}</span>
                     </span>
                   </button>
                 ))}
@@ -1033,10 +1044,10 @@ function LanSyncPanel({ ctx }) {
                   <div className="cast-empty small">
                     {busy ? (
                       <>
-                        <Spinner /> <span>Procurando TVs com o Holos TV aberto…</span>
+                        <Spinner /> <span>Procurando aparelhos com o Holos TV aberto…</span>
                       </>
                     ) : (
-                      <span>Nenhuma TV encontrada. Abra o Holos TV na TV (fora do vídeo), no mesmo Wi-Fi, e procure de novo.</span>
+                      <span>Nenhum aparelho encontrado. Na TV, abra o Holos TV fora do vídeo. No outro iPhone ou iPad, abra Ajustes › Sincronização. Todos no mesmo Wi-Fi.</span>
                     )}
                   </div>
                 )}
@@ -1125,7 +1136,7 @@ const CARDS = [
   ['history', 'Histórico', () => 'O que foi assistido'],
   ['filter', 'Filtrar conteúdo', (ctx) => [ctx.prefs.pin ? 'PIN para adultos' : 'Conteúdo adulto', ctx.pdata.hidden.length ? `${ctx.pdata.hidden.length} oculto(s)` : 'itens ocultos'].join(' · ')],
   // Ainda não existe no app Android (a sincronização é feita pelo plugin do iOS).
-  ...(isAndroidTouch ? [] : [['sync', 'Sincronização com TV', () => syncSub()]]),
+  ...(isAndroidTouch ? [] : [['sync', 'Sincronização', () => syncSub()]]),
 ];
 
 function syncSub() {
@@ -1134,9 +1145,9 @@ function syncSub() {
     const n = Object.keys(v.tvs || {}).length;
     const last = lastSync(v.tvs);
     const how = last ? ` · última vez ${fmtSince(last)}` : v.auto === false ? ' · só no botão' : ' · automático';
-    return n ? (n === 1 ? '1 TV pareada' : `${n} TVs pareadas`) + how : 'Minha Lista e histórico iguais na TV';
+    return n ? (n === 1 ? '1 aparelho pareado' : `${n} aparelhos pareados`) + how : 'Minha Lista e histórico iguais nos aparelhos';
   } catch {
-    return 'Minha Lista e histórico iguais na TV';
+    return 'Minha Lista e histórico iguais nos aparelhos';
   }
 }
 

@@ -36,7 +36,9 @@ public class HolosVlcPlugin: CAPPlugin, CAPBridgedPlugin {
         CAPPluginMethod(name: "castState", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "castEnd", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "syncFind", returnType: CAPPluginReturnPromise),
-        CAPPluginMethod(name: "syncRequest", returnType: CAPPluginReturnPromise)
+        CAPPluginMethod(name: "syncRequest", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "syncServe", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "syncReply", returnType: CAPPluginReturnPromise)
     ]
 
     private weak var screen: VlcPlayerViewController?
@@ -153,6 +155,61 @@ public class HolosVlcPlugin: CAPPlugin, CAPBridgedPlugin {
             }
             HolosPresent.show(sheet, from: host)
         }
+    }
+
+    // MARK: Atender outro iPhone/iPad (sincronizar sem a TV)
+
+    private var syncName = "" // vazio = não atende
+    private var syncWaiting: [String: ([String: Any]) -> Void] = [:]
+    private var syncWatch: [NSObjectProtocol] = []
+
+    /// { on, name }: atende (ou para de atender) outros iPhones/iPads. Cada pedido chega no evento "syncServe"
+    /// { id, path, body, busy } e o JS responde com syncReply. busy: há um vídeo ou outra tela por cima do app.
+    @objc func syncServe(_ call: CAPPluginCall) {
+        let on = call.getBool("on") ?? false
+        let name = call.getString("name") ?? "Holos TV"
+        DispatchQueue.main.async {
+            self.syncName = on ? name : ""
+            self.wireSync()
+            if !on {
+                HolosSyncServer.shared.stop()
+            } else if UIApplication.shared.applicationState != .background {
+                HolosSyncServer.shared.start(name: name)
+            }
+            call.resolve()
+        }
+    }
+
+    /// { id, body }
+    @objc func syncReply(_ call: CAPPluginCall) {
+        let id = call.getString("id") ?? ""
+        let body = call.getObject("body") as [String: Any]? ?? [:]
+        DispatchQueue.main.async {
+            self.syncWaiting.removeValue(forKey: id)?(body)
+            call.resolve()
+        }
+    }
+
+    private func wireSync() {
+        guard syncWatch.isEmpty else { return }
+        HolosSyncServer.shared.onRequest = { [weak self] path, body, reply in
+            guard let self = self else { return reply(["ok": false, "error": "app ocupado"]) }
+            let id = UUID().uuidString
+            self.syncWaiting[id] = reply
+            self.notifyListeners("syncServe", data: ["id": id, "path": path, "body": body,
+                                                     "busy": self.bridge?.viewController?.presentedViewController != nil])
+            DispatchQueue.main.asyncAfter(deadline: .now() + 30) { self.syncWaiting[id] = nil }
+        }
+        // Suspenso, o iOS derruba o servidor sem avisar: sai da rede ao ir para segundo plano e volta com o app.
+        let nc = NotificationCenter.default
+        syncWatch = [
+            nc.addObserver(forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main) { _ in
+                HolosSyncServer.shared.stop()
+            },
+            nc.addObserver(forName: UIApplication.willEnterForegroundNotification, object: nil, queue: .main) { [weak self] _ in
+                if let n = self?.syncName, !n.isEmpty { HolosSyncServer.shared.start(name: n) }
+            }
+        ]
     }
 
     // MARK: Downloads (ver offline)
