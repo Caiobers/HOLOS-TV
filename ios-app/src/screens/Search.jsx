@@ -11,7 +11,7 @@ export default function Search({ ctx }) {
   const dq = useDeferredValue(q);
   const res = useMemo(() => {
     if (dq.trim().length < 2) return null;
-    const f = (list) => list.filter((x) => matchWords(x.name, dq));
+    const f = (list) => list.filter((x) => matchWords(x.find || x.name, dq));
     return { movie: f(cat.movie), series: f(cat.series), live: f(cat.live) };
   }, [cat, dq]);
   const more = (n) => (n > LIMIT ? ` · mostrando ${LIMIT} de ${n}` : '');

@@ -1335,6 +1335,9 @@ html.tv [tabindex], html.tv button { scroll-margin: 140px 56px 48px; }
   transform-origin: 60px 0; animation: sp-in 220ms var(--out);
 }
 .sp-menu.up { top: auto; bottom: calc(100% + 10px); transform-origin: 60px 100%; }
+/* Versão do título (4K, Legendado…): o nome do servidor quebra a linha em vez de sumir. */
+.ver-row { display: flex; margin: 4px 0; }
+.ver-row .sp-text .small { overflow-wrap: anywhere; }
 @keyframes sp-in { from { transform: scale(0.92); opacity: 0; } to { transform: none; opacity: 1; } }
 .sp-row { width: 100%; display: flex; align-items: center; gap: 8px; padding: 10px 14px 10px 8px; border-radius: 18px; text-align: left; }
 .sp-row.on, .sp-row:active { background: rgba(255, 255, 255, 0.1); }

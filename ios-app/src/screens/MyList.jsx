@@ -7,13 +7,14 @@ import { autoDlMode } from '../lib/autodl.js';
 import { fmtBytes, queueDownload, removeDownload, useDownloads } from '../lib/downloads.js';
 import { fmtLeft, isFinished } from '../lib/store.js';
 import { myListKeys } from '../lib/mylist.js';
+import { groupOf, histOf, keysOf, ratingOf, uniqTitles } from '../lib/versions.js';
 import { deviceName } from '../lib/device.js';
 
 /** Minha Lista: Continuar Assistindo, Séries, Filmes e Já assistidos (filme visto até o fim ou avaliado; série com todos os episódios vistos). */
 export default function MyList({ ctx }) {
   const { cat, pdata, cont } = ctx;
   const done = finishedList(pdata);
-  const mine = myListKeys(pdata, ctx.doneSeries).map((k) => cat.byKey.get(k)).filter(Boolean).map(ctx.withArt);
+  const mine = uniqTitles(myListKeys(pdata, ctx.doneSeries, (k) => (cat.byKey.has(k) ? keysOf(cat.byKey.get(k)) : [k])).map((k) => cat.byKey.get(k)).filter(Boolean)).map(ctx.withArt);
   const ser = mine.filter((x) => x.type === 'series');
   const vod = mine.filter((x) => x.type === 'movie');
   // Já assistidos: filme visto até o fim ou avaliado (Gostei/Não gostei); série só com TODOS os episódios vistos.
@@ -22,12 +23,12 @@ export default function MyList({ ctx }) {
   for (const h of done) {
     if (h.type !== 'movie') continue;
     const it = cat.byKey.get(h.key);
-    if (it && !seen.has(h.key)) seen.add(h.key) && watched.push(it);
+    if (it && !seen.has(groupOf(it))) seen.add(groupOf(it)) && watched.push(it);
   }
   for (const k of Object.keys(pdata.ratings)) {
     if (!k.startsWith('movie:')) continue;
     const it = cat.byKey.get(k);
-    if (it && !seen.has(k)) seen.add(k) && watched.push(it);
+    if (it && !seen.has(groupOf(it))) seen.add(groupOf(it)) && watched.push(it);
   }
   const seriesEps = useSeriesEpisodes(ctx);
   const doneSeries = Object.entries(seriesEps)
@@ -36,10 +37,10 @@ export default function MyList({ ctx }) {
     .sort((a, b) => ((pdata.history[b] || {}).at || 0) - ((pdata.history[a] || {}).at || 0));
   for (const k of doneSeries) {
     const it = cat.byKey.get(k);
-    if (it && !seen.has(k)) seen.add(k) && watched.push(it);
+    if (it && !seen.has(groupOf(it))) seen.add(groupOf(it)) && watched.push(it);
   }
   const rateBadge = (it) => {
-    const r = pdata.ratings[`${it.type}:${it.id}`];
+    const r = ratingOf(pdata, it);
     return r === 1 ? <Icon name="thumbUp" size={15} /> : r === -1 ? <Icon name="thumbDown" size={15} /> : null;
   };
   const watchedMovies = watched.filter((it) => it.type === 'movie');
@@ -97,7 +98,7 @@ export default function MyList({ ctx }) {
       d.listSort = { ...(d.listSort || {}), [id]: v };
       return d;
     });
-  const lastSeen = (it) => (pdata.history[`${it.type}:${it.id}`] || {}).at || 0;
+  const lastSeen = (it) => (histOf(pdata, it) || {}).at || 0;
   const listOrder = new Map(mine.map((it, i) => [`${it.type}:${it.id}`, mine.length - i]));
   const titleEntries = (items, badge) =>
     items.map((it) => ({

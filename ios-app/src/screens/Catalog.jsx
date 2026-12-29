@@ -3,6 +3,7 @@ import { Card, Grid, Hold, Icon, LupaField, SearchField, haptic, matchWords } fr
 import CatDrawer from '../components/CatDrawer.jsx';
 import { SORTS, SortMenu, cmp } from './ListPage.jsx';
 import { byRecent } from '../lib/actions.js';
+import { catsOf, inCategory, uniqTitles } from '../lib/versions.js';
 import { isTouch } from '../lib/device.js';
 
 const ALL = '__all';
@@ -33,20 +34,20 @@ export default function Catalog({ ctx, kind, target }) {
 
   const counts = useMemo(() => {
     const m = new Map();
-    for (const it of all) m.set(it.cat, (m.get(it.cat) || 0) + 1);
+    for (const it of all) for (const c of catsOf(it)) m.set(c, (m.get(c) || 0) + 1);
     return m;
   }, [all]);
 
   const base = useMemo(() => {
     if (sel === ALL) return [...all].sort(byRecent);
-    if (sel === MINE) return pdata.myList.map((k) => cat.byKey.get(k)).filter((x) => x && x.type === kind).map(ctx.withArt);
-    return all.filter((x) => x.cat === sel);
+    if (sel === MINE) return uniqTitles(pdata.myList.map((k) => cat.byKey.get(k)).filter((x) => x && x.type === kind)).map(ctx.withArt);
+    return inCategory(all, sel);
   }, [all, sel, pdata.myList]);
   const sorted = useMemo(() => {
     if (!isTouch || (sel === ALL && sort.id === 'new')) return base; // "Todos" já vem por novidade
     return [...base].sort(cmp[sort.id]);
   }, [base, sort.id]);
-  const items = useMemo(() => (dtq.trim() ? sorted.filter((x) => matchWords(x.name, dtq)) : sorted), [sorted, dtq]);
+  const items = useMemo(() => (dtq.trim() ? sorted.filter((x) => matchWords(x.find || x.name, dtq)) : sorted), [sorted, dtq]);
 
   // Categorias favoritas (★) ficam logo abaixo da Minha Lista; o resto vem depois.
   const allCats = cat.cats[kind].filter((c) => counts.get(c.id) && matchWords(c.name, cq));

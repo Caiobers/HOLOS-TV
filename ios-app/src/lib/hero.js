@@ -2,6 +2,7 @@
  * Destaques do Início: sorteio entre Minha Lista, Recomendados e Novidades, novo a cada abertura do app.
  * Este arquivo não depende de React (testes em test/hero.test.js).
  */
+import { groupOf } from './versions.js';
 export const HERO_MAX = 12;
 const AWAY = 30 * 60e3; // voltar ao app depois disso conta como nova abertura
 
@@ -14,7 +15,7 @@ function chance(text) {
   return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
 }
 
-export const heroKey = (it) => it.type + ':' + it.id;
+export const heroKey = (it) => groupOf(it);
 
 /**
  * Os três grupos do sorteio, cada item com o motivo que aparece acima do título. Série acompanhada com episódio

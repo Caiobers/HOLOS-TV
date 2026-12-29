@@ -28,12 +28,13 @@ export function doneSeriesKeys(pdata, seasonsById, isFinished) {
 /**
  * Minha Lista em ordem de atividade: o título adicionado ou assistido mais recentemente vem primeiro.
  * Empate (títulos antigos sem data) segue a ordem em que foram adicionados.
+ * keysFor: chaves de todas as versões do título; ver outra versão também conta como atividade.
  * done: séries terminadas (doneSeriesKeys); ficam na lista, mas depois de todo o resto.
  */
-export function myListKeys(pdata, done = new Set()) {
+export function myListKeys(pdata, done = new Set(), keysFor = (k) => [k]) {
   const at = pdata.listAt || {};
   const hist = pdata.history || {};
-  const act = (k) => Math.max(at[k] || 0, (hist[k] && hist[k].at) || 0);
+  const act = (k) => Math.max(at[k] || 0, ...keysFor(k).map((x) => (hist[x] && hist[x].at) || 0));
   return pdata.myList
     .map((k, i) => ({ k, i, t: act(k), done: done.has(k) }))
     .sort((a, b) => a.done - b.done || b.t - a.t || a.i - b.i)
