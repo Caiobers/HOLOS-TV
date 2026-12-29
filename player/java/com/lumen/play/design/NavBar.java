@@ -98,9 +98,16 @@ public final class NavBar extends FrameLayout {
         tabs[SEARCH].setFocusable(false);
     }
 
+    /** Muda quando a foto chega pela sincronização. */
+    private long photoStamp(String name) {
+        for (String id : com.lumen.play.data.Users.all(getContext()))
+            if (com.lumen.play.data.Users.name(getContext(), id).equals(name)) return com.lumen.play.data.Users.photoAt(getContext(), id);
+        return 0;
+    }
+
     /** Mostra a pessoa ativa (nome decide a foto/inicial). Chamado ao abrir e ao trocar de pessoa. */
     public void setUser(String name, int color) {
-        String key = name + "|" + color;
+        String key = name + "|" + color + "|" + photoStamp(name);
         if (key.equals(avatarKey)) return;
         avatarKey = key;
         boolean hadFocus = avatar != null && avatar.isFocused();
