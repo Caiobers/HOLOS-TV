@@ -217,7 +217,14 @@ public final class LanSync {
                 JSONObject mine = export(c, db, usr);
                 JSONObject merged = merge(mine, p.optJSONObject("doc"));
                 changes += apply(c, db, usr, mine, merged);
-                outPeople.put(new JSONObject().put("tv", usr).put("doc", merged));
+                JSONObject o = new JSONObject().put("tv", usr).put("doc", merged);
+                JSONObject ph = p.optJSONObject("photo"); // versão antiga do iPhone/iPad não manda
+                if (ph != null) {
+                    JSONObject my = photo(c, usr);
+                    if (newer(my, ph)) changes += takePhoto(c, usr, ph);
+                    else if (newer(ph, my)) o.put("photo", my);
+                }
+                outPeople.put(o);
             }
         }
         if (changes > 0) ContinueProvider.changed(c);
@@ -238,6 +245,67 @@ public final class LanSync {
                 .put("name", CastServer.deviceName(c)).put("tv", tvId(c)).toString();
         long now = System.currentTimeMillis();
         return ok().put("ts", now).put("payload", outPayload).put("sig", hmac(key, now + "\n" + outPayload));
+    }
+
+    // ---------- foto de perfil (mesmas regras de lansync.js) ----------
+
+    private static final String DATA = "data:image/jpeg;base64,";
+
+    /** {at, data}: a que veio do iPhone/iPad; senão a embutida no app (at 1, perde da escolhida à mão); sem foto, at 0. */
+    private static JSONObject photo(Context c, String usr) throws Exception {
+        long at = Users.photoAt(c, usr);
+        String data = "";
+        if (at > 0) {
+            java.io.File f = Users.photoFile(c, usr);
+            if (f.exists()) {
+                byte[] b = new byte[(int) f.length()];
+                try (java.io.DataInputStream in = new java.io.DataInputStream(new java.io.FileInputStream(f))) { in.readFully(b); }
+                String type = b.length > 1 && (b[0] & 0xFF) == 0x89 ? "png" : b.length > 1 && b[0] == 'R' && b[1] == 'I' ? "webp" : "jpeg";
+                data = "data:image/" + type + ";base64," + android.util.Base64.encodeToString(b, android.util.Base64.NO_WRAP);
+            }
+        } else {
+            android.graphics.Bitmap b = com.lumen.play.design.Avatar.loadPhoto(c, Users.name(c, usr), 256);
+            if (b != null) {
+                int s = Math.min(b.getWidth(), b.getHeight());
+                android.graphics.Bitmap sq = android.graphics.Bitmap.createBitmap(256, 256, android.graphics.Bitmap.Config.ARGB_8888);
+                android.graphics.Canvas cv = new android.graphics.Canvas(sq);
+                cv.drawColor(Users.color(c, usr)); // png com fundo transparente
+                int x = (b.getWidth() - s) / 2, y = (b.getHeight() - s) / 2;
+                cv.drawBitmap(b, new android.graphics.Rect(x, y, x + s, y + s), new android.graphics.Rect(0, 0, 256, 256),
+                        new android.graphics.Paint(android.graphics.Paint.FILTER_BITMAP_FLAG));
+                java.io.ByteArrayOutputStream o = new java.io.ByteArrayOutputStream();
+                sq.compress(android.graphics.Bitmap.CompressFormat.JPEG, 85, o);
+                data = DATA + android.util.Base64.encodeToString(o.toByteArray(), android.util.Base64.NO_WRAP);
+                at = 1;
+            }
+        }
+        return new JSONObject().put("at", at).put("data", data);
+    }
+
+    /** b vale mais que a: mudou depois; no empate, a maior na ordem do texto, para os dois lados ficarem iguais. */
+    private static boolean newer(JSONObject a, JSONObject b) {
+        String da = a.optString("data"), db = b.optString("data");
+        long ta = a.optLong("at"), tb = b.optLong("at");
+        if (tb <= 0 || da.equals(db) || db.length() > 400_000 || !(db.isEmpty() || db.matches("(?s)data:image/(jpeg|png|webp);base64,.+"))) return false;
+        return tb > ta || (tb == ta && db.compareTo(da) > 0);
+    }
+
+    private static int takePhoto(Context c, String usr, JSONObject p) {
+        try {
+            String d = p.optString("data");
+            byte[] b = d.isEmpty() ? null : android.util.Base64.decode(d.substring(d.indexOf(',') + 1), android.util.Base64.DEFAULT);
+            if (b != null) {
+                android.graphics.BitmapFactory.Options o = new android.graphics.BitmapFactory.Options();
+                o.inJustDecodeBounds = true;
+                android.graphics.BitmapFactory.decodeByteArray(b, 0, b.length, o);
+                if (o.outWidth <= 0 || o.outWidth > 1024 || o.outHeight > 1024) return 0;
+            }
+            Users.setPhoto(c, usr, b, Math.min(p.optLong("at"), System.currentTimeMillis()));
+            return 1;
+        } catch (Exception e) {
+            android.util.Log.w("HolosSync", "foto " + e.getMessage());
+            return 0;
+        }
     }
 
     private static JSONArray people(Context c) throws Exception {

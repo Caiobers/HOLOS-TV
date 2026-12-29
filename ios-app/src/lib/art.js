@@ -27,6 +27,19 @@ const yearOf = (name) => {
   return m ? m[0] : '';
 };
 
+/** Capa do TMDB num tamanho melhor (as listas costumam mandar w185/w300). */
+export function sharper(url, wide = false, hq = false) {
+  if (!url) return url;
+  const m = url.match(/image\.tmdb\.org\/t\/p\/([^/]+)\//);
+  if (!m) return url;
+  const pick = hq ? 'original' : wide ? 'w780' : 'w500';
+  const cur = m[1];
+  if (cur === 'original') return url;
+  const cw = parseInt(cur.slice(1), 10);
+  if (!hq && cw >= parseInt(pick.slice(1), 10)) return url;
+  return url.replace('/t/p/' + cur + '/', '/t/p/' + pick + '/');
+}
+
 export const getJson = async (url, ms = 9000) => {
   const c = new AbortController();
   const t = setTimeout(() => c.abort(), ms);

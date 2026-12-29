@@ -406,6 +406,39 @@ public final class Sync {
             if (m.poster == null) m.poster = art[0];
             return;
         }
+        searchWide(c, m);
+    }
+
+    private static boolean hasWide(Media m) { return m.backdrop != null && !com.lumen.play.util.Images.portrait(m.backdrop); }
+
+    /**
+     * Destaque do Início: sempre com imagem larga. Sem ela na versão do card (ou com uma capa em pé escolhida à mão),
+     * procura nas outras versões do título e depois nas fontes de capa. false = o título não tem.
+     */
+    public static boolean heroWide(Context c, Media m) throws IOException {
+        if (hasWide(m)) return true;
+        m.backdrop = null;
+        boolean series = m.kind == Media.SERIES || Db.SERIES.equals(m.dbKind);
+        if (Store.XTREAM.equals(Store.type(c))) {
+            java.util.List<Media> all = Db.get(c).versions(m.skey);
+            if (all.isEmpty()) all.add(m); // uma versão só: o fundo que uma capa trocada à mão escondeu
+            for (Media v : all) {
+                if (v.sid == null) continue;
+                org.json.JSONObject o = json(c, api(c, series ? "get_series_info" : "get_vod_info") + (series ? "&series_id=" : "&vod_id=") + Uri.encode(v.sid));
+                String back = first(o.optJSONObject("info"), "backdrop_path");
+                if (back == null || com.lumen.play.util.Images.portrait(back)) continue;
+                m.backdrop = back;
+                return true;
+            }
+        }
+        String[] art = Db.get(c).artOf(m.skey);
+        if (art != null && art[1] != null) m.backdrop = art[1];
+        else searchWide(c, m);
+        if (!hasWide(m)) m.backdrop = null;
+        return m.backdrop != null;
+    }
+
+    private static void searchWide(Context c, Media m) {
         boolean series = m.kind == Media.SERIES || Db.SERIES.equals(m.dbKind);
         String key = Prefs.tmdbKey(c);
         if (!series && key.isEmpty()) return;

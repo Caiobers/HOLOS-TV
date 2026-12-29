@@ -76,6 +76,8 @@ public final class HomeScreen implements Screen {
     /** Abertura e pessoa do sorteio que está na tela. */
     private String drawn = "";
     private int heroIndex;
+    /** Quantas vezes, nesta abertura, títulos sem imagem larga deram lugar a outros. */
+    private int refills;
     private int heroH;
     private boolean shown, artRunning;
 
@@ -295,8 +297,12 @@ public final class HomeScreen implements Screen {
             List<Media> arrived = Hero.why(Hero.RELEASE, db.list(db.releases(Db.VOD, 20)));
             if (arrived.isEmpty()) arrived.addAll(Hero.why(Hero.RECENT, recent));
             arrived.addAll(Hero.why(Hero.RECENT_SERIES, ser));
-            final List<Media> feat = Hero.pick(Hero.why(Hero.NEW_EP, newSer), Hero.why(Hero.LIST, listed),
-                    Hero.why("Recomendado para " + who, recs.items), arrived, draw, keep);
+            Hero.why(Hero.NEW_EP, newSer);
+            Hero.why(Hero.LIST, listed);
+            Hero.why("Recomendado para " + who, recs.items);
+            List<Media> pick = Hero.pick(Hero.large(newSer), Hero.large(listed), Hero.large(recs.items), Hero.large(arrived), draw, keep);
+            // Ninguém com imagem larga (lista M3U, por exemplo): volta a valer a capa.
+            final List<Media> feat = pick.isEmpty() ? Hero.pick(newSer, listed, recs.items, arrived, draw, keep) : pick;
             final java.util.Set<String> mine = new java.util.HashSet<>();
             for (Media m : feat) if (db.isFav(m.skey)) mine.add(m.skey);
             Bg.ui(() -> {
@@ -339,6 +345,7 @@ public final class HomeScreen implements Screen {
                 setShelf("ch", "Canais Assistidos Recentemente", hid.contains("ch") ? none : fchans, 2, Db.CAT_RECENT);
                 setShelf("other", "Canais Favoritos", hid.contains("other") ? none : others, 2, Db.CAT_FAV);
                 boolean again0 = !draw.equals(drawn);
+                if (again0) refills = 0;
                 if (!feat.isEmpty() && (again0 || !sameKeys(picked, feat))) {
                     drawn = draw;
                     setFeatured(feat, !again0);
@@ -393,12 +400,16 @@ public final class HomeScreen implements Screen {
     private void enrichFeatured() {
         final List<Media> list = featured;
         Bg.net(() -> {
+            boolean lost = false;
             for (Media m : list) {
                 if (m.synopsis != null && m.backdrop != null) continue;
                 try {
                     // Séries também ganham sinopse e o fundo largo (get_series_info).
                     if (m.kind == Media.SERIES) Sync.seriesInfo(c, m);
                     else Sync.vodInfo(c, m);
+                    if (!Sync.heroWide(c, m)) {
+                        lost |= Hero.noWide(m.skey);
+                    }
                 } catch (Exception ignored) {
                     // segue sem detalhes
                 }
@@ -407,6 +418,14 @@ public final class HomeScreen implements Screen {
                     bindInfo(m);
                     loadHeroArt(m, backs[front]);
                 });
+            }
+            if (lost && refills < 6) {
+                Bg.ui(() -> {
+                    if (featured != list) return;
+                    refills++;
+                    reload(); // sorteia outros no lugar dos que não têm
+                });
+                return;
             }
             // Destaque sem imagem larga fica borrado esticado na tela toda: com pelo menos 2 que têm, roda só esses.
             List<Media> wide = new ArrayList<>();
@@ -574,6 +593,11 @@ public final class HomeScreen implements Screen {
         }
         Images.get(c, url, w, h, bmp -> {
             if (bmp == null || featured.isEmpty() || featured.get(heroIndex) != m) return;
+            if (m.backdrop != null && bmp.getHeight() > bmp.getWidth()) {
+                // O "fundo" do servidor era uma capa em pé: outro título entra no lugar.
+                m.backdrop = null;
+                if (Hero.noWide(m.skey)) target.post(this::reload);
+            }
             if (m.backdrop != null || bmp.getHeight() <= bmp.getWidth()) {
                 paint(target, bmp);
             } else {

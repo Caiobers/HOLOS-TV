@@ -2,7 +2,7 @@ import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Icon, haptic } from './ui.jsx';
 import { Leaving } from '../lib/leave.jsx';
 
-/** Pílula que abre um menu preso a ela (temporadas e versões). rows: [{ id, label, sub, end }]; com uma só, é apenas um rótulo. */
+/** Pílula que abre um menu preso a ela (temporadas, versões e frequência em Servidor). rows: [{ id, label, sub, end }]; com uma só, é apenas um rótulo. */
 export default function PillMenu({ label, value, rows, onPick }) {
   const [open, setOpen] = useState(false);
   const menu = useRef(null);
@@ -15,6 +15,7 @@ export default function PillMenu({ label, value, rows, onPick }) {
     const above = r.top - 70;
     const up = below < Math.min(m.scrollHeight, 220) && above > below;
     m.classList.toggle('up', up);
+    m.classList.toggle('end', r.left + m.offsetWidth > window.innerWidth - 24); // pílula na ponta direita da linha
     m.style.maxHeight = `${Math.max(160, Math.min(up ? above : below, 384))}px`;
     const on = m.querySelector('.on');
     if (on) m.scrollTop = on.offsetTop - (m.clientHeight - on.offsetHeight) / 2;
@@ -50,7 +51,7 @@ export default function PillMenu({ label, value, rows, onPick }) {
                 <span className="sp-check">{r.id === value && <Icon name="check" size={18} />}</span>
                 <span className="sp-text">
                   <b>{r.label}</b>
-                  <span className="muted small">{r.sub}</span>
+                  {r.sub && <span className="muted small">{r.sub}</span>}
                 </span>
                 {r.end}
               </button>

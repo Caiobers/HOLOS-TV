@@ -99,11 +99,34 @@ public final class Users {
         return id;
     }
 
+    // ---------- foto de perfil (vem do iPhone/iPad pela sincronização) ----------
+
+    /** Quando a foto foi trocada ou removida; 0 = nunca, vale a embutida no app. */
+    public static long photoAt(Context c, String id) { return sp(c).getLong("photo_at_" + id, 0); }
+
+    public static java.io.File photoFile(Context c, String id) {
+        return new java.io.File(new java.io.File(c.getFilesDir(), "avatars"), id.replaceAll("[^A-Za-z0-9_-]", "") + ".img");
+    }
+
+    /** bytes null = foto removida. */
+    public static void setPhoto(Context c, String id, byte[] bytes, long at) throws java.io.IOException {
+        java.io.File f = photoFile(c, id);
+        if (bytes == null) f.delete();
+        else {
+            f.getParentFile().mkdirs();
+            java.io.File tmp = new java.io.File(f.getPath() + ".tmp");
+            try (java.io.FileOutputStream o = new java.io.FileOutputStream(tmp)) { o.write(bytes); }
+            if (!tmp.renameTo(f)) throw new java.io.IOException("foto");
+        }
+        sp(c).edit().putLong("photo_at_" + id, at).commit();
+    }
+
     /** Remove a pessoa (e os favoritos/histórico dela na lista ativa). Sempre sobra pelo menos uma. */
     public static void remove(Context c, String id) {
         List<String> ids = all(c);
         if (ids.size() <= 1 || !ids.remove(id)) return;
-        SharedPreferences.Editor e = sp(c).edit().putString("ids", join(ids)).remove("name_" + id).remove("color_" + id);
+        SharedPreferences.Editor e = sp(c).edit().putString("ids", join(ids)).remove("name_" + id).remove("color_" + id).remove("photo_at_" + id);
+        photoFile(c, id).delete();
         if (id.equals(active(c))) e.putString("active", ids.get(0));
         e.commit();
         Db.get(c).clearUser(id);

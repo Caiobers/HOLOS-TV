@@ -31,7 +31,10 @@ public final class Hero {
 
     /** O app voltou; depois de meia hora fora, sorteia de novo. */
     public static void back(long now) {
-        if (left > 0 && now - left >= AWAY) seed = String.valueOf(Math.random());
+        if (left > 0 && now - left >= AWAY) {
+            seed = String.valueOf(Math.random());
+            noWide.clear();
+        }
         left = 0;
     }
 
@@ -71,6 +74,19 @@ public final class Hero {
         List<Media> out = new ArrayList<>();
         for (int n = 0; n < longest; n++) for (List<Media> p : pools) if (n < p.size() && out.size() < MAX) out.add(p.get(n));
         Collections.sort(out, (x, y) -> Long.compare(chance(seed + "|ordem|" + x.skey), chance(seed + "|ordem|" + y.skey)));
+        return out;
+    }
+
+    /** Títulos em que não se achou imagem larga nesta abertura: saem do sorteio, e outros entram no lugar. */
+    private static final Set<String> noWide = Collections.synchronizedSet(new HashSet<>());
+
+    /** true na primeira vez. */
+    public static boolean noWide(String skey) { return noWide.add(skey); }
+
+    /** Os que podem ter imagem larga. */
+    public static List<Media> large(List<Media> l) {
+        List<Media> out = new ArrayList<>();
+        for (Media m : l) if (!noWide.contains(m.skey)) out.add(m);
         return out;
     }
 

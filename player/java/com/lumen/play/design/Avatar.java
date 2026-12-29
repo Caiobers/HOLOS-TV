@@ -58,8 +58,18 @@ public final class Avatar extends View {
      * Foto da pessoa embutida no app: assets/avatars/&lt;nome&gt;.png ou .jpg (minúsculas, sem acento),
      * colocada pelo usuário em player/assets/avatars antes de compilar. Decodificada no tamanho do círculo.
      */
-    static android.graphics.Bitmap loadPhoto(Context c, String name, int size) {
+    public static android.graphics.Bitmap loadPhoto(Context c, String name, int size) {
         if (name == null || size <= 0) return null;
+        // A foto que veio do iPhone/iPad vale mais que a embutida (e a removida lá some aqui também).
+        for (String id : com.lumen.play.data.Users.all(c)) {
+            if (com.lumen.play.data.Users.photoAt(c, id) <= 0 || !name.equals(com.lumen.play.data.Users.name(c, id))) continue;
+            java.io.File f = com.lumen.play.data.Users.photoFile(c, id);
+            try {
+                return f.exists() ? android.graphics.BitmapFactory.decodeFile(f.getPath()) : null;
+            } catch (OutOfMemoryError e) {
+                return null;
+            }
+        }
         String base = com.lumen.play.data.Db.norm(name).trim().replaceAll("[^a-z0-9]+", "-");
         for (String ext : new String[] {".png", ".jpg", ".jpeg", ".webp"}) {
             String path = "avatars/" + base + ext;
