@@ -67,6 +67,8 @@ public final class CatalogScreen implements Screen {
     private final GlassButton catBtn, sortBtn;
     /** Títulos por categoria (aparece depois da lista: contar não segura a abertura da tela). */
     private Map<String, Integer> counts = new HashMap<>();
+    /** Títulos na Minha Lista (favs traz também as outras versões de cada um). */
+    private int favTotal;
     /** Roda quando a grade recebe os títulos pedidos. */
     private Runnable whenLoaded;
     private static final String[] SORTS = {"Novidades", "A\u2013Z", "Z\u2013A", "Avaliação"};
@@ -364,11 +366,9 @@ public final class CatalogScreen implements Screen {
 
     /** Total da categoria: null enquanto não foi contado. */
     private Integer count(String cid) {
-        if (Db.CAT_FAV.equals(cid)) return loaded ? (Integer) favs.size() : null;
-        if (!Db.CAT_ALL.equals(cid)) return counts.get(cid);
-        int n = 0;
-        for (int v : counts.values()) n += v;
-        return n == 0 ? null : (Integer) n;
+        if (Db.CAT_FAV.equals(cid)) return loaded ? (Integer) favTotal : null;
+        Integer n = counts.get(cid);
+        return Db.CAT_ALL.equals(cid) && n != null && n == 0 ? null : n;
     }
 
     private static String num(int n) { return java.text.NumberFormat.getIntegerInstance(new java.util.Locale("pt", "BR")).format(n); }
@@ -517,17 +517,16 @@ public final class CatalogScreen implements Screen {
                 }
             }
             list.addAll(2, favRows);
-            Set<String> f = new HashSet<>();
-            try (Cursor cu = db.favorites(kind, -1)) {
-                while (cu.moveToNext()) f.add(cu.getString(Db.C_KEY));
-            }
+            Set<String> f = db.favKeys(kind);
+            final int ft = db.favCount(kind);
             int total = db.count(kind);
-            final Set<String> ns = Db.SERIES.equals(kind) ? com.lumen.play.data.NewEps.forActive(c).keySet() : new HashSet<>();
+            final Set<String> ns = Db.SERIES.equals(kind) ? com.lumen.play.data.NewEps.badges(c, com.lumen.play.data.NewEps.forActive(c).keySet()) : new HashSet<>();
             Bg.ui(() -> {
                 favCats.clear();
                 favCats.addAll(fc);
                 favs.clear();
                 favs.addAll(f);
+                favTotal = ft;
                 newSids = ns;
                 showEmpty(total == 0);
                 if (total == 0) {
@@ -618,9 +617,12 @@ public final class CatalogScreen implements Screen {
         if (m == null) return;
         Bg.run(() -> {
             boolean on = Db.get(c).toggleFav(m.skey, kind);
+            Set<String> f = Db.get(c).favKeys(kind);
+            final int ft = Db.get(c).favCount(kind);
             Bg.ui(() -> {
-                if (on) favs.add(m.skey);
-                else favs.remove(m.skey);
+                favs.clear();
+                favs.addAll(f);
+                favTotal = ft;
                 gridAdapter.notifyDataSetChanged();
                 catAdapter.notifyDataSetChanged();
                 bindCatBtn();
@@ -796,7 +798,7 @@ public final class CatalogScreen implements Screen {
     public void onNewEpisodes() {
         if (!loaded || !Db.SERIES.equals(kind)) return;
         Bg.run(() -> {
-            Set<String> ns = com.lumen.play.data.NewEps.forActive(c).keySet();
+            Set<String> ns = com.lumen.play.data.NewEps.badges(c, com.lumen.play.data.NewEps.forActive(c).keySet());
             Bg.ui(() -> {
                 if (ns.equals(newSids)) return;
                 newSids = ns;

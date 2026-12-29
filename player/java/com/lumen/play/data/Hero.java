@@ -76,7 +76,7 @@ public final class Hero {
 
     private static List<Media> uniq(List<Media> l, Set<String> seen) {
         List<Media> out = new ArrayList<>();
-        for (Media m : l) if (m.skey != null && seen.add(m.skey)) out.add(m);
+        for (Media m : l) if (m.skey != null && seen.add(m.skey) && seen.add(m.kind + "|" + m.title)) out.add(m); // outra versão do mesmo título também não repete
         return out;
     }
 

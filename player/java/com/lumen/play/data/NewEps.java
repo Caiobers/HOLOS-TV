@@ -203,6 +203,9 @@ public final class NewEps {
         return out;
     }
 
+    /** As séries com novidade em qualquer versão: o card pode mostrar outra que não a acompanhada. */
+    public static Set<String> badges(Context c, Collection<String> sids) { return Db.get(c).allVersions(sids); }
+
     /** Liga o selo "Novo episódio" nas capas das séries que têm novidade. */
     public static void mark(Collection<Media> list, Set<String> sids) {
         for (Media m : list) m.isNew = m.kind == Media.SERIES && m.sid != null && sids.contains(m.sid);
@@ -210,9 +213,7 @@ public final class NewEps {
 
     /** Nome do episódio sem o da série nem "S01E02" ("" quando não sobra nada). */
     public static String name(String title, String series) {
-        String t = title == null ? "" : title;
-        if (series != null && t.startsWith(series)) t = t.substring(series.length());
-        t = t.replaceFirst("^[\\s\\-–:|]+", "").replaceFirst("^[Ss]\\d+\\s*[Ee]\\d+[\\s\\-–:|]*", "").trim();
+        String t = Versions.episode(title, series);
         return t.matches("(?i)epis[oó]dio \\d+") ? "" : t;
     }
 
@@ -225,10 +226,11 @@ public final class NewEps {
 
     public static List<Row> rows(Context c, Map<String, List<Ep>> news) {
         List<Row> out = new ArrayList<>();
+        Set<String> titles = new java.util.HashSet<>();
         Db db = Db.get(c);
         for (Map.Entry<String, List<Ep>> en : news.entrySet()) {
             Media s = db.visible("x:series:" + en.getKey());
-            if (s == null) continue; // saiu da lista, oculta ou bloqueada
+            if (s == null || !titles.add(db.titleKey(s.skey))) continue; // saiu da lista, oculta ou bloqueada; ou outra versão da mesma série
             List<Ep> eps = en.getValue();
             Ep e = eps.get(0);
             Row r = new Row();

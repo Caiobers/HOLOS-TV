@@ -26,7 +26,9 @@ import com.lumen.play.util.Images;
 public final class MovieScreen implements Screen {
     private final Context c;
     private final Host host;
-    private final Media m;
+    /** A versão aberta; as outras ficam em versions. */
+    private Media m;
+    private java.util.List<Media> versions = java.util.Collections.emptyList();
     private final FrameLayout root;
     private final ImageView backdrop;
     private final TextView title, meta, plot, cast;
@@ -114,7 +116,6 @@ public final class MovieScreen implements Screen {
         actions = new Actions(c, true);
         info.addView(actions, lp(18));
         actions.play.setOnClickListener(v -> host.playVod(m));
-        actions.bind(m.skey, Db.VOD, host::hint);
         if (com.lumen.play.util.Device.isMobile(c)) {
             // Celular: Baixar (para ver sem internet) e Transmitir para a TV, como no iPad.
             dl = actions.extra(com.lumen.play.design.Icons.DOWNLOAD, "Baixar");
@@ -126,9 +127,22 @@ public final class MovieScreen implements Screen {
             }));
             dlLabel = Theme.text(c, "", Theme.T_CAPTION, Theme.TEXT2, Theme.MED);
             info.addView(dlLabel, lp(10));
-            refreshDl();
         }
 
+        bindMeta();
+        VersionPill.open(c, movie, true, (v, all) -> {
+            versions = all;
+            show(v);
+        });
+    }
+
+    /** Liga a página a uma versão do filme (a primeira vez e a cada troca no menu). */
+    private void show(Media v) {
+        m = v;
+        if (versions.size() > 1)
+            actions.version(m.version, x -> VersionPill.menu(c, host, actions.version, root, versions, m, this::show));
+        actions.bind(m.skey, Db.VOD, host::hint);
+        refreshDl();
         bindMeta();
         load();
     }
@@ -146,6 +160,8 @@ public final class MovieScreen implements Screen {
         if (m.durationMin > 0) s.append(s.length() > 0 ? "  ·  " : "").append(com.lumen.play.design.Cards.duration(m.durationMin));
         if (m.rating != null) s.append(s.length() > 0 ? "  ·  " : "").append("★ ").append(m.rating);
         if (m.age != null) s.append(s.length() > 0 ? "  ·  " : "").append(m.age.equals("L") ? "Livre" : m.age + " anos");
+        String only = VersionPill.only(versions);
+        if (only != null) s.append(s.length() > 0 ? "  ·  " : "").append(only);
         meta.setText(s);
         meta.setVisibility(s.length() == 0 ? View.GONE : View.VISIBLE);
     }
@@ -155,19 +171,23 @@ public final class MovieScreen implements Screen {
         final String skey = m.skey;
         Bg.run(() -> {
             long resume = skey == null ? 0 : Db.get(c).resumePos(skey);
-            Bg.ui(() -> actions.setPlayLabel(resume > 0 ? "Continuar de " + clock(resume) : "Assistir"));
+            Bg.ui(() -> {
+                if (skey == m.skey) actions.setPlayLabel(resume > 0 ? "Continuar de " + clock(resume) : "Assistir");
+            });
         });
     }
 
     private void load() {
         refreshResume();
+        final Media v = m;
         Bg.net(() -> {
             try {
-                Sync.vodInfo(c, m);
+                Sync.vodInfo(c, v);
             } catch (Exception ignored) {
                 // sem detalhes do servidor
             }
             Bg.ui(() -> {
+                if (v != m) return; // já trocou de versão
                 bindMeta();
                 if (m.synopsis != null && !m.synopsis.isEmpty()) {
                     plot.setText(m.synopsis);

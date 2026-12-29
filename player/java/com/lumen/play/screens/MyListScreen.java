@@ -106,7 +106,7 @@ public final class MyListScreen implements Screen {
             List<Media> cw = db.continueWatching(20);
             List<Media> ser = db.list(db.favorites(Db.SERIES, -1));
             List<Media> vod = db.list(db.favorites(Db.VOD, -1));
-            com.lumen.play.data.NewEps.mark(ser, com.lumen.play.data.NewEps.forActive(c).keySet());
+            com.lumen.play.data.NewEps.mark(ser, com.lumen.play.data.NewEps.badges(c, com.lumen.play.data.NewEps.forActive(c).keySet()));
             // Celular: o que foi baixado para ver sem internet (como a fileira Baixados do iPad).
             List<Media> dls = new java.util.ArrayList<>();
             if (com.lumen.play.util.Downloads.enabled(c))

@@ -83,7 +83,7 @@ final class SeasonMenu implements Screen {
         boolean up = below < Math.min(want, Theme.dp(220)) && above > below;
         int h = Math.min(want, Math.max(Theme.dp(ROW_H) * 2, up ? above : below));
         FrameLayout.LayoutParams l = new FrameLayout.LayoutParams(Theme.dp(w), h, Gravity.TOP | Gravity.START);
-        l.leftMargin = x;
+        l.leftMargin = Math.max(edge, Math.min(x, c.getResources().getDisplayMetrics().widthPixels - Theme.dp(w) - edge));
         l.topMargin = up ? top - gap - h : bottom + gap;
         root.addView(list, l);
         // Nasce da pílula.
