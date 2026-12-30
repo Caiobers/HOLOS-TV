@@ -1,0 +1,19 @@
+name: Prova do segurar
+on:
+  push:
+    branches: [claude/project-thread-owf5fj]
+permissions:
+  contents: read
+jobs:
+  prova:
+    runs-on: macos-latest
+    timeout-minutes: 40
+    strategy: { fail-fast: false, matrix: { kind: [iPhone, iPad] } }
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - uses: actions/setup-node@v4
+        with: { node-version: 24 }
+      - run: brew list xcodegen >/dev/null 2>&1 || brew install xcodegen
+      - run: cd ios-app && npm ci --silent
+      - run: ios-app/test/ios-hold/run.sh de294f8 ${{ matrix.kind }}

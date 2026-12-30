@@ -34,8 +34,34 @@ export function useLeave() {
   return ref;
 }
 
+// Dedo na tela agora. Ouvido no documento: vale mesmo se quem foi tocado sair da página no meio do gesto.
+let finger = false;
+if (typeof document !== 'undefined') {
+  const on = (v) => (e) => (finger = v || e.touches.length > 0);
+  document.addEventListener('touchstart', on(true), { capture: true, passive: true });
+  document.addEventListener('touchend', on(false), { capture: true, passive: true });
+  document.addEventListener('touchcancel', on(false), { capture: true, passive: true });
+}
+
+/**
+ * Janela aberta com o dedo ainda na tela (segurar uma capa): soltar esse dedo pode virar um toque no fundo ou
+ * num botão que acabou de aparecer embaixo dele, e a janela se fecharia sozinha. Só vale o toque que começa
+ * nela. Cliques do teclado e do controle remoto (detail 0) passam sempre.
+ */
+function useOwnTaps() {
+  const wait = useRef(null);
+  if (wait.current === null) wait.current = finger;
+  return {
+    onTouchStartCapture: () => (wait.current = false),
+    onClickCapture: (e) => {
+      if (wait.current && e.detail > 0) e.stopPropagation();
+    },
+  };
+}
+
 /** Envoltório para o que é montado e desmontado direto na tela (sem componente próprio). */
 export function Leaving({ menuRef, ...rest }) {
   const ref = useLeave();
-  return <div ref={menuRef ? (el) => ((ref.current = el), (menuRef.current = el)) : ref} {...rest} />;
+  const own = useOwnTaps();
+  return <div {...own} ref={menuRef ? (el) => ((ref.current = el), (menuRef.current = el)) : ref} {...rest} />;
 }
