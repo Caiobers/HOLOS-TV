@@ -257,31 +257,12 @@ export function Synopsis({ text }) {
 }
 
 export function Card({ item, shape = 'poster', onClick, progress, badge, sub, onLongPress, caption }) {
-  const t = useRef(0);
-  const long = useRef(false);
-  const start = () => {
-    if (!onLongPress) return;
-    long.current = false;
-    t.current = setTimeout(() => {
-      long.current = true;
-      haptic('medium');
-      onLongPress(item);
-    }, 550);
-  };
-  const end = () => clearTimeout(t.current);
+  const lp = useLongPress(() => onLongPress(item));
   const btn = (
     <button
       className={`card card-${shape}`}
-      onClick={() => !long.current && onClick && onClick(item)}
-      onTouchStart={start}
-      onTouchEnd={end}
-      onTouchMove={end}
-      onContextMenu={(e) => {
-        if (onLongPress) {
-          e.preventDefault();
-          onLongPress(item);
-        }
-      }}
+      onClick={lp.wrap(() => onClick && onClick(item))}
+      {...(onLongPress ? lp.handlers : null)}
     >
       <Art src={item.img} name={item.name} className={shape === 'square' ? 'contain' : ''} showName={shape !== 'wide'} wide={shape === 'wide'} hq={!!item.hq} />
       {badge && <span className={typeof badge !== 'string' ? 'badge icon' : /^Restam/.test(badge) ? 'badge soft' : /^Novo/.test(badge) ? 'badge new' : 'badge'}>{badge}</span>}
@@ -402,31 +383,15 @@ export function ChannelLogo({ ch, className = '' }) {
 
 /** Card de canal do Início: número, ponto "ao vivo", logo (ou nome sobre cor sólida) e legenda. */
 export function ChannelCard({ ch, onClick, onLongPress }) {
-  const t = useRef(0);
-  const long = useRef(false);
   const [bad, setBad] = useState(!ch.img);
-  const start = () => {
-    long.current = false;
-    t.current = setTimeout(() => {
-      long.current = true;
-      haptic('medium');
-      onLongPress && onLongPress(ch);
-    }, 550);
-  };
-  const end = () => clearTimeout(t.current);
+  const lp = useLongPress(() => onLongPress(ch));
   return (
     <div className="captioned captioned-channel">
       <button
         className="card card-channel"
         style={bad ? { background: solid(ch.name) } : undefined}
-        onClick={() => !long.current && onClick(ch)}
-        onTouchStart={start}
-        onTouchEnd={end}
-        onTouchMove={end}
-        onContextMenu={(e) => {
-          e.preventDefault();
-          onLongPress && onLongPress(ch);
-        }}
+        onClick={lp.wrap(() => onClick(ch))}
+        {...(onLongPress ? lp.handlers : null)}
       >
         {ch.num > 0 && <span className="ch-num">{ch.num}</span>}
         <span className="live-pip" />
