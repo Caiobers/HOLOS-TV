@@ -1036,6 +1036,7 @@ export default function App() {
     refresh,
     loading,
     open: (item) => setDetail(item),
+    byKey: (key) => (key && cat ? cat.byKey.get(key) : null) || null,
     logout: () => {
       setAccount(null);
       setPersonId('');
@@ -1139,7 +1140,7 @@ export default function App() {
         }}
         cast={{ on: castSt.target ? castSt.target.name : '', onClick: openCastHub }} />
       <CastPicker ctx={ctx} />
-      <CastControl />
+      <CastControl ctx={ctx} />
       {artFor && (
         <ArtPicker
           item={artFor}

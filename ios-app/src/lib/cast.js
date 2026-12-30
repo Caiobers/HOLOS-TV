@@ -2,7 +2,7 @@ import { useSyncExternalStore } from 'react';
 import { VlcPlayer, isNativeIOS } from './player.js';
 import { castable, downloadKey, getDownload, localUrl } from './downloads.js';
 import { peekInfo, storedInfo } from './infocache.js';
-import { castLook, followTv, onNow, tvLook } from './castlook.js';
+import { castLook, followTv, nowKey, onNow, tvLook } from './castlook.js';
 
 /**
  * Transmitir para a TV: app Holos TV da TV (ele toca com a conta dele) ou Google Cast (a TV busca o vídeo
@@ -21,6 +21,17 @@ export const useCast = () =>
   );
 export const castNow = () => state;
 
+/** Título que a TV está passando por este controle: {key, paused}. Só avisa quando muda, não a cada segundo. */
+export function useNowOnTv() {
+  const v = useSyncExternalStore(
+    (f) => (subs.add(f), () => subs.delete(f)),
+    () => (state.active && nowKey(state.session) ? nowKey(state.session) + ((state.status || {}).state === 'paused' ? '|p' : '') : ''),
+  );
+  return { key: v.replace('|p', ''), paused: v.endsWith('|p') };
+}
+/** Selo do cartão que está na TV agora, ou ''. */
+export const nowBadge = (now, x) => (!now.key || now.key !== x.key ? '' : now.paused ? 'Pausado na TV' : 'Assistindo agora');
+
 let wired = false;
 let onProgress = null;
 let lastSave = 0;
@@ -37,7 +48,7 @@ export async function initCast(saveProgress) {
       if (!s) return;
       const f = followTv(s, st);
       if (f === 'old') return; // resposta sobre o que a TV tocava antes deste título
-      if (f) set({ session: f.moved ? { ...f, ...lookOf(st), meta: f.meta } : f });
+      if (f) set({ session: f.moved ? movedTo(f, st) : f });
       if (st.active === false) {
         save(true, st);
         set({ active: false, session: null, full: false, status: null });
@@ -188,6 +199,11 @@ const infoType = (st) => (st.kind === 'episode' ? 'series' : 'movie');
 const lookOf = (st, info) => {
   const it = finder ? finder(st) : null;
   return tvLook(st, it, info || (it && st.kind !== 'live' ? peekInfo(infoType(st), it.id) : null));
+};
+
+const movedTo = (f, st) => {
+  const { meta, ...look } = lookOf(st);
+  return { ...f, ...look, nowMeta: meta };
 };
 
 /** Pergunta às TVs com Holos TV o que está passando nelas. Devolve a função que para. */

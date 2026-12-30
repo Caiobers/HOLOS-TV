@@ -5,7 +5,7 @@ export const onTv = (name) => (/^tv\b/i.test(name || '') ? 'Na ' : 'Na TV ') + (
 
 const first = (x) => (Array.isArray(x) ? x[0] : x) || '';
 
-/** Título, linha de baixo e imagens. info = ficha do provedor (filme ou série), se já houver. */
+/** Título, episódio e imagens. info = ficha do provedor (filme ou série), se já houver. */
 export function castLook(req, o) {
   const m = req.meta || {};
   const info = (o && o.info) || {};
@@ -14,13 +14,21 @@ export function castLook(req, o) {
   const img = req.wide || m.wide || back || poster;
   if (req.live) return { title: req.title, sub: 'Ao vivo', img: poster, poster, back: '' };
   if (m.type === 'series')
-    return { title: m.name || req.title, sub: [m.epLabel, m.epTitle].filter(Boolean).join(' · '), img, poster, back };
-  const year = String(info.releasedate || info.release_date || info.releaseDate || '').slice(0, 4);
-  return { title: req.title, sub: [year, info.genre].filter(Boolean).join(' · '), img, poster, back };
+    return { title: m.name || req.title, sub: m.epLabel || '', img, poster, back };
+  return { title: req.title, sub: '', img, poster, back };
 }
 
-/** "T1 · E2  Neblina" (como a TV escreve) → "T1E2 · Neblina" */
-const epLine = (s) => (s || '').replace(/^T(\d+) · E(\d+)\s*/, (_, a, b) => `T${a}E${b} · `).replace(/ · $/, '');
+/** "T1 · E2  Neblina" (como a TV escreve) → "T1E2" */
+const epLine = (s) => {
+  const m = /^T(\d+) · E(\d+)/.exec(s || '');
+  return m ? `T${m[1]}E${m[2]}` : '';
+};
+
+/** Chave (filme ou série) do que está passando na TV, a mesma do Continuar Assistindo e do catálogo. */
+export const nowKey = (s) => {
+  const m = s && (s.moved ? s.nowMeta : s.meta);
+  return m && m.id && m.type !== 'live' && !s.live ? (m.type === 'series' ? 'series:' : 'movie:') + m.id : '';
+};
 
 /** Algo aberto no player da TV. */
 export const onNow = (st) => !!st && ['playing', 'paused', 'buffering'].includes(st.state) && !!st.title;

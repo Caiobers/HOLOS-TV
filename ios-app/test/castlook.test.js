@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { castLook, followTv, onNow, onTv, tvLook } from '../src/lib/castlook.js';
+import { castLook, followTv, nowKey, onNow, onTv, tvLook } from '../src/lib/castlook.js';
 
 test('nome da TV não repete "TV"', () => {
   assert.equal(onTv('TV Caio e Luana'), 'Na TV Caio e Luana');
@@ -12,9 +12,9 @@ test('nome da TV não repete "TV"', () => {
 const ep = { type: 'series', id: '9', epId: '91', name: 'Hotel', epLabel: 'T1E1', epTitle: 'Chegada', img: 'p', wide: 'still' };
 
 test('título, linha de baixo e imagem', () => {
-  assert.deepEqual(castLook({ title: 'Hotel · T1E1 · Chegada', meta: ep }, null), { title: 'Hotel', sub: 'T1E1 · Chegada', img: 'still', poster: 'p', back: '' });
+  assert.deepEqual(castLook({ title: 'Hotel · T1E1 · Chegada', meta: ep }, null), { title: 'Hotel', sub: 'T1E1', img: 'still', poster: 'p', back: '' });
   const m = castLook({ title: 'Farol', meta: { type: 'movie', id: 1, img: 'p' } }, { info: { releasedate: '2025-05-02', genre: 'Drama', backdrop_path: ['b'] } });
-  assert.equal(m.sub, '2025 · Drama');
+  assert.equal(m.sub, '');
   assert.equal(m.img, 'b');
 });
 
@@ -27,7 +27,7 @@ test('a TV passa para o próximo episódio: o controle segue e o ponto do anteri
   assert.equal(followTv(s1, { kind: 'episode', id: '91' }, 4000), null);
   const s2 = followTv(s1, { kind: 'episode', id: '92', title: 'Hotel', subtitle: 'T1 · E2  Neblina' }, 5000);
   assert.equal(s2.moved, true);
-  assert.equal(s2.sub, 'T1E2 · Neblina');
+  assert.equal(s2.sub, 'T1E2');
   assert.equal(s2.img, 'b');
   assert.equal(followTv(s2, { kind: 'episode', id: '92', title: 'Hotel', subtitle: 'T1 · E2  Neblina' }, 6000), null);
   const s3 = followTv(s2, { kind: 'live', id: '5', title: 'Canal Um' }, 7000);
@@ -47,9 +47,17 @@ test('título que a TV abriu sozinha', () => {
   assert.equal(onNow({ state: 'idle' }), false);
   assert.equal(onNow(null), false);
   const m = tvLook({ kind: 'movie', id: '7', title: 'Farol' }, { id: 7, img: 'p' }, { info: { releasedate: '2025', genre: 'Drama', backdrop_path: ['b'] } });
-  assert.deepEqual([m.title, m.sub, m.img, m.poster, m.meta.id], ['Farol', '2025 · Drama', 'b', 'p', '7']);
+  assert.deepEqual([m.title, m.sub, m.img, m.poster, m.meta.id], ['Farol', '', 'b', 'p', '7']);
   const e = tvLook({ kind: 'episode', id: '91', title: 'Hotel', subtitle: 'T1 · E1  Chegada' }, null, null);
-  assert.deepEqual([e.title, e.sub, e.img, e.meta.epId], ['Hotel', 'T1E1 · Chegada', '', '91']);
+  assert.deepEqual([e.title, e.sub, e.img, e.meta.epId], ['Hotel', 'T1E1', '', '91']);
   // O estado seguinte do mesmo episódio não troca nada.
   assert.equal(followTv({ ...e, seen: true, at: 0 }, { kind: 'episode', id: '91', title: 'Hotel' }), null);
+});
+
+test('chave do que está na TV, para o Continuar Assistindo', () => {
+  assert.equal(nowKey({ meta: ep }), 'series:9');
+  assert.equal(nowKey({ meta: { type: 'movie', id: 1 } }), 'movie:1');
+  assert.equal(nowKey({ meta: { type: 'live', id: 1 }, live: true }), '');
+  assert.equal(nowKey({ meta: ep, moved: true, nowMeta: { type: 'movie', id: '7' } }), 'movie:7');
+  assert.equal(nowKey(null), '');
 });

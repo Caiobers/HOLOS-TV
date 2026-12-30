@@ -3,7 +3,7 @@ import { armCast, castControl, castStop, castTo, closeCastPicker, disarmCast, jo
 import { Icon, SheetHead, Spinner, haptic } from './ui.jsx';
 import { deviceName } from '../lib/device.js';
 import { Leaving } from '../lib/leave.jsx';
-import { onTv } from '../lib/castlook.js';
+import { nowKey, onTv } from '../lib/castlook.js';
 
 const clock = (s) => {
   s = Math.max(0, Math.floor(s || 0));
@@ -273,7 +273,7 @@ function Bar({ value, max, label, text, tap, onMove, onEnd }) {
 }
 
 /** Controle da transmissão (o iPad vira o controle remoto) + barrinha no rodapé quando minimizado. */
-export function CastControl() {
+export function CastControl({ ctx }) {
   const { active, full, session, status } = useCast();
   const [drag, setDrag] = useState(null);
   const [noImg, setNoImg] = useState(''); // imagem que não abriu
@@ -339,7 +339,8 @@ export function CastControl() {
     setShown(v);
     castControl('seek', v);
   };
-  const note = st.waiting ? 'Reconectando à TV…' : st.state === 'buffering' ? 'Carregando na TV…' : st.state === 'paused' ? 'Pausado' : '';
+  const note = st.waiting ? 'Reconectando à TV…' : st.state === 'buffering' ? 'Carregando na TV…' : '';
+  const title = ctx.byKey(nowKey(session));
   const min = () => showCastControl(false);
 
   return (
@@ -366,7 +367,16 @@ export function CastControl() {
       <div className={'np-ctl' + (session.live ? ' live' : '')}>
         <div className="np-t">
           <div className="np-name">{session.title}</div>
-          <div className="np-sub">{[session.sub, note].filter(Boolean).join(' · ')}</div>
+          <div className="np-sub">
+            {[session.sub, note].filter(Boolean).join(' · ')}
+            {title && (session.sub || note) ? ' · ' : ''}
+            {title && (
+              <button className="np-link" onClick={() => (haptic(), min(), ctx.open(ctx.withArt(title)))}>
+                {title.type === 'series' ? 'Ver série' : 'Ver filme'}
+                <Icon name="chevronRight" size={15} />
+              </button>
+            )}
+          </div>
           {st.error && <div className="cast-err">{st.error}</div>}
         </div>
         {!session.live && (
@@ -392,8 +402,7 @@ export function CastControl() {
         <div className="np-btns">
           {!session.live && (
             <button onClick={() => (haptic(), seek(Math.max(0, pos - 10)))} aria-label="Voltar 10 segundos">
-              <Icon name="back10" size={38} />
-              <i>10</i>
+              <Icon name="back10" size={46} />
             </button>
           )}
           <button className="pp" onClick={() => (haptic(), castControl(playing ? 'pause' : 'play'))} aria-label={playing ? 'Pausar' : 'Continuar'}>
@@ -401,8 +410,7 @@ export function CastControl() {
           </button>
           {!session.live && (
             <button onClick={() => (haptic(), seek(dur ? Math.min(dur - 1, pos + 10) : pos + 10))} aria-label="Avançar 10 segundos">
-              <Icon name="fwd10" size={38} />
-              <i>10</i>
+              <Icon name="fwd10" size={46} />
             </button>
           )}
         </div>

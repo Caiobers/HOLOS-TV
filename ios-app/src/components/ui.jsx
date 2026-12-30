@@ -265,7 +265,7 @@ export function Card({ item, shape = 'poster', onClick, progress, badge, sub, on
       {...(onLongPress ? lp.handlers : null)}
     >
       <Art src={item.img} name={item.name} className={shape === 'square' ? 'contain' : ''} showName={shape !== 'wide'} wide={shape === 'wide'} hq={!!item.hq} />
-      {badge && <span className={typeof badge !== 'string' ? 'badge icon' : /^Restam/.test(badge) ? 'badge soft' : /^Novo/.test(badge) ? 'badge new' : 'badge'}>{badge}</span>}
+      {badge && <span className={typeof badge !== 'string' ? 'badge icon' : /^(Restam|Pausado)/.test(badge) ? 'badge soft' : /^Assistindo/.test(badge) ? 'badge now' : /^Novo/.test(badge) ? 'badge new' : 'badge'}>{badge}</span>}
       {shape === 'wide' && (
         <div className="wide-foot">
           <div className="wide-title">{item.name}</div>
@@ -404,6 +404,7 @@ export function ChannelCard({ ch, onClick, onLongPress }) {
 }
 
 /* ---------- Ícones de linha (estilo SF Symbols) ---------- */
+const TEN = { x: 12, y: 16.1, textAnchor: 'middle', fontSize: 7.4, fontWeight: 700, letterSpacing: -0.35, fill: 'currentColor', stroke: 'none' };
 const ICONS = {
   home: <path d="M4 10.8L12 4l8 6.8V19a1.2 1.2 0 0 1-1.2 1.2H14.6v-5.4H9.4v5.4H5.2A1.2 1.2 0 0 1 4 19z" strokeLinejoin="round" />,
   bookmark: <path d="M6.5 5.4A1.9 1.9 0 0 1 8.4 3.5h7.2a1.9 1.9 0 0 1 1.9 1.9v15L12 16.2l-5.5 4.2z" strokeLinejoin="round" />,
@@ -494,16 +495,19 @@ const ICONS = {
     </>
   ),
   pause: <path d="M8 5.5v13M16 5.5v13" strokeWidth="3.2" strokeLinecap="round" />,
+  // Voltar e avançar 10 s: volta quase completa com a ponta cheia no alto e o número dentro.
   back10: (
     <>
-      <path d="M4.5 12a7.5 7.5 0 1 0 2.2-5.3L4.5 9" />
-      <path d="M4.5 4.5V9H9" />
+      <path d="M12 4.9A8.6 8.6 0 1 1 4.55 9.2" strokeWidth="1.7" />
+      <path d="M12.3 1.7v6.4L7.9 4.9z" fill="currentColor" strokeWidth="1" strokeLinejoin="round" />
+      <text {...TEN}>10</text>
     </>
   ),
   fwd10: (
     <>
-      <path d="M19.5 12a7.5 7.5 0 1 1-2.2-5.3L19.5 9" />
-      <path d="M19.5 4.5V9H15" />
+      <path d="M12 4.9A8.6 8.6 0 1 0 19.45 9.2" strokeWidth="1.7" />
+      <path d="M11.7 1.7v6.4L16.1 4.9z" fill="currentColor" strokeWidth="1" strokeLinejoin="round" />
+      <text {...TEN}>10</text>
     </>
   ),
   speaker: <path d="M4 9.5h3.5L12 5.5v13l-4.5-4H4zM15.5 9a4 4 0 0 1 0 6M18 6.5a7.5 7.5 0 0 1 0 11" strokeLinejoin="round" />,

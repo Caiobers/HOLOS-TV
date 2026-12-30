@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Art, Brand, Card, HeroImage, ChannelCard, EmptyCard, Icon, RoundButton, SeeAll, Shelf, dialog, useLongPress } from '../components/ui.jsx';
 import { byRecent, epName, playLive, recentChannels, resume } from '../lib/actions.js';
+import { nowBadge, showCastControl, useNowOnTv } from '../lib/cast.js';
 import { fmtLeft } from '../lib/store.js';
 import { myListKeys } from '../lib/mylist.js';
 import { artOf, groupOf, inCategory, keysOf, uniqTitles } from '../lib/versions.js';
@@ -26,6 +27,7 @@ document.addEventListener('visibilitychange', () => (document.visibilityState ==
 
 export default function Home({ ctx }) {
   const { cat, pdata } = ctx;
+  const onTvNow = useNowOnTv();
   const [picker, setPicker] = useState(false);
   const recentMovies = useMemo(() => [...cat.movie].sort(byRecent).slice(0, 20), [cat]);
   const recentSeries = useMemo(() => [...cat.series].sort(byRecent).slice(0, 20), [cat]);
@@ -182,9 +184,9 @@ export default function Home({ ctx }) {
               item={ctx.wideOf(x)}
               shape="wide"
               progress={x.dur ? x.pos / x.dur : x.next ? null : 0}
-              badge={fmtLeft(x) || (x.next ? 'Próximo episódio' : '')}
+              badge={nowBadge(onTvNow, x) || fmtLeft(x) || (x.next ? 'Próximo episódio' : '')}
               sub={x.epLabel}
-              onClick={() => resume(ctx, x)}
+              onClick={() => (onTvNow.key === x.key ? showCastControl(true) : resume(ctx, x))}
               onLongPress={() => ctx.contMenu(x)}
             />
           ))}
