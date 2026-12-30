@@ -46,15 +46,19 @@ if (typeof document !== 'undefined') {
 /**
  * Janela aberta com o dedo ainda na tela (segurar uma capa): soltar esse dedo pode virar um toque no fundo ou
  * num botão que acabou de aparecer embaixo dele, e a janela se fecharia sozinha. Só vale o toque que começa
- * nela. Cliques do teclado e do controle remoto (detail 0) passam sempre.
+ * nela. Quem abre pelo controle remoto, teclado ou mouse não tem dedo na tela, e nada muda.
  */
 function useOwnTaps() {
   const wait = useRef(null);
   if (wait.current === null) wait.current = finger;
+  const own = () => (wait.current = false);
   return {
-    onTouchStartCapture: () => (wait.current = false),
+    onTouchStartCapture: own,
+    onPointerDownCapture: own,
     onClickCapture: (e) => {
-      if (wait.current && e.detail > 0) e.stopPropagation();
+      if (!wait.current) return;
+      e.preventDefault();
+      e.stopPropagation();
     },
   };
 }
