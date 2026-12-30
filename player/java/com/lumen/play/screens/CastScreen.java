@@ -13,6 +13,7 @@ import com.lumen.play.design.GlassButton;
 import com.lumen.play.design.Theme;
 import com.lumen.play.util.Bg;
 import com.lumen.play.util.CastClient;
+import com.lumen.play.util.CastNotice;
 
 import org.json.JSONObject;
 
@@ -117,6 +118,7 @@ public final class CastScreen implements Screen {
         pause.setOnClickListener(v -> send("playing".equals(state) ? "pause" : "play", 0));
         stop.setOnClickListener(v -> {
             send("stop", 0);
+            CastNotice.stop();
             host.closePopup();
         });
         close.setOnClickListener(v -> host.closePopup());
@@ -126,6 +128,7 @@ public final class CastScreen implements Screen {
         control.addView(off, ofl);
         off.setOnClickListener(v -> {
             CastClient.current = null;
+            CastNotice.stop();
             host.hint("Desconectado da TV. O que você escolher volta a tocar aqui.");
             host.closePopup();
         });
@@ -147,6 +150,7 @@ public final class CastScreen implements Screen {
         wOk.setOnClickListener(v -> host.closePopup());
         wOff.setOnClickListener(v -> {
             CastClient.current = null;
+            CastNotice.stop();
             host.hint("Desconectado da TV");
             host.closePopup();
         });
@@ -285,6 +289,7 @@ public final class CastScreen implements Screen {
                 }
                 CastClient.current = tv;
                 CastClient.lastPoster = m.poster;
+                CastNotice.start(c, m.title);
                 if (stopDiscovery != null) stopDiscovery.run();
                 showControl();
             });
@@ -330,6 +335,8 @@ public final class CastScreen implements Screen {
             final JSONObject fs = s;
             Bg.ui(() -> {
                 if (fs != null) {
+                    // Ligou numa TV que já estava tocando: o cartão da tela bloqueada aparece também.
+                    if (tv == CastClient.current && CastNotice.active(fs)) CastNotice.start(c, null);
                     state = fs.optString("state");
                     pos = fs.optDouble("position", 0);
                     dur = fs.optDouble("duration", 0);

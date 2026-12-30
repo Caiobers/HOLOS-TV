@@ -300,6 +300,7 @@ public final class CastServer {
         android.media.AudioManager am = (android.media.AudioManager) app.getSystemService(Context.AUDIO_SERVICE);
         int max = am.getStreamMaxVolume(android.media.AudioManager.STREAM_MUSIC);
         o.put("volume", max <= 0 ? 0 : am.getStreamVolume(android.media.AudioManager.STREAM_MUSIC) / (double) max);
+        o.put("volumeMax", max); // quantos degraus a TV tem: o celular anda de um em um
         return o;
     }
 

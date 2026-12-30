@@ -1893,6 +1893,7 @@ public final class PlayerActivity extends Activity {
         }
         o.put("state", st).put("kind", kind == null ? (p.liveMode ? "live" : "movie") : kind).put("id", id == null ? "" : id)
                 .put("title", p.current.title == null ? "" : p.current.title)
+                .put("subtitle", p.liveMode || p.current.subtitle == null ? "" : p.current.subtitle)
                 .put("position", Math.max(0, x.getCurrentPosition()) / 1000.0)
                 .put("duration", x.getDuration() == C.TIME_UNSET || p.liveMode ? 0 : x.getDuration() / 1000.0);
         return o;
