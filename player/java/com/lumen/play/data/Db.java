@@ -146,6 +146,32 @@ public final class Db extends SQLiteOpenHelper {
         return out;
     }
 
+    /** Chaves do mesmo título: as versões de um filme ou os episódios já conhecidos da série de um episódio. */
+    public List<String> sameTitle(String skey) {
+        String sid = seriesOf(skey);
+        if (sid == null) return keys(skey);
+        List<String> out = new ArrayList<>();
+        out.add(skey);
+        for (String k : keys("x:series:" + sid)) {
+            try (Cursor c = getReadableDatabase().rawQuery("SELECT skey FROM epi WHERE series=?", new String[] {k.substring(k.lastIndexOf(':') + 1)})) {
+                while (c.moveToNext()) out.add(c.getString(0));
+            }
+        }
+        return out;
+    }
+
+    /** O filme, a série ou o canal que a TV diz estar passando (chave do filme, episódio ou canal), ou null. */
+    public Media titleOf(String skey, String name) {
+        if (!skey.startsWith("x:episode:")) return itemByKey(skey);
+        String sid = seriesOf(skey);
+        Media m = sid == null ? null : seriesBySid(sid);
+        if (m != null || name == null || name.isEmpty()) return m;
+        // Série nunca aberta neste aparelho: acha pelo nome.
+        try (Cursor c = getReadableDatabase().rawQuery("SELECT " + ITEM_COLS + " FROM item WHERE kind='series' AND name=? LIMIT 1", new String[] {name})) {
+            return c.moveToFirst() ? media(c) : null;
+        }
+    }
+
     /** O que identifica o título, igual em todas as versões. */
     String titleKey(String skey) {
         List<String> k = keys(skey);

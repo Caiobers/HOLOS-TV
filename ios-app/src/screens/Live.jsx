@@ -4,7 +4,8 @@ import { ChannelLogo, Hold, Icon, LupaField, SearchField, haptic, matchWords } f
 import { playLive, recentChannels } from '../lib/actions.js';
 import { isPhone, isTouch } from '../lib/device.js';
 import { holdTimes } from '../lib/epTimes.js';
-import { isNativeIOS, kindOf, liveSources } from '../lib/player.js';
+import { canCast } from '../lib/cast.js';
+import { kindOf, liveSources } from '../lib/player.js';
 
 // EPG curto por canal, buscado só quando precisa.
 const epgCache = new Map();
@@ -150,7 +151,7 @@ function Preview({ ctx, ch, paused, onFull }) {
           >
             <Icon name={fav ? 'starFill' : 'star'} size={18} />
           </button>
-          {isNativeIOS() && (
+          {canCast() && (
             <button className="pill icon-only" onClick={() => playLive(ctx, ch, { cast: true })} aria-label="Transmitir" title="Transmitir">
               <Icon name="cast" size={18} />
             </button>

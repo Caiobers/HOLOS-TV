@@ -462,7 +462,7 @@ public final class MainActivity extends Activity implements Screen.Host, NavBar.
                 long s = pos / 1000;
                 String at = s >= 3600 ? String.format(java.util.Locale.US, "%d:%02d:%02d", s / 3600, (s % 3600) / 60, s % 60)
                         : String.format(java.util.Locale.US, "%d:%02d", s / 60, s % 60);
-                showOverlay(new com.lumen.play.screens.OptionsScreen(this, this, m.title, "Assistir na TV " + com.lumen.play.util.CastClient.current.name,
+                showOverlay(new com.lumen.play.screens.OptionsScreen(this, this, m.title, com.lumen.play.util.CastClient.current.where(),
                         new String[] {"Retomar de " + at, "Assistir do começo"},
                         new Runnable[] {
                             () -> showOverlay(new com.lumen.play.screens.CastScreen(this, this, m, pos), true),
@@ -477,11 +477,13 @@ public final class MainActivity extends Activity implements Screen.Host, NavBar.
 
     @Override
     public void openMovie(Media m) {
+        if (overlay instanceof MovieScreen && ((MovieScreen) overlay).shows(m)) return; // o controle da TV foi aberto desta página
         showOverlay(new MovieScreen(this, this, m));
     }
 
     @Override
     public void openSeries(Media m) {
+        if (overlay instanceof SeriesScreen && ((SeriesScreen) overlay).shows(m)) return;
         showOverlay(new SeriesScreen(this, this, m));
     }
 

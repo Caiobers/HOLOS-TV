@@ -9,6 +9,7 @@ import { playMovie } from '../lib/actions.js';
 import { loadInfo } from '../lib/infocache.js';
 import { cachedSynopsis, findSynopsis } from '../lib/art.js';
 import { artOf, histOf, ratingOf, startVersion } from '../lib/versions.js';
+import { PlayOrControl } from '../components/Cast.jsx';
 import Versions, { versionName } from '../components/Versions.jsx';
 import { fmtLeft, isFinished } from '../lib/store.js';
 
@@ -60,9 +61,11 @@ export default function MovieDetail({ ctx, item: opened, onClose }) {
           {meta && <div className="muted">{meta}</div>}
           <Versions item={item} onPick={(v) => (setInfo(null), setItem(v))} />
           <div className="t-acts">
-            <button className="pill primary big play-btn" onClick={() => playMovie(ctx, { ...item, ext: (info && info.container_extension) || item.ext, wide: (info && Array.isArray(info.backdrop_path) && info.backdrop_path[0]) || '' }, canResume ? h.pos : 0)}>
-              <Icon name="play" size={18} /> {canResume ? 'Continuar' : 'Assistir'}
-            </button>
+            <PlayOrControl item={item}>
+              <button className="pill primary big play-btn" onClick={() => playMovie(ctx, { ...item, ext: (info && info.container_extension) || item.ext, wide: (info && Array.isArray(info.backdrop_path) && info.backdrop_path[0]) || '' }, canResume ? h.pos : 0)}>
+                <Icon name="play" size={18} /> {canResume ? 'Continuar' : 'Assistir'}
+              </button>
+            </PlayOrControl>
             <TitleAction label="Minha Lista">
               <RoundButton icon={ctx.inList(item) ? 'check' : 'plus'} on={ctx.inList(item)} label="Minha Lista" onClick={() => ctx.toggleList(item)} />
             </TitleAction>

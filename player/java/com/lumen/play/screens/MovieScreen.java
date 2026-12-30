@@ -115,8 +115,12 @@ public final class MovieScreen implements Screen {
 
         actions = new Actions(c, true);
         info.addView(actions, lp(18));
-        actions.play.setOnClickListener(v -> host.playVod(m));
+        actions.play.setOnClickListener(v -> {
+            if (actions.remote()) CastScreen.control(c, host);
+            else host.playVod(m);
+        });
         if (com.lumen.play.util.Device.isMobile(c)) {
+            actions.onTv(() -> com.lumen.play.util.CastNow.is(m.skey));
             // Celular: Baixar (para ver sem internet) e Transmitir para a TV, como no iPad.
             dl = actions.extra(com.lumen.play.design.Icons.DOWNLOAD, "Baixar");
             dl.setOnClickListener(v -> DownloadUi.toggle(c, host, m, this::refreshDl));
@@ -142,6 +146,7 @@ public final class MovieScreen implements Screen {
         if (versions.size() > 1)
             actions.version(m.version, x -> VersionPill.menu(c, host, actions.version, root, versions, m, this::show));
         actions.bind(m.skey, Db.VOD, host::hint);
+        actions.changed();
         refreshDl();
         bindMeta();
         load();
@@ -207,6 +212,9 @@ public final class MovieScreen implements Screen {
         return h > 0 ? String.format(java.util.Locale.US, "%d:%02d:%02d", h, mi, se)
                 : String.format(java.util.Locale.US, "%d:%02d", mi, se);
     }
+
+    /** Esta página é deste filme (qualquer versão). */
+    public boolean shows(Media o) { return m.skey != null && (m.skey.equals(o.skey) || m.title.equals(o.title)); }
 
     @Override public View view() { return root; }
     @Override public View defaultFocus() { return actions.play; }

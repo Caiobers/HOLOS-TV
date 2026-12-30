@@ -1,12 +1,15 @@
 import { useSyncExternalStore } from 'react';
-import { VlcPlayer, isNativeIOS } from './player.js';
+import { isTouch } from './device.js';
+import { VlcPlayer, isNativeAndroid, isNativeIOS } from './player.js';
 import { castable, downloadKey, getDownload, localUrl } from './downloads.js';
+import { peekInfo, storedInfo } from './infocache.js';
+import { castLook, followTv, nowKey, onNow, tvLook } from './castlook.js';
 
 /**
  * Transmitir para a TV: app Holos TV da TV (ele toca com a conta dele) ou Google Cast (a TV busca o vídeo
  * pelo proxy do app na rede local). Estado único para o card de controle e a barrinha do rodapé.
  */
-let state = { active: false, picker: null, devices: [], full: false, target: null };
+let state = { active: false, picker: null, devices: [], now: {}, full: false, target: null };
 const subs = new Set();
 const set = (p) => {
   state = { ...state, ...p };
@@ -19,6 +22,21 @@ export const useCast = () =>
   );
 export const castNow = () => state;
 
+/** Título que a TV está passando por este controle: {key, paused, tv}. Só avisa quando muda, não a cada segundo. */
+export function useNowOnTv() {
+  const v = useSyncExternalStore(
+    (f) => (subs.add(f), () => subs.delete(f)),
+    () => (state.active && nowKey(state.session) ? [nowKey(state.session), (state.status || {}).state === 'paused' ? 'p' : '', (state.session.device || {}).name || 'TV'].join('|') : ''),
+  );
+  const [key, paused, ...tv] = v.split('|');
+  return { key, paused: paused === 'p', tv: tv.join('|') };
+}
+/** Selo do cartão que está na TV agora, ou ''. */
+export const nowBadge = (now, x) => (!now.key || now.key !== x.key ? '' : now.paused ? 'Pausado na TV' : 'Assistindo agora');
+
+/** Este aparelho transmite: iPhone, iPad e celular ou tablet Android (a TV recebe). */
+export const canCast = () => isNativeIOS() || (isNativeAndroid() && isTouch);
+
 let wired = false;
 let onProgress = null;
 let lastSave = 0;
@@ -26,13 +44,16 @@ let lastSave = 0;
 /** Liga os eventos (uma vez). saveProgress(meta, {position, duration}) guarda o Continuar Assistindo. */
 export async function initCast(saveProgress) {
   onProgress = saveProgress;
-  if (wired || !isNativeIOS()) return;
+  if (wired || !canCast()) return;
   wired = true;
   try {
     await VlcPlayer.addListener('castDevices', (d) => set({ devices: (d && d.devices) || [] }));
     await VlcPlayer.addListener('castState', (st) => {
       const s = state.session;
       if (!s) return;
+      const f = followTv(s, st);
+      if (f === 'old') return; // resposta sobre o que a TV tocava antes deste título
+      if (f) set({ session: f.moved ? movedTo(f, st) : f });
       if (st.active === false) {
         save(true, st);
         set({ active: false, session: null, full: false, status: null });
@@ -46,7 +67,8 @@ export async function initCast(saveProgress) {
 
 function save(force, st) {
   const s = state.session;
-  if (!s || !s.meta || s.live || !onProgress) return;
+  // "moved": a TV passou para outro episódio ou título; o ponto dele não é o deste (a TV guarda o dela).
+  if (!s || !s.meta || s.live || s.moved || s.joined || !onProgress) return;
   const now = Date.now();
   if (!force && now - lastSave < 10000) return;
   lastSave = now;
@@ -156,14 +178,86 @@ export async function castTo(device, req, api) {
     holos: holosBody(req),
   });
   lastSave = Date.now();
+  const m = req.meta || {};
+  const type = m.type === 'series' ? 'series' : 'movie';
+  const look = castLook(req, peekInfo(type, m.id));
+  const session = { device, ...look, meta: req.meta, live: !!req.live, at: Date.now() };
+  // Ficha ainda não carregada nesta abertura do app: a guardada no aparelho completa a imagem, o ano e o gênero.
+  if (!req.live && m.id && !peekInfo(type, m.id))
+    storedInfo(type, m.id).then((i) => {
+      if (i && state.session && state.session.meta === req.meta && !state.session.moved) set({ session: { ...state.session, ...castLook(req, i) } });
+    });
   set({
     picker: null,
     active: true,
     full: true,
-    session: { device, title: req.title, img: req.wide || (req.meta && (req.meta.wide || req.meta.img)) || '', poster: req.poster || (req.meta && req.meta.img) || '', meta: req.meta, live: !!req.live },
+    session,
     status: { ...res, position: req.startAt || 0 },
   });
   VlcPlayer.castStopBrowse().catch(() => {});
+}
+
+// O App diz qual item do catálogo é o título que a TV está passando.
+let finder = null;
+export const setCastFinder = (fn) => (finder = fn);
+const infoType = (st) => (st.kind === 'episode' ? 'series' : 'movie');
+const lookOf = (st, info) => {
+  const it = finder ? finder(st) : null;
+  return tvLook(st, it, info || (it && st.kind !== 'live' ? peekInfo(infoType(st), it.id) : null));
+};
+
+const movedTo = (f, st) => {
+  const { meta, ...look } = lookOf(st);
+  return { ...f, ...look, nowMeta: meta };
+};
+
+/** Pergunta às TVs com Holos TV o que está passando nelas. Devolve a função que para. */
+export function watchNow() {
+  let alive = true;
+  let timer = 0;
+  const round = async () => {
+    await Promise.all(
+      state.devices
+        .filter((d) => d.kind === 'holos')
+        .map(async (d) => {
+          let st = null;
+          try {
+            st = await VlcPlayer.syncRequest({ device: d.id, path: '/state', method: 'GET', timeout: 4 });
+          } catch {}
+          if (alive) set({ now: { ...state.now, [d.id]: onNow(st) ? st : null } });
+        }),
+    );
+    if (alive) timer = setTimeout(round, 3000);
+  };
+  round();
+  return () => {
+    alive = false;
+    clearTimeout(timer);
+  };
+}
+
+/** Assume o controle do que a TV já está passando, no ponto em que está. */
+export async function joinCast(device) {
+  const before = state.now[device.id];
+  const res = await VlcPlayer.castJoin({ device: device.id, image: before ? lookOf(before).poster : '' });
+  // A pessoa que está vendo na TV já tem o ponto guardado lá: este aparelho não grava no histórico dele (joined).
+  set({ picker: null, target: device, active: true, full: true, session: { device, ...lookOf(res), joined: true, seen: true, at: Date.now() }, status: res });
+  VlcPlayer.castStopBrowse().catch(() => {});
+  const it = finder && res.kind !== 'live' && finder(res);
+  if (it && !peekInfo(infoType(res), it.id))
+    storedInfo(infoType(res), it.id).then((i) => {
+      const s = state.session;
+      if (i && s && s.joined && !s.moved && s.device.id === device.id) set({ session: { ...s, ...lookOf(res, i) } });
+    });
+}
+
+/** Larga o controle; a TV continua passando. */
+export async function leaveCast() {
+  save(true, {});
+  set({ active: false, session: null, full: false, status: null, target: null });
+  try {
+    await VlcPlayer.castLeave();
+  } catch {}
 }
 
 export const castControl = (action, value) => {

@@ -498,7 +498,7 @@ public final class HomeScreen implements Screen {
             else slot = Cards.poster(c, m);
             final Media fm = m;
             slot.card.setOnClickListener(v -> {
-                if (kind == 0) host.playVod(fm);
+                if (kind == 0) CastScreen.open(c, host, fm);
                 else if (kind == 3 || (kind == 10 && fm.kind != Media.SERIES)) host.openMovie(fm);
                 else if (kind == 4 || kind == 10) host.openSeries(fm);
                 else host.playChannel(cid == null ? Db.CAT_ALL : cid, fm.id);

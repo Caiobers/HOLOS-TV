@@ -127,10 +127,18 @@ public final class SeriesScreen implements Screen {
         actions.play.setId(View.generateViewId());
         info.addView(actions, lp(-2, 16));
         actions.play.setOnClickListener(v -> {
+            if (actions.remote()) {
+                CastScreen.control(c, host);
+                return;
+            }
             Media e = nextEpisode();
             if (e != null) playEpisode(e);
         });
         if (com.lumen.play.util.Device.isMobile(c)) {
+            actions.onTv(() -> {
+                for (Media e : allEps) if (com.lumen.play.util.CastNow.is(e.skey)) return true;
+                return false;
+            });
             // Celular: transmite o próximo episódio para a TV (como o botão do iPad).
             GlassButton cast = actions.extra(com.lumen.play.design.Icons.CAST, "Transmitir para a TV");
             cast.setOnClickListener(v -> {
@@ -652,6 +660,9 @@ public final class SeriesScreen implements Screen {
         String t = com.lumen.play.data.Versions.episode(e.title, series.title);
         return t.isEmpty() ? "Episódio " + e.number : t;
     }
+
+    /** Esta página é desta série (qualquer versão). */
+    public boolean shows(Media o) { return series.skey != null && (series.skey.equals(o.skey) || series.title.equals(o.title)); }
 
     @Override public View view() { return root; }
 

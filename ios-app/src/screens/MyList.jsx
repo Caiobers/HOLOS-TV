@@ -5,6 +5,7 @@ import { finishedList, playEpisode, playMovie, resume, seasonsOf } from '../lib/
 import { storedInfo } from '../lib/infocache.js';
 import { autoDlMode } from '../lib/autodl.js';
 import { fmtBytes, queueDownload, removeDownload, useDownloads } from '../lib/downloads.js';
+import { nowBadge, showCastControl, useNowOnTv } from '../lib/cast.js';
 import { fmtLeft, isFinished } from '../lib/store.js';
 import { myListKeys } from '../lib/mylist.js';
 import { groupOf, histOf, keysOf, ratingOf, uniqTitles } from '../lib/versions.js';
@@ -13,6 +14,7 @@ import { deviceName } from '../lib/device.js';
 /** Minha Lista: Continuar Assistindo, Séries, Filmes e Já assistidos (filme visto até o fim ou avaliado; série com todos os episódios vistos). */
 export default function MyList({ ctx }) {
   const { cat, pdata, cont } = ctx;
+  const onTvNow = useNowOnTv();
   const done = finishedList(pdata);
   const mine = uniqTitles(myListKeys(pdata, ctx.doneSeries, (k) => (cat.byKey.has(k) ? keysOf(cat.byKey.get(k)) : [k])).map((k) => cat.byKey.get(k)).filter(Boolean)).map(ctx.withArt);
   const ser = mine.filter((x) => x.type === 'series');
@@ -157,9 +159,9 @@ export default function MyList({ ctx }) {
               item={ctx.wideOf(x)}
               shape="wide"
               progress={x.dur ? x.pos / x.dur : x.next ? null : 0}
-              badge={fmtLeft(x) || (x.next ? 'Próximo episódio' : '')}
+              badge={nowBadge(onTvNow, x) || fmtLeft(x) || (x.next ? 'Próximo episódio' : '')}
               sub={x.epLabel}
-              onClick={() => resume(ctx, x)}
+              onClick={() => (onTvNow.key === x.key ? showCastControl(true) : resume(ctx, x))}
               onLongPress={() => ctx.contMenu(x)}
             />
           ))}

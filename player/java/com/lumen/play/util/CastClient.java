@@ -29,6 +29,10 @@ public final class CastClient {
         public final String name, host;
         public final int port;
         Tv(String name, String host, int port) { this.name = name; this.host = host; this.port = port; }
+        /** "Na TV Sala", sem repetir quando o nome já começa com TV ("TV Caio e Luana"). */
+        public String where() { return (name.matches("(?i)tv\\b.*") ? "Na " : "Na TV ") + name; }
+        /** O mesmo aparelho, mesmo achado de novo na rede. */
+        public boolean same(Tv t) { return t != null && host.equals(t.host) && port == t.port; }
         String base() { return "http://" + (host.contains(":") ? "[" + host + "]" : host) + ":" + port; }
     }
 
@@ -38,6 +42,13 @@ public final class CastClient {
     public static Tv current;
     /** Capa do último título mandado (o controle mostra). */
     public static String lastPoster;
+
+    /** Larga o controle: a TV continua passando e o próximo título escolhido toca aqui. */
+    public static void leave() {
+        current = null;
+        CastNow.clear();
+        CastNotice.stop();
+    }
 
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
 

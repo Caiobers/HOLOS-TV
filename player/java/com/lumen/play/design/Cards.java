@@ -101,14 +101,10 @@ public final class Cards {
 
         if (m.progress > 0) card.addView(progress(c, m.progress, 3), progressLp(14, 9));
         if (m.progress > 0 || m.isNext) {
-            TextView left = Theme.text(c, m.progress > 0 ? "Restam " + duration(m.remainingMin) : "Próximo episódio", Theme.T_MICRO, Theme.TEXT2, Theme.MED);
+            // Discreto: texto menor e vidro bem leve, sem competir com a capa. Na TV agora: "Assistindo agora".
+            NowBadge left = new NowBadge(c, m.progress > 0 ? "Restam " + duration(m.remainingMin) : "Próximo episódio", m.skey);
             FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(-2, -2, Gravity.TOP | Gravity.END);
             lp.setMargins(0, Theme.dp(10), Theme.dp(10), 0);
-            // Discreto: texto menor e vidro bem leve, sem competir com a capa.
-            left.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, Theme.T_MICRO - 0.5f);
-            left.setAlpha(0.85f);
-            left.setPadding(Theme.dp(7), Theme.dp(3), Theme.dp(7), Theme.dp(3));
-            left.setBackground(Theme.glass(0x66101014, 0x14FFFFFF, Theme.R_PILL));
             card.addView(left, lp);
         }
         if (m.isNew) card.addView(newBadge(c), newLp());
