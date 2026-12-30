@@ -96,6 +96,34 @@ public final class Theme {
     }
 
     /**
+     * Todos os algarismos com a largura do mais largo, para uma contagem não mexer no tamanho do texto. A Inter
+     * embutida é um recorte sem a variante "tnum", por isso a largura é fixada aqui.
+     */
+    public static CharSequence evenDigits(CharSequence s) {
+        android.text.SpannableString out = new android.text.SpannableString(s);
+        for (int i = 0; i < s.length(); i++)
+            if (s.charAt(i) >= '0' && s.charAt(i) <= '9')
+                out.setSpan(new EvenDigit(), i, i + 1, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        return out;
+    }
+
+    private static final class EvenDigit extends android.text.style.ReplacementSpan {
+        @Override
+        public int getSize(android.graphics.Paint p, CharSequence s, int start, int end, android.graphics.Paint.FontMetricsInt fm) {
+            if (fm != null) p.getFontMetricsInt(fm);
+            float w = 0;
+            for (char c = '0'; c <= '9'; c++) w = Math.max(w, p.measureText(String.valueOf(c)));
+            return (int) Math.ceil(w);
+        }
+
+        @Override
+        public void draw(android.graphics.Canvas c, CharSequence s, int start, int end, float x, int top, int y, int bottom, android.graphics.Paint p) {
+            float gap = getSize(p, s, start, end, null) - p.measureText(s, start, end);
+            c.drawText(s, start, end, x + gap / 2, y, p);
+        }
+    }
+
+    /**
      * Nome de filme ou série: no tamanho padrão quando cabe em uma linha de widthDp. Longo, diminui até 70% e, se ainda
      * não couber, quebra em duas linhas equilibradas (lines = 2) ou diminui mais um pouco (lines = 1).
      */

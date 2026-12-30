@@ -896,8 +896,9 @@ public final class PlayerActivity extends Activity {
                 goToRest();
                 return;
             }
-            idleText.setText(String.format(Locale.ROOT, "A TV entra em repouso em %d:%02d se ninguém responder.\nAperte qualquer botão para continuar.",
-                    idleLeft / 60, idleLeft % 60));
+            // Algarismos de largura igual: a janela não cresce nem encolhe a cada segundo.
+            idleText.setText(Theme.evenDigits(String.format(Locale.ROOT, "A TV entra em repouso em %d:%02d se ninguém responder.\nAperte qualquer botão para continuar.",
+                    idleLeft / 60, idleLeft % 60)));
             idleLeft--;
             idleBox.postDelayed(this, 1000);
         }

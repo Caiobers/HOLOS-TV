@@ -1,0 +1,25 @@
+name: Prova
+options: { bundleIdPrefix: com.lumen.prova }
+settings: { SWIFT_VERSION: 5.0, CODE_SIGNING_ALLOWED: NO, GENERATE_INFOPLIST_FILE: YES }
+targets:
+  Prova:
+    type: application
+    platform: iOS
+    deploymentTarget: "17.0"
+    sources: [App]
+    info:
+      path: build/Info.plist
+      properties:
+        UILaunchScreen: {}
+        NSAppTransportSecurity: { NSAllowsArbitraryLoads: true }
+    settings: { TARGETED_DEVICE_FAMILY: "1,2", GENERATE_INFOPLIST_FILE: NO }
+  ProvaUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    deploymentTarget: "17.0"
+    sources: [Tests]
+    dependencies: [{ target: Prova }]
+schemes:
+  Prova:
+    build: { targets: { Prova: all, ProvaUITests: [test] } }
+    test: { targets: [ProvaUITests] }
