@@ -78,6 +78,17 @@ public final class CastServer {
         return n == null ? "TV" : n.trim();
     }
 
+    /**
+     * Pedidos do celular em threads só deles. No Bg eles esperavam o banco: enquanto o catálogo era atualizado
+     * (até um minuto), a TV não respondia, o iPhone desistia do controle e o volume chegava todo de uma vez.
+     */
+    private static final java.util.concurrent.ExecutorService CALLS = new java.util.concurrent.ThreadPoolExecutor(
+            0, 8, 30, TimeUnit.SECONDS, new java.util.concurrent.SynchronousQueue<>(), r -> {
+        Thread t = new Thread(r, "cast-call");
+        t.setDaemon(true);
+        return t;
+    });
+
     private void open() {
         thread = new Thread(() -> {
             try {
@@ -87,7 +98,11 @@ public final class CastServer {
                 main.post(this::register);
                 while (!server.isClosed()) {
                     Socket s = server.accept();
-                    Bg.run(() -> handle(s));
+                    try {
+                        CALLS.execute(() -> handle(s));
+                    } catch (java.util.concurrent.RejectedExecutionException e) {
+                        s.close(); // pedidos demais ao mesmo tempo: o celular tenta de novo
+                    }
                 }
             } catch (IOException e) {
                 android.util.Log.w("HolosCast", "servidor parou: " + e.getClass().getSimpleName());

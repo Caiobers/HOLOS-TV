@@ -45,7 +45,10 @@ public final class CastNotice extends Service {
     private static final long POLL = 5000, SOON = 700;
     /** Sem nada tocando por este tempo, o cartão some (a troca de episódio fica parada por alguns segundos). */
     private static final long IDLE_MS = 30000;
-    private static final int MISSES = 8;
+    /** Com o player ainda aberto na TV (contagem do próximo episódio), espera mais. */
+    private static final long OPEN_MS = 180000;
+    /** TV sem responder (consulta a cada 5 s com a tela acesa): só desiste depois de uns 5 minutos. */
+    private static final int MISSES = 60;
 
     private static CastNotice running;
 
@@ -270,7 +273,7 @@ public final class CastNotice extends Service {
         }
         misses = 0;
         if (!active(s)) {
-            if (t - activeAt >= IDLE_MS) {
+            if (t - activeAt >= (s.optBoolean("open") ? OPEN_MS : IDLE_MS)) {
                 end();
                 return;
             }
@@ -394,7 +397,7 @@ public final class CastNotice extends Service {
     }
 
     private String line() {
-        String on = tv == null ? "" : "Na TV " + tv.name;
+        String on = tv == null ? "" : tv.where();
         return subtitle.isEmpty() ? on : subtitle + " · " + on;
     }
 

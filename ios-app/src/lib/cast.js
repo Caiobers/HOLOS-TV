@@ -1,6 +1,8 @@
 import { useSyncExternalStore } from 'react';
 import { VlcPlayer, isNativeIOS } from './player.js';
 import { castable, downloadKey, getDownload, localUrl } from './downloads.js';
+import { peekInfo, storedInfo } from './infocache.js';
+import { castLook, followTv } from './castlook.js';
 
 /**
  * Transmitir para a TV: app Holos TV da TV (ele toca com a conta dele) ou Google Cast (a TV busca o vídeo
@@ -33,6 +35,9 @@ export async function initCast(saveProgress) {
     await VlcPlayer.addListener('castState', (st) => {
       const s = state.session;
       if (!s) return;
+      const f = followTv(s, st);
+      if (f === 'old') return; // resposta sobre o que a TV tocava antes deste título
+      if (f) set({ session: f });
       if (st.active === false) {
         save(true, st);
         set({ active: false, session: null, full: false, status: null });
@@ -46,7 +51,8 @@ export async function initCast(saveProgress) {
 
 function save(force, st) {
   const s = state.session;
-  if (!s || !s.meta || s.live || !onProgress) return;
+  // "moved": a TV passou para outro episódio ou título; o ponto dele não é o deste (a TV guarda o dela).
+  if (!s || !s.meta || s.live || s.moved || !onProgress) return;
   const now = Date.now();
   if (!force && now - lastSave < 10000) return;
   lastSave = now;
@@ -156,11 +162,20 @@ export async function castTo(device, req, api) {
     holos: holosBody(req),
   });
   lastSave = Date.now();
+  const m = req.meta || {};
+  const type = m.type === 'series' ? 'series' : 'movie';
+  const look = castLook(req, peekInfo(type, m.id));
+  const session = { device, ...look, meta: req.meta, live: !!req.live, at: Date.now() };
+  // Ficha ainda não carregada nesta abertura do app: a guardada no aparelho completa a imagem, o ano e o gênero.
+  if (!req.live && m.id && !peekInfo(type, m.id))
+    storedInfo(type, m.id).then((i) => {
+      if (i && state.session && state.session.meta === req.meta && !state.session.moved) set({ session: { ...state.session, ...castLook(req, i) } });
+    });
   set({
     picker: null,
     active: true,
     full: true,
-    session: { device, title: req.title, img: req.wide || (req.meta && (req.meta.wide || req.meta.img)) || '', poster: req.poster || (req.meta && req.meta.img) || '', meta: req.meta, live: !!req.live },
+    session,
     status: { ...res, position: req.startAt || 0 },
   });
   VlcPlayer.castStopBrowse().catch(() => {});

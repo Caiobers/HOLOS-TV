@@ -1878,7 +1878,7 @@ public final class PlayerActivity extends Activity {
     public static org.json.JSONObject castState() throws org.json.JSONException {
         org.json.JSONObject o = new org.json.JSONObject();
         PlayerActivity p = live;
-        if (p == null || p.isFinishing() || p.player == null || p.current == null) return o.put("state", "idle");
+        if (p == null || p.isFinishing() || p.player == null || p.current == null) return o.put("state", "idle").put("open", p != null && !p.isFinishing());
         ExoPlayer x = p.player;
         String st = x.getPlaybackState() == Player.STATE_BUFFERING ? "buffering"
                 : x.getPlaybackState() == Player.STATE_ENDED || x.getPlaybackState() == Player.STATE_IDLE ? "idle"
@@ -1892,7 +1892,8 @@ public final class PlayerActivity extends Activity {
                 id = a[2];
             }
         }
-        o.put("state", st).put("kind", kind == null ? (p.liveMode ? "live" : "movie") : kind).put("id", id == null ? "" : id)
+        // open: o player continua na tela (contagem do próximo episódio), então o celular não deve encerrar o controle.
+        o.put("state", st).put("open", true).put("kind", kind == null ? (p.liveMode ? "live" : "movie") : kind).put("id", id == null ? "" : id)
                 .put("title", p.current.title == null ? "" : p.current.title)
                 .put("subtitle", p.liveMode || p.current.subtitle == null ? "" : p.current.subtitle)
                 .put("position", Math.max(0, x.getCurrentPosition()) / 1000.0)

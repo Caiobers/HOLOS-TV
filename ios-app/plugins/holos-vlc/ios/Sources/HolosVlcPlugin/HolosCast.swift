@@ -159,6 +159,7 @@ final class HolosCast {
                     return done(json?["error"] as? String ?? "A TV recusou")
                 }
                 self.holosState = ["state": "buffering", "position": opts["startAt"] ?? 0]
+                self.sentId = body["id"] as? String ?? ""
                 self.startPolling()
                 done(nil)
             }
@@ -194,6 +195,8 @@ final class HolosCast {
     func control(action: String, value: Double?) {
         guard let d = current else { return }
         if d.kind == "holos" {
+            asked += 1
+            if action == "volume" { return setVolume(value ?? 0.5, d) }
             var body: [String: Any] = ["action": action]
             if let v = value { body["value"] = v }
             HolosHTTP.request(d.endpoint, method: "POST", path: "/control", body: body) { _, _ in }
@@ -242,29 +245,81 @@ final class HolosCast {
         onState?(s)
     }
 
+    // MARK: Holos TV (consulta e comandos)
+
+    /// Muda a cada comando: a resposta de uma consulta feita antes dele não vale mais.
+    private var asked = 0
+    private var sentId = ""
+    private var volumeWanted: Double?
+    private var volumeBusy = false
+    private var volumeHold = Date.distantPast
+    /// Segundos sem resposta da TV até desistir (só contam com o app acordado). Ela pode ficar ocupada por um minuto.
+    private static let giveUp = 300
+
     private func startPolling() {
         pollTimer?.invalidate()
-        var misses = 0
+        volumeWanted = nil
+        volumeHold = .distantPast
+        var busy = false
+        var quiet = 0 // segundos sem resposta
+        var idle = 0 // segundos sem nada tocando
         var seenPlaying = false
         var ticks = 0
-        pollTimer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
+        var ours = "" // nome que a TV dá ao título mandado daqui
+        pollTimer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] mine in
             guard let self = self, let d = self.current, d.kind == "holos" else { return }
             ticks += 1
-            if self.slow && ticks % 5 != 0 { return }
-            HolosHTTP.request(d.endpoint, method: "GET", path: "/state", body: nil) { [weak self] json, err in
-                guard let self = self, self.current?.id == d.id else { return }
-                if let json = json, err == nil {
-                    misses = 0
-                    self.holosState = json
-                    let st = json["state"] as? String ?? ""
-                    if st == "playing" || st == "paused" { seenPlaying = true }
-                    if st == "idle" && seenPlaying { self.finishLocal(); return }
-                    self.emit(json)
-                } else {
-                    misses += 1
-                    if misses >= 8 { self.finishLocal() }
-                }
+            quiet += 1
+            if quiet >= HolosCast.giveUp {
+                HolosLog.add("TV sem resposta por \(quiet) s: controle encerrado")
+                return self.finishLocal()
             }
+            if quiet == 8 { self.emit(["waiting": true]) } // o controle continua na tela, tentando
+            if idle > 0 { idle += 1 }
+            // Uma consulta por vez: com a TV ocupada, pedidos empilhados só atrasariam a volta.
+            if busy || (self.slow && ticks % 5 != 0) { return }
+            busy = true
+            let n = self.asked
+            HolosHTTP.request(d.endpoint, method: "GET", path: "/state", body: nil) { [weak self] json, err in
+                busy = false
+                guard let self = self, self.pollTimer === mine else { return }
+                guard var json = json, err == nil, let st = json["state"] as? String else { return }
+                quiet = 0
+                if st == "idle" {
+                    if !seenPlaying { return self.emit(["waiting": false]) }
+                    // Troca de episódio: o player continua aberto na TV. A versão antiga do app da TV não diz isso.
+                    if idle == 0 { idle = 1 }
+                    let open = json["open"] as? Bool
+                    if idle > (open == true ? 180 : open == false ? 4 : 30) { return self.finishLocal() }
+                    return self.emit(["waiting": false, "state": "buffering"])
+                }
+                idle = 0
+                if st == "playing" || st == "paused" { seenPlaying = true }
+                if n != self.asked { return }
+                // Outro título começou na própria TV: a capa que temos não é a dele.
+                let name = json["title"] as? String ?? ""
+                if json["id"] as? String == self.sentId { ours = name } else if !ours.isEmpty && name != ours { self.image = "" }
+                if let v = self.volumeWanted ?? (Date() < self.volumeHold ? self.holosState["volume"] as? Double : nil) { json["volume"] = v }
+                json["waiting"] = false
+                self.holosState = json
+                self.emit(json)
+            }
+        }
+    }
+
+    /// Arrastar o volume gera dezenas de valores: vai um pedido por vez, sempre com o mais novo.
+    private func setVolume(_ v: Double, _ d: Device) {
+        volumeWanted = v
+        holosState["volume"] = v
+        if volumeBusy { return }
+        volumeBusy = true
+        HolosHTTP.request(d.endpoint, method: "POST", path: "/control", body: ["action": "volume", "value": v]) { [weak self] _, _ in
+            guard let self = self else { return }
+            self.volumeBusy = false
+            guard let next = self.volumeWanted, let now = self.current, now.kind == "holos" else { return }
+            if next != v { return self.setVolume(next, now) }
+            self.volumeWanted = nil
+            self.volumeHold = Date().addingTimeInterval(1.5)
         }
     }
 }

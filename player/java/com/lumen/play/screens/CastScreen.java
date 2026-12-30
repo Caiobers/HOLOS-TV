@@ -300,7 +300,7 @@ public final class CastScreen implements Screen {
         list.setVisibility(View.GONE);
         waiting.setVisibility(View.GONE);
         control.setVisibility(View.VISIBLE);
-        status.setText("Na TV " + CastClient.current.name);
+        status.setText(CastClient.current.where());
         first = pause;
         if (!pause.isInTouchMode()) pause.requestFocus();
         if (!polling && shown) poll();

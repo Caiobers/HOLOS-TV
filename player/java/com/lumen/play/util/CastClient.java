@@ -29,6 +29,8 @@ public final class CastClient {
         public final String name, host;
         public final int port;
         Tv(String name, String host, int port) { this.name = name; this.host = host; this.port = port; }
+        /** "Na TV Sala", sem repetir quando o nome já começa com TV ("TV Caio e Luana"). */
+        public String where() { return (name.matches("(?i)tv\\b.*") ? "Na " : "Na TV ") + name; }
         String base() { return "http://" + (host.contains(":") ? "[" + host + "]" : host) + ":" + port; }
     }
 

@@ -125,7 +125,7 @@ final class HolosCastCard {
         let title = last["title"] as? String ?? ""
         var info: [String: Any] = [
             MPMediaItemPropertyTitle: title.isEmpty ? "Holos TV" : title,
-            MPMediaItemPropertyArtist: sub.isEmpty ? "Na TV \(device)" : "\(sub) · Na TV \(device)",
+            MPMediaItemPropertyArtist: sub.isEmpty ? HolosCastCard.on(device) : "\(sub) · \(HolosCastCard.on(device))",
             MPNowPlayingInfoPropertyMediaType: MPNowPlayingInfoMediaType.video.rawValue,
             MPNowPlayingInfoPropertyDefaultPlaybackRate: 1.0,
             MPNowPlayingInfoPropertyPlaybackRate: state == "playing" ? 1.0 : 0.0
@@ -143,6 +143,12 @@ final class HolosCastCard {
         c.skipForwardCommand.isEnabled = seekable
         c.skipBackwardCommand.isEnabled = seekable
         c.changePlaybackPositionCommand.isEnabled = seekable
+    }
+
+    /// "Na TV Sala", sem repetir quando o nome já começa com TV ("TV Caio e Luana").
+    private static func on(_ device: String) -> String {
+        let first = device.split(separator: " ").first.map { $0.lowercased() } ?? ""
+        return (first == "tv" ? "Na " : "Na TV ") + device
     }
 
     // MARK: Botões
