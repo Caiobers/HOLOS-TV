@@ -653,6 +653,9 @@ public final class SeriesScreen implements Screen {
         return t.isEmpty() ? "Episódio " + e.number : t;
     }
 
+    /** Esta página é desta série (qualquer versão). */
+    public boolean shows(Media o) { return series.skey != null && (series.skey.equals(o.skey) || series.title.equals(o.title)); }
+
     @Override public View view() { return root; }
 
     @Override public View defaultFocus() { return actions.play; }

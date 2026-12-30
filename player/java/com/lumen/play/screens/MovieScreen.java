@@ -208,6 +208,9 @@ public final class MovieScreen implements Screen {
                 : String.format(java.util.Locale.US, "%d:%02d", mi, se);
     }
 
+    /** Esta página é deste filme (qualquer versão). */
+    public boolean shows(Media o) { return m.skey != null && (m.skey.equals(o.skey) || m.title.equals(o.title)); }
+
     @Override public View view() { return root; }
     @Override public View defaultFocus() { return actions.play; }
     @Override public boolean onBack() { return false; }

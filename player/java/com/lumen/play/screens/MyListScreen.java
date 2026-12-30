@@ -168,7 +168,7 @@ public final class MyListScreen implements Screen {
             // Minha Lista: poucos itens, capa no maior tamanho do TMDB.
             Cards.Slot slot = wide ? Cards.wide(c, m) : Cards.poster(c, m, true);
             slot.card.setOnClickListener(v -> {
-                if (wide) host.playVod(m);
+                if (wide) CastScreen.open(c, host, m);
                 else if (m.kind == Media.SERIES) host.openSeries(m);
                 else host.openMovie(m);
             });

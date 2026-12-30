@@ -182,6 +182,7 @@ public final class CastNotice extends Service {
         if (ended) return;
         ended = true;
         if (running == this) running = null;
+        if (tv == CastClient.current) CastNow.clear();
         main.removeCallbacksAndMessages(null);
         session.setActive(false);
         session.release();
@@ -272,6 +273,7 @@ public final class CastNotice extends Service {
             return;
         }
         misses = 0;
+        if (!CastNow.put(this, tv, s) && tv == CastClient.current) return; // ainda o título anterior
         if (!active(s)) {
             if (t - activeAt >= (s.optBoolean("open") ? OPEN_MS : IDLE_MS)) {
                 end();
