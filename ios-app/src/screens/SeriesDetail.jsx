@@ -5,6 +5,7 @@ import { epName, nextEpisodeOf, playEpisode, seasonsOf } from '../lib/actions.js
 import { isFinished } from '../lib/store.js';
 import { nextToWatch, placeOf } from '../lib/continue.js';
 import { artOf, histOf, ratingOf, startVersion } from '../lib/versions.js';
+import { PlayOrControl } from '../components/Cast.jsx';
 import PillMenu from '../components/PillMenu.jsx';
 import Versions from '../components/Versions.jsx';
 import { loadInfo } from '../lib/infocache.js';
@@ -120,16 +121,18 @@ export default function SeriesDetail({ ctx, item: opened, onClose }) {
             <div className="muted">{[info.releaseDate && info.releaseDate.slice(0, 4), info.genre, seasons.length > 1 && `${seasons.length} temporadas`].filter(Boolean).join(' · ')}</div>
             <Versions item={item} onPick={(v) => (setData(null), setErr(''), setItem(v))} />
             <div className="t-acts">
-              {resumeEp && (
-                <button className="pill primary big play-btn" onClick={() => playEpisode(ctx, sItem, resumeEp, nextEp ? (nextAt && !isFinished(nextAt) ? nextAt.pos : 0) : isFinished(h) ? 0 : h.pos)}>
-                  <Icon name="play" size={18} /> {nextEp ? 'Assistir' : 'Continuar'} T{resumeEp.season}E{resumeEp.episode}
-                </button>
-              )}
-              {!resumeEp && seasons[0] && seasons[0].eps[0] && (
-                <button className="pill primary big play-btn" onClick={() => playEpisode(ctx, sItem, seasons[0].eps[0])}>
-                  <Icon name="play" size={18} /> Assistir T{seasons[0].eps[0].season}E{seasons[0].eps[0].episode}
-                </button>
-              )}
+              <PlayOrControl item={item}>
+                {resumeEp && (
+                  <button className="pill primary big play-btn" onClick={() => playEpisode(ctx, sItem, resumeEp, nextEp ? (nextAt && !isFinished(nextAt) ? nextAt.pos : 0) : isFinished(h) ? 0 : h.pos)}>
+                    <Icon name="play" size={18} /> {nextEp ? 'Assistir' : 'Continuar'} T{resumeEp.season}E{resumeEp.episode}
+                  </button>
+                )}
+                {!resumeEp && seasons[0] && seasons[0].eps[0] && (
+                  <button className="pill primary big play-btn" onClick={() => playEpisode(ctx, sItem, seasons[0].eps[0])}>
+                    <Icon name="play" size={18} /> Assistir T{seasons[0].eps[0].season}E{seasons[0].eps[0].episode}
+                  </button>
+                )}
+              </PlayOrControl>
               <TitleAction label="Minha Lista">
                 <RoundButton icon={ctx.inList(item) ? 'check' : 'plus'} on={ctx.inList(item)} label="Minha Lista" onClick={() => ctx.toggleList(item)} />
               </TitleAction>

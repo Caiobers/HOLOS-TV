@@ -44,6 +44,11 @@ public final class Icons {
             + "M14,3.23v2.06c2.89,0.86 5,3.54 5,6.71s-2.11,5.85 -5,6.71v2.06c4.01,-0.91 7,-4.49 7,-8.77s-2.99,-7.86 -7,-8.77z";
     public static final String PHONE = "M17,1.01L7,1c-1.1,0 -2,0.9 -2,2v18c0,1.1 0.9,2 2,2h10c1.1,0 2,-0.9 2,-2V3c0,-1.1 -0.9,-1.99 -2,-1.99zM17,19H7V5h10v14z";
 
+    /** Controle remoto fino, com o disco de direções. */
+    public static final String REMOTE = "M10.4,1.2C8,1.2 6.2,3 6.2,5.4V18.6C6.2,21 8,22.8 10.4,22.8H13.6C16,22.8 17.8,21 17.8,18.6V5.4C17.8,3 16,1.2 13.6,1.2z"
+            + "M10.4,2.8H13.6C15.1,2.8 16.2,3.9 16.2,5.4V18.6C16.2,20.1 15.1,21.2 13.6,21.2H10.4C8.9,21.2 7.8,20.1 7.8,18.6V5.4C7.8,3.9 8.9,2.8 10.4,2.8z"
+            + "M12,5C13.7,5 15,6.3 15,8C15,9.7 13.7,11 12,11C10.3,11 9,9.7 9,8C9,6.3 10.3,5 12,5z";
+
     public static Drawable get(String svg) {
         if (svg.startsWith("flip:")) {
             Path p = parse(svg.substring(5));

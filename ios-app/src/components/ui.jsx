@@ -487,6 +487,13 @@ const ICONS = {
       <path d="M8 20.3h8" />
     </>
   ),
+  remote: (
+    <>
+      <rect x="6.6" y="1.6" width="10.8" height="20.8" rx="3.8" strokeWidth="1.8" />
+      <circle cx="12" cy="7.6" r="2.2" strokeWidth="1.8" />
+      <path d="M12 14.2h.01M12 17.8h.01" strokeWidth="2.2" />
+    </>
+  ),
   cast: (
     <>
       <path d="M3 8.5V7a2.5 2.5 0 0 1 2.5-2.5h13A2.5 2.5 0 0 1 21 7v10a2.5 2.5 0 0 1-2.5 2.5H14" />

@@ -78,9 +78,12 @@ public final class CastScreen implements Screen {
 
     /** Card do Continuar Assistindo: se é o que a TV está passando, abre o controle em vez de tocar de novo. */
     public static void open(Context c, Host host, Media m) {
-        if (CastClient.current != null && CastNow.is(m.skey)) host.openPopup(new CastScreen(c, host, null, 0));
+        if (CastClient.current != null && CastNow.is(m.skey)) control(c, host);
         else host.playVod(m);
     }
+
+    /** Volta ao controle do que a TV está passando. */
+    static void control(Context c, Host host) { host.openPopup(new CastScreen(c, host, null, 0)); }
 
     public CastScreen(Context ctx, Host host, Media media, long startMs) {
         this.c = ctx;
@@ -186,7 +189,7 @@ public final class CastScreen implements Screen {
         if (first != null && shown && !root.isInTouchMode()) first.requestFocus();
     }
 
-    /** Linha de uma TV (ou deste aparelho, com tv = null): ícone, nome, o que está passando e, se der, "Controlar". */
+    /** Linha de uma TV (ou deste aparelho, com tv = null): ícone, nome, o que está passando e, se der, o controle remoto. */
     private View row(CastClient.Tv tv, boolean on, JSONObject st) {
         final int fg = on ? Theme.ON_LIGHT : Theme.TEXT, fg2 = on ? 0x99000000 : Theme.TEXT2;
         LinearLayout r = new LinearLayout(c);
@@ -236,10 +239,11 @@ public final class CastScreen implements Screen {
         if (tv != null && id(tv).equals(busy)) {
             r.addView(Theme.text(c, "Abrindo…", Theme.T_CAPTION + 1, fg2, Theme.SEMI));
         } else if (st != null && m == null) {
-            TextView k = Theme.text(c, "Controlar", Theme.T_CAPTION + 1.5f, fg, Theme.SEMI);
-            k.setPadding(Theme.dp(15), Theme.dp(9), Theme.dp(15), Theme.dp(9));
+            FrameLayout k = new FrameLayout(c);
+            k.setContentDescription("Controlar");
+            k.addView(icon(Icons.REMOTE, fg), new FrameLayout.LayoutParams(Theme.dp(24), Theme.dp(24), Gravity.CENTER));
             k.setBackground(Theme.round(on ? 0x1A000000 : 0x29FFFFFF, Theme.R_PILL));
-            r.addView(k);
+            r.addView(k, new LinearLayout.LayoutParams(Theme.dp(44), Theme.dp(44)));
         } else if (on) {
             r.addView(icon(Icons.CHECK, fg), new LinearLayout.LayoutParams(Theme.dp(24), Theme.dp(24)));
         }

@@ -1,5 +1,6 @@
 import { useSyncExternalStore } from 'react';
-import { VlcPlayer, isNativeIOS } from './player.js';
+import { isTouch } from './device.js';
+import { VlcPlayer, isNativeAndroid, isNativeIOS } from './player.js';
 import { castable, downloadKey, getDownload, localUrl } from './downloads.js';
 import { peekInfo, storedInfo } from './infocache.js';
 import { castLook, followTv, nowKey, onNow, tvLook } from './castlook.js';
@@ -21,16 +22,20 @@ export const useCast = () =>
   );
 export const castNow = () => state;
 
-/** Título que a TV está passando por este controle: {key, paused}. Só avisa quando muda, não a cada segundo. */
+/** Título que a TV está passando por este controle: {key, paused, tv}. Só avisa quando muda, não a cada segundo. */
 export function useNowOnTv() {
   const v = useSyncExternalStore(
     (f) => (subs.add(f), () => subs.delete(f)),
-    () => (state.active && nowKey(state.session) ? nowKey(state.session) + ((state.status || {}).state === 'paused' ? '|p' : '') : ''),
+    () => (state.active && nowKey(state.session) ? [nowKey(state.session), (state.status || {}).state === 'paused' ? 'p' : '', (state.session.device || {}).name || 'TV'].join('|') : ''),
   );
-  return { key: v.replace('|p', ''), paused: v.endsWith('|p') };
+  const [key, paused, ...tv] = v.split('|');
+  return { key, paused: paused === 'p', tv: tv.join('|') };
 }
 /** Selo do cartão que está na TV agora, ou ''. */
 export const nowBadge = (now, x) => (!now.key || now.key !== x.key ? '' : now.paused ? 'Pausado na TV' : 'Assistindo agora');
+
+/** Este aparelho transmite: iPhone, iPad e celular ou tablet Android (a TV recebe). */
+export const canCast = () => isNativeIOS() || (isNativeAndroid() && isTouch);
 
 let wired = false;
 let onProgress = null;
@@ -39,7 +44,7 @@ let lastSave = 0;
 /** Liga os eventos (uma vez). saveProgress(meta, {position, duration}) guarda o Continuar Assistindo. */
 export async function initCast(saveProgress) {
   onProgress = saveProgress;
-  if (wired || !isNativeIOS()) return;
+  if (wired || !canCast()) return;
   wired = true;
   try {
     await VlcPlayer.addListener('castDevices', (d) => set({ devices: (d && d.devices) || [] }));

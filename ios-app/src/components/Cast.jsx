@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { armCast, castControl, castStop, castTo, closeCastPicker, disarmCast, joinCast, leaveCast, showCastControl, useCast, watchNow } from '../lib/cast.js';
+import { armCast, castControl, castStop, castTo, closeCastPicker, disarmCast, joinCast, leaveCast, showCastControl, useCast, useNowOnTv, watchNow } from '../lib/cast.js';
 import { Icon, SheetHead, Spinner, haptic } from './ui.jsx';
+import { keysOf } from '../lib/versions.js';
 import { deviceName } from '../lib/device.js';
 import { Leaving } from '../lib/leave.jsx';
 import { nowKey, onTv } from '../lib/castlook.js';
@@ -162,7 +163,7 @@ function CastHub({ ctx, devices, now, target, active, session, waited }) {
           <b>{d.name}</b>
           {nowLine(st, d.kind === 'holos' ? 'App Holos TV · todos os formatos' : `${d.model || 'Android TV'} · Google Cast`)}
         </span>
-        {busy === d.id ? <Spinner /> : st && !mine ? <span className="cast-take">Controlar</span> : on && <Icon name="check" size={20} />}
+        {busy === d.id ? <Spinner /> : st && !mine ? <span className="cast-take" role="img" aria-label="Controlar"><Icon name="remote" size={20} /></span> : on && <Icon name="check" size={20} />}
       </button>
     );
   };
@@ -441,5 +442,19 @@ export function CastControl({ ctx }) {
         </div>
       </div>
     </Leaving>
+  );
+}
+
+/**
+ * Lugar do Assistir/Continuar na página do título (children). Enquanto a TV controlada por este aparelho passa esse
+ * filme ou série, vira "Reproduzindo em TV Sala" e abre o controle, em vez de começar o vídeo de novo.
+ */
+export function PlayOrControl({ item, children }) {
+  const now = useNowOnTv();
+  if (!now.key || !keysOf(item).includes(now.key)) return children;
+  return (
+    <button className="pill primary big play-btn on-tv" onClick={() => (haptic(), showCastControl(true))}>
+      <Icon name="remote" size={20} /> <span>{now.paused ? 'Pausado' : 'Reproduzindo'} em {now.tv}</span>
+    </button>
   );
 }

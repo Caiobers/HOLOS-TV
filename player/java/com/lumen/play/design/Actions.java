@@ -6,13 +6,17 @@ import android.widget.LinearLayout;
 
 import com.lumen.play.data.Db;
 import com.lumen.play.util.Bg;
+import com.lumen.play.util.CastClient;
+import com.lumen.play.util.CastNow;
 
 /**
  * Fileira de ações de um filme ou série: Assistir, Minha Lista, Gostei e Não gostei (joinhas).
  * Compacta: Minha Lista e os joinhas viram botões redondos só com ícone.
  */
-public final class Actions extends LinearLayout {
+public final class Actions extends LinearLayout implements CastNow.Listener {
     public interface Hint { void hint(String s); }
+    /** O título desta página é o que a TV controlada por este celular está passando. */
+    public interface OnTv { boolean is(); }
 
     public final GlassButton play, list, like, dislike;
     /** null enquanto o título tem uma versão só. */
@@ -22,6 +26,9 @@ public final class Actions extends LinearLayout {
     private Hint hint;
     private boolean fav;
     private int rate;
+    private OnTv onTv;
+    private String playLabel = "Assistir";
+    private boolean remote;
 
     public Actions(Context c, boolean compact) {
         super(c);
@@ -87,7 +94,42 @@ public final class Actions extends LinearLayout {
     }
 
     /** Muda o texto do Assistir (ex.: "Continuar · 12 min"). */
-    public void setPlayLabel(String s) { play.setText(s); }
+    public void setPlayLabel(String s) {
+        playLabel = s;
+        changed();
+    }
+
+    /** Celular: enquanto a TV passa este título, o Assistir vira "Reproduzindo em TV Sala" e abre o controle. */
+    public void onTv(OnTv o) {
+        onTv = o;
+        play.setMaxWidth(Theme.dp(380));
+        play.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        changed();
+    }
+
+    /** O botão principal está no modo "Reproduzindo em…". */
+    public boolean remote() { return remote; }
+
+    @Override
+    public void changed() {
+        remote = onTv != null && CastClient.current != null && onTv.is();
+        play.setText(remote ? (CastNow.paused() ? "Pausado em " : "Reproduzindo em ") + CastClient.current.name : playLabel);
+        play.icon(remote ? Icons.REMOTE : Icons.PLAY, 22);
+    }
+
+    @Override
+    protected void onAttachedToWindow() {
+        super.onAttachedToWindow();
+        if (onTv == null) return;
+        CastNow.listen(this);
+        changed();
+    }
+
+    @Override
+    protected void onDetachedFromWindow() {
+        super.onDetachedFromWindow();
+        CastNow.unlisten(this);
+    }
 
     private void show() {
         list.setCompoundDrawablesRelative(null, null, null, null);
