@@ -26,15 +26,11 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - edition: completo
-            build: build
-            ipa: IPTV-AppleTV
-            bundle: com.lumen.holostv
-          - edition: solto
-            build: build:solto
-            ipa: Holos-TV-Solto
-            bundle: com.lumen.holostv.solto
+        # Fora da main sai só a versão completa, para teste (cada minuto de macOS conta 10x).
+        include: >-
+          ${{ fromJSON(github.ref == 'refs/heads/main'
+          && '[{"edition":"completo","build":"build","ipa":"IPTV-AppleTV","bundle":"com.lumen.holostv"},{"edition":"solto","build":"build:solto","ipa":"Holos-TV-Solto","bundle":"com.lumen.holostv.solto"}]'
+          || '[{"edition":"completo","build":"build","ipa":"IPTV-AppleTV","bundle":"com.lumen.holostv"}]') }}
     name: build (${{ matrix.edition }})
     defaults:
       run:
@@ -108,6 +104,18 @@ jobs:
               --notes "Baixe IPTV-AppleTV.ipa (sua versão) ou Holos-TV-Solto.ipa (para dar a outras pessoas). Atualizado a cada build." || true
           sleep 3
           gh release upload ios-latest "${{ matrix.ipa }}.ipa" --clobber
+
+      # Builds de teste (outras branches) ficam numa release separada, para não trocar a versão boa.
+      - name: Publicar na release ios-teste
+        if: github.ref != 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view ios-teste >/dev/null 2>&1 || \
+            gh release create ios-teste --prerelease --title "Holos TV iOS (teste)" \
+              --notes "Versão de teste, ainda fora da main. A versão boa está em ios-latest." || true
+          sleep 3
+          gh release upload ios-teste "${{ matrix.ipa }}.ipa" --clobber
 
       - name: Log do Xcode (se falhar)
         if: failure()

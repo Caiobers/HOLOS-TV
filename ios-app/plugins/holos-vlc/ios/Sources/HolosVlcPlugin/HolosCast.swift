@@ -29,6 +29,10 @@ final class HolosCast {
     private var pollTimer: Timer?
     private var holosState: [String: Any] = [:]
     private var title = ""
+    /// Capa do título na TV (cartão da tela bloqueada).
+    private(set) var image = ""
+    /// Fora da tela: consulta a TV a cada 5 s em vez de 1 s.
+    var slow = false
 
     // MARK: Descoberta
 
@@ -144,6 +148,7 @@ final class HolosCast {
         end(silent: true)
         current = d
         title = opts["title"] as? String ?? ""
+        image = opts["image"] as? String ?? ""
         if d.kind == "holos" {
             let body = opts["holos"] as? [String: Any] ?? [:]
             HolosHTTP.request(d.endpoint, method: "POST", path: "/play", body: body) { [weak self] json, err in
@@ -241,8 +246,11 @@ final class HolosCast {
         pollTimer?.invalidate()
         var misses = 0
         var seenPlaying = false
+        var ticks = 0
         pollTimer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
             guard let self = self, let d = self.current, d.kind == "holos" else { return }
+            ticks += 1
+            if self.slow && ticks % 5 != 0 { return }
             HolosHTTP.request(d.endpoint, method: "GET", path: "/state", body: nil) { [weak self] json, err in
                 guard let self = self, self.current?.id == d.id else { return }
                 if let json = json, err == nil {

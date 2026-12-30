@@ -52,7 +52,12 @@ public class HolosVlcPlugin: CAPPlugin, CAPBridgedPlugin {
     private func wireCast() {
         if HolosCast.shared.onState != nil { return }
         HolosCast.shared.onDevices = { [weak self] list in self?.notifyListeners("castDevices", data: ["devices": list]) }
-        HolosCast.shared.onState = { [weak self] st in self?.notifyListeners("castState", data: st) }
+        HolosCast.shared.onState = { [weak self] st in
+            self?.notifyListeners("castState", data: st)
+            HolosCastCard.shared.update(st, image: HolosCast.shared.image)
+        }
+        // Player ou outra tela por cima do app: o som do aparelho é dela.
+        HolosCastCard.shared.localVideo = { [weak self] in self?.bridge?.viewController?.presentedViewController != nil }
     }
 
     /// Procura TVs na rede; a lista chega no evento "castDevices" (e volta na hora com as já achadas).
