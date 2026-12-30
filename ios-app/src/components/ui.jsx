@@ -929,15 +929,6 @@ export function NavBar({ tab, onTab, person, onAvatar, onSwipe, onHold, cast }) 
       {person && (
         <NavMe person={person} onAvatar={onAvatar} onSwipe={onSwipe} onHold={onHold} />
       )}
-      {cast && (
-        <button
-          className={'nav-cast glass' + (cast.on ? ' on' : '')}
-          onClick={() => (haptic(), cast.onClick())}
-          aria-label={cast.on ? `Transmitindo para ${cast.on}` : 'Transmitir para a TV'}
-        >
-          <Icon name="cast" size={22} />
-        </button>
-      )}
       <nav className="tabs glass" ref={ref}>
         {glide && <span className="tab-glider" style={{ transform: `translateX(${glide.x}px)`, width: glide.w }} />}
         {TABS.map((t) => (
@@ -947,6 +938,15 @@ export function NavBar({ tab, onTab, person, onAvatar, onSwipe, onHold, cast }) 
         ))}
       </nav>
       <div className="nav-actions">
+        {cast && (
+          <button
+            className={'gear nav-cast glass' + (cast.on ? ' on' : '')}
+            onClick={() => (haptic(), cast.onClick())}
+            aria-label={cast.on ? `Transmitindo para ${cast.on}` : 'Transmitir para a TV'}
+          >
+            <Icon name="cast" size={22} />
+          </button>
+        )}
         <button className={'gear glass' + (tab === 'Busca' ? ' on' : '')} onClick={() => onTab('Busca')} aria-label="Buscar em tudo">
           <Icon name="search" size={21} />
         </button>
