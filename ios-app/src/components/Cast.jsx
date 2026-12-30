@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { armCast, castControl, castStop, castTo, closeCastPicker, disarmCast, showCastControl, useCast } from '../lib/cast.js';
+import { armCast, castControl, castStop, castTo, closeCastPicker, disarmCast, joinCast, leaveCast, showCastControl, useCast, watchNow } from '../lib/cast.js';
 import { Icon, SheetHead, Spinner, haptic } from './ui.jsx';
 import { deviceName } from '../lib/device.js';
 import { Leaving } from '../lib/leave.jsx';
@@ -13,9 +13,22 @@ const clock = (s) => {
   return h ? `${h}:${String(m).padStart(2, '0')}:${ss}` : `${m}:${ss}`;
 };
 
+/** Embaixo do nome da TV: "Passando agora" e o título, ou o texto normal. */
+const nowLine = (st, other) =>
+  st ? (
+    <>
+      <span>{st.state === 'paused' ? 'Pausado agora' : 'Passando agora'}</span>
+      <span className="cast-now">{st.title}</span>
+    </>
+  ) : (
+    <span>{other}</span>
+  );
+
 /** Card "Transmitir para": TVs com o app Holos TV, depois as de Google Cast, e "Continuar no iPad". */
 export function CastPicker({ ctx }) {
-  const { picker, devices, target, active, session } = useCast();
+  const { picker, devices, now, target, active, session } = useCast();
+  const names = devices.filter((d) => d.kind === 'holos').map((d) => d.id).join('|');
+  useEffect(() => (picker && names ? watchNow() : undefined), [!!picker, names]);
   const [busy, setBusy] = useState('');
   const [err, setErr] = useState('');
   const [waited, setWaited] = useState(false);
@@ -28,7 +41,7 @@ export function CastPicker({ ctx }) {
     return () => clearTimeout(t);
   }, [picker]);
   if (!picker) return null;
-  if (picker.hub) return <CastHub ctx={ctx} devices={devices} target={target} active={active} session={session} waited={waited} />;
+  if (picker.hub) return <CastHub ctx={ctx} devices={devices} now={now} target={target} active={active} session={session} waited={waited} />;
   const holos = devices.filter((d) => d.kind === 'holos');
   const cast = devices.filter((d) => d.kind === 'cast');
   const pick = async (d) => {
@@ -49,7 +62,7 @@ export function CastPicker({ ctx }) {
       <span className={'cast-ic' + (d.kind === 'holos' ? ' holos' : '')}>{d.kind === 'holos' ? <img src="holos-icon.png" alt="" /> : <Icon name="tv" size={20} />}</span>
       <span className="cast-t">
         <b>{d.name}</b>
-        <span>{d.kind === 'holos' ? 'Abre no app Holos TV · todos os formatos' : `${d.model || 'Android TV'} · Google Cast`}</span>
+        {nowLine(now[d.id], d.kind === 'holos' ? 'Abre no app Holos TV · todos os formatos' : `${d.model || 'Android TV'} · Google Cast`)}
       </span>
       {busy === d.id ? <Spinner /> : d.kind === 'holos' ? <span className="cast-ok">● pronta</span> : null}
     </button>
@@ -103,7 +116,7 @@ export function CastPicker({ ctx }) {
  * Botão de transmissão do topo (ao lado do avatar): card no centro com as TVs, no estilo do AirPlay.
  * A TV escolhida fica conectada: o próximo título tocado vai direto para ela e abre o controle remoto.
  */
-function CastHub({ ctx, devices, target, active, session, waited }) {
+function CastHub({ ctx, devices, now, target, active, session, waited }) {
   const holos = devices.filter((d) => d.kind === 'holos');
   const cast = devices.filter((d) => d.kind === 'cast');
   const list = [...holos, ...cast];
@@ -113,21 +126,43 @@ function CastHub({ ctx, devices, target, active, session, waited }) {
     armCast(d);
     if (ctx && ctx.say) ctx.say(`Conectado a ${d.name}. Escolha um título para assistir nela.`);
   };
+  const [busy, setBusy] = useState('');
+  const [err, setErr] = useState('');
+  // A TV já está passando algo: conectar abre o controle no ponto em que está.
+  const join = async (d) => {
+    if (busy) return;
+    haptic();
+    setBusy(d.id);
+    setErr('');
+    try {
+      await joinCast(d);
+      haptic('success');
+    } catch (e) {
+      setErr((e && e.message) || 'A TV não respondeu');
+    }
+    setBusy('');
+  };
+  const open = () => (closeCastPicker(), showCastControl(true));
   const here = () => {
     haptic();
+    // O que está na TV segue passando; dá para voltar ao controle por este mesmo card.
+    if (active && session && session.device.kind === 'holos') leaveCast();
     disarmCast();
     closeCastPicker();
   };
   const row = (d) => {
     const on = target && target.id === d.id;
+    const mine = active && session && session.device.id === d.id;
+    const st = now[d.id];
+    const tap = () => (mine ? open() : st ? join(d) : on ? closeCastPicker() : pick(d));
     return (
-      <button key={d.id} className={'cast-row hub' + (on ? ' sel' : '')} onClick={() => (on ? closeCastPicker() : pick(d))}>
+      <button key={d.id} className={'cast-row hub' + (on ? ' sel' : '')} onClick={tap}>
         <span className={'cast-ic' + (d.kind === 'holos' ? ' holos' : '')}>{d.kind === 'holos' ? <img src="holos-icon.png" alt="" /> : <Icon name="tv" size={20} />}</span>
         <span className="cast-t">
           <b>{d.name}</b>
-          <span>{d.kind === 'holos' ? 'App Holos TV · todos os formatos' : `${d.model || 'Android TV'} · Google Cast`}</span>
+          {nowLine(st, d.kind === 'holos' ? 'App Holos TV · todos os formatos' : `${d.model || 'Android TV'} · Google Cast`)}
         </span>
-        {on && <Icon name="check" size={20} />}
+        {busy === d.id ? <Spinner /> : st && !mine ? <span className="cast-take">Controlar</span> : on && <Icon name="check" size={20} />}
       </button>
     );
   };
@@ -164,8 +199,9 @@ function CastHub({ ctx, devices, target, active, session, waited }) {
             </div>
           )}
         </div>
+        {err && <div className="cast-err">{err}</div>}
         {active && session && (
-          <button className="opt strong cast-local" onClick={() => (closeCastPicker(), showCastControl(true))}>
+          <button className="opt strong cast-local" onClick={open}>
             Abrir controle remoto · {session.title}
           </button>
         )}
@@ -281,7 +317,7 @@ export function CastControl() {
         <button className="cast-bar-btn" onClick={(e) => (e.stopPropagation(), castControl(playing ? 'pause' : 'play'))} aria-label={playing ? 'Pausar' : 'Continuar'}>
           <Icon name={playing ? 'pause' : 'play'} size={20} />
         </button>
-        <button className="cast-bar-btn" onClick={(e) => (e.stopPropagation(), stop())} aria-label="Parar na TV">
+        <button className="cast-bar-btn" onClick={(e) => (e.stopPropagation(), session.joined ? (haptic(), leaveCast()) : stop())} aria-label={session.joined ? 'Largar o controle' : 'Parar na TV'}>
           <Icon name="xmark" size={18} />
         </button>
       </Leaving>

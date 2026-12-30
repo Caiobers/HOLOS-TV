@@ -5,7 +5,7 @@ import { Leaving } from './lib/leave.jsx';
 import WebPlayer from './components/WebPlayer.jsx';
 import ArtPicker from './components/ArtPicker.jsx';
 import { CastControl, CastPicker } from './components/Cast.jsx';
-import { castNow, castTo, initCast, openCastHub, openCastPicker, setCompatOffer, useCast } from './lib/cast.js';
+import { castNow, castTo, initCast, openCastHub, openCastPicker, setCastFinder, setCompatOffer, useCast } from './lib/cast.js';
 import { epName, nextEpisodeOf, playEpisode, seasonsOf } from './lib/actions.js';
 import { peekInfo } from './lib/infocache.js';
 import { dismissNext, keepDur } from './lib/continue.js';
@@ -102,6 +102,23 @@ export default function App() {
   }, [api]);
   useEffect(() => {
     initCast((meta, r) => saveRef.current && saveRef.current(meta, r));
+  }, []);
+
+  // Título que a TV está passando → item do catálogo (com a capa escolhida pela pessoa).
+  useEffect(() => {
+    setCastFinder((st) => {
+      const c = catRef.current;
+      const d = pdataRef.current;
+      if (!c || !st || !st.id) return null;
+      const h = st.kind === 'episode' && d && d.history['ep:' + st.id];
+      const it =
+        st.kind === 'episode'
+          ? (h && h.series && c.byKey.get('series:' + h.series)) || [...c.byKey.values()].find((x) => x.type === 'series' && x.name === st.title)
+          : c.byKey.get((st.kind === 'live' ? 'live:' : 'movie:') + st.id);
+      if (!it) return null;
+      const a = d && d.art && st.kind !== 'live' ? artOf(d, it) : null;
+      return { id: it.id, img: it.img || it.logo || '', poster: (a && a.manual && a.img) || '', wide: (a && a.manual && a.wide) || it.backdrop || '' };
+    });
   }, []);
 
   // Vídeo que não vai por transmissão (MKV/AVI): oferece baixar em MP4 (convertido no iPad) ou ver aqui.

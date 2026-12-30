@@ -192,6 +192,24 @@ final class HolosCast {
         }
     }
 
+    /// Assume o controle do que o Holos TV da TV já está tocando, aberto na própria TV ou por outro aparelho.
+    func join(deviceId: String, image: String, done: @escaping (String?) -> Void) {
+        guard let d = devices[deviceId], d.kind == "holos" else { return done("A TV não está mais na rede") }
+        HolosHTTP.request(d.endpoint, method: "GET", path: "/state", body: nil) { [weak self] json, err in
+            guard let self = self else { return }
+            guard let json = json, err == nil, let st = json["state"] as? String else { return done(err ?? "A TV não respondeu") }
+            if st == "idle" { return done("A TV não está passando nada agora") }
+            self.end(silent: true)
+            self.current = d
+            self.title = json["title"] as? String ?? ""
+            self.image = image
+            self.sentId = json["id"] as? String ?? ""
+            self.holosState = json
+            self.startPolling()
+            done(nil)
+        }
+    }
+
     func control(action: String, value: Double?) {
         guard let d = current else { return }
         if d.kind == "holos" {

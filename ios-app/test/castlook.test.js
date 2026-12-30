@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { castLook, followTv, onTv } from '../src/lib/castlook.js';
+import { castLook, followTv, onNow, onTv, tvLook } from '../src/lib/castlook.js';
 
 test('nome da TV não repete "TV"', () => {
   assert.equal(onTv('TV Caio e Luana'), 'Na TV Caio e Luana');
@@ -32,6 +32,7 @@ test('a TV passa para o próximo episódio: o controle segue e o ponto do anteri
   assert.equal(followTv(s2, { kind: 'episode', id: '92', title: 'Hotel', subtitle: 'T1 · E2  Neblina' }, 6000), null);
   const s3 = followTv(s2, { kind: 'live', id: '5', title: 'Canal Um' }, 7000);
   assert.equal(s3.live, true);
+  assert.equal(followTv(s3, { kind: 'live', id: '5', title: 'Canal Um' }, 7500), null);
   assert.equal(s3.img, '');
   const s4 = followTv(s3, { kind: 'episode', id: '91', title: 'Hotel' }, 8000);
   assert.equal(s4.moved, false);
@@ -40,3 +41,15 @@ test('a TV passa para o próximo episódio: o controle segue e o ponto do anteri
 });
 
 test('Google Cast não diz o id: nada muda', () => assert.equal(followTv({ meta: ep }, { state: 'playing' }), null));
+
+test('título que a TV abriu sozinha', () => {
+  assert.equal(onNow({ state: 'paused', title: 'Farol' }), true);
+  assert.equal(onNow({ state: 'idle' }), false);
+  assert.equal(onNow(null), false);
+  const m = tvLook({ kind: 'movie', id: '7', title: 'Farol' }, { id: 7, img: 'p' }, { info: { releasedate: '2025', genre: 'Drama', backdrop_path: ['b'] } });
+  assert.deepEqual([m.title, m.sub, m.img, m.poster, m.meta.id], ['Farol', '2025 · Drama', 'b', 'p', '7']);
+  const e = tvLook({ kind: 'episode', id: '91', title: 'Hotel', subtitle: 'T1 · E1  Chegada' }, null, null);
+  assert.deepEqual([e.title, e.sub, e.img, e.meta.epId], ['Hotel', 'T1E1 · Chegada', '', '91']);
+  // O estado seguinte do mesmo episódio não troca nada.
+  assert.equal(followTv({ ...e, seen: true, at: 0 }, { kind: 'episode', id: '91', title: 'Hotel' }), null);
+});

@@ -35,6 +35,8 @@ public class HolosVlcPlugin: CAPPlugin, CAPBridgedPlugin {
         CAPPluginMethod(name: "castControl", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "castState", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "castEnd", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "castJoin", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "castLeave", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "syncFind", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "syncRequest", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "syncServe", returnType: CAPPluginReturnPromise),
@@ -105,6 +107,27 @@ public class HolosVlcPlugin: CAPPlugin, CAPBridgedPlugin {
     @objc func castEnd(_ call: CAPPluginCall) {
         DispatchQueue.main.async {
             HolosCast.shared.end()
+            call.resolve()
+        }
+    }
+
+    /// Controla o que a TV já está tocando. { device, image } → estado
+    @objc func castJoin(_ call: CAPPluginCall) {
+        guard let device = call.getString("device") else { return call.reject("Escolha uma TV") }
+        let image = call.getString("image") ?? ""
+        DispatchQueue.main.async {
+            self.wireCast()
+            HolosCast.shared.join(deviceId: device, image: image) { err in
+                if let err = err { call.reject(err) } else { call.resolve(HolosCast.shared.state()) }
+            }
+        }
+    }
+
+    /// Larga o controle sem parar a TV.
+    @objc func castLeave(_ call: CAPPluginCall) {
+        DispatchQueue.main.async {
+            HolosCast.shared.end(silent: true)
+            HolosCastCard.shared.update(["active": false], image: "")
             call.resolve()
         }
     }

@@ -19,6 +19,21 @@ export function castLook(req, o) {
   return { title: req.title, sub: [year, info.genre].filter(Boolean).join(' · '), img, poster, back };
 }
 
+/** "T1 · E2  Neblina" (como a TV escreve) → "T1E2 · Neblina" */
+const epLine = (s) => (s || '').replace(/^T(\d+) · E(\d+)\s*/, (_, a, b) => `T${a}E${b} · `).replace(/ · $/, '');
+
+/** Algo aberto no player da TV. */
+export const onNow = (st) => !!st && ['playing', 'paused', 'buffering'].includes(st.state) && !!st.title;
+
+/** O que mostrar do que a TV abriu por conta própria. it = o item do catálogo (filme, série ou canal), se achado. */
+export function tvLook(st, it, o) {
+  const live = st.kind === 'live';
+  const type = live ? 'live' : st.kind === 'episode' ? 'series' : 'movie';
+  const meta = { type, name: st.title, img: (it && it.img) || '', id: String(type === 'series' ? (it && it.id) || 'tv' : st.id), ...(type === 'series' ? { epId: String(st.id) } : {}) };
+  const look = castLook({ title: st.title, live, meta, poster: it && it.poster, wide: it && it.wide }, o);
+  return { ...look, ...(type === 'series' ? { sub: epLine(st.subtitle) } : {}), live, meta };
+}
+
 const WAIT_MS = 15000;
 
 /**
@@ -34,12 +49,11 @@ export function followTv(s, st, now = Date.now()) {
     return s.seen ? null : { ...s, seen: true };
   }
   if (!s.seen && now - (s.at || 0) < WAIT_MS) return st.active === false ? null : 'old';
-  const sub = (st.subtitle || '').replace(/^T(\d+) · E(\d+)\s*/, (_, a, b) => `T${a}E${b} · `).replace(/ · $/, '');
-  if (s.moved && s.title === st.title && s.sub === sub) return null;
+  if (s.moved && s.tvId === String(st.id)) return null;
   const own = s.own || { title: s.title, sub: s.sub, img: s.img, poster: s.poster, live: s.live };
   const same = m.type === 'series' && st.kind === 'episode' && st.title === m.name;
   return {
-    ...s, own, seen: true, moved: true, live: st.kind === 'live', title: st.title || own.title, sub: st.kind === 'live' ? 'Ao vivo' : sub,
+    ...s, own, seen: true, moved: true, tvId: String(st.id), live: st.kind === 'live', title: st.title || own.title, sub: st.kind === 'live' ? 'Ao vivo' : epLine(st.subtitle),
     img: same ? s.back || own.poster : '', poster: same ? own.poster : '',
   };
 }
