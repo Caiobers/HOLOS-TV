@@ -193,16 +193,16 @@ public final class Db extends SQLiteOpenHelper {
     /** O que está na lista da pessoa, por qualquer versão: o ✓ vale para o card, seja qual for a versão dele. */
     public java.util.Set<String> favKeys(String kind) {
         java.util.Set<String> out = new java.util.HashSet<>();
-        try (Cursor c = getReadableDatabase().rawQuery("SELECT i.skey FROM fav f JOIN item i ON i.skey=f.skey WHERE f.usr=?1 AND i.kind=?2 "
+        try (Cursor c = getReadableDatabase().rawQuery("SELECT i.skey FROM fav f JOIN item i ON i.skey=f.skey WHERE f.usr=?1 AND +i.kind=?2 "
                 + "UNION SELECT j.skey FROM fav f JOIN item i ON i.skey=f.skey AND i.multi=1 JOIN item j ON j.grp=i.grp AND j.kind=i.kind "
-                + "WHERE f.usr=?1 AND i.kind=?2", new String[] {u(), kind})) {
+                + "WHERE f.usr=?1 AND +i.kind=?2", new String[] {u(), kind})) {
             while (c.moveToNext()) out.add(c.getString(0));
         }
         return out;
     }
 
     public int favCount(String kind) {
-        try (Cursor c = favorites(kind, -1)) {
+        try (Cursor c = favorites(kind, -1, SORT_AZ)) { // a ordem não importa aqui
             return c.getCount();
         }
     }
@@ -559,10 +559,10 @@ public final class Db extends SQLiteOpenHelper {
         String[] args;
         if (CAT_RECENT.equals(cid)) {
             inner = "SELECT " + prefixed("i") + " FROM item i JOIN hist h ON h.skey=i.skey AND h.usr=? "
-                    + "WHERE i.kind='live' AND h.kind='live'" + safe("i.") + " GROUP BY i.skey ORDER BY h.ts DESC LIMIT 50";
+                    + "WHERE +i.kind='live' AND h.kind='live'" + safe("i.") + " GROUP BY i.skey ORDER BY h.ts DESC LIMIT 50";
             args = new String[] {u()};
         } else if (CAT_FAV.equals(cid)) {
-            inner = "SELECT " + prefixed("i") + " FROM item i JOIN fav f ON f.skey=i.skey AND f.usr=? WHERE i.kind='live'" + safe("i.") + " "
+            inner = "SELECT " + prefixed("i") + " FROM item i JOIN fav f ON f.skey=i.skey AND f.usr=? WHERE +i.kind='live'" + safe("i.") + " "
                     + "GROUP BY i.skey ORDER BY f.ts DESC";
             args = new String[] {u()};
         } else if (cid == null || CAT_ALL.equals(cid)) {
@@ -607,10 +607,18 @@ public final class Db extends SQLiteOpenHelper {
      * Minha Lista (filmes e séries): o que foi adicionado ou assistido por último vem primeiro (a série conta o
      * episódio assistido mais recente). Empate: ordem de adição. Séries terminadas ficam depois de todo o resto.
      */
-    private static final String RECENT = "MAX(f.ts, COALESCE((SELECT MAX(h.ts) FROM hist h WHERE h.usr=? AND (h.skey=i.skey "
-            + "OR (i.multi=1 AND h.skey IN (SELECT j.skey FROM item j WHERE j.grp=i.grp)) "
-            + "OR (i.kind='series' AND h.skey IN (SELECT e.skey FROM epi e WHERE e.series=i.sid "
-            + "OR (i.multi=1 AND e.series IN (SELECT j.sid FROM item j WHERE j.grp=i.grp)))))), 0))";
+    private static final String RECENT = "MAX(f.ts, COALESCE(own.t, 0), COALESCE(ver.t, 0))";
+
+    /**
+     * O que a pessoa viu e quando: o próprio título (own) e, juntando as versões, o grupo dele (ver). Sai do histórico,
+     * que é pequeno, uma vez só: procurar por título relia todos os episódios conhecidos a cada série da lista e levava
+     * segundos na TV. CROSS JOIN fixa a ordem da leitura e o "+" em i.kind faz a busca pela chave, não pelo catálogo inteiro.
+     */
+    private static final String ACTS = "(SELECT h.skey AS k, h.ts AS t FROM hist h WHERE h.usr=?1 UNION ALL "
+            + "SELECT 'x:series:' || e.series, h.ts FROM hist h CROSS JOIN epi e ON e.skey=h.skey WHERE h.usr=?1)";
+    private static final String LAST_ACT = "LEFT JOIN (SELECT k, MAX(t) AS t FROM " + ACTS + " GROUP BY k) own ON own.k=i.skey "
+            + "LEFT JOIN (SELECT j.grp AS g, MAX(x.t) AS t FROM " + ACTS + " x CROSS JOIN item j ON j.skey=x.k WHERE j.grp IS NOT NULL "
+            + "GROUP BY j.grp) ver ON i.multi=1 AND ver.g=i.grp ";
 
     public Cursor favorites(String kind, int limit) { return favorites(kind, limit, SORT_NEW); }
 
@@ -619,11 +627,12 @@ public final class Db extends SQLiteOpenHelper {
         StringBuilder last = new StringBuilder();
         if (recent && SERIES.equals(kind))
             for (String sid : doneSeries()) last.append(last.length() == 0 ? "" : ",").append(android.database.DatabaseUtils.sqlEscapeString(sid));
+        // MAX(f.ts): com duas versões do título na lista, vale a que foi guardada por último.
         return getReadableDatabase().rawQuery("SELECT " + prefixed("i").replace("i.logo", "COALESCE(a.poster, i.logo) AS logo")
-                + " FROM item i JOIN fav f ON f.skey=i.skey AND f.usr=? LEFT JOIN art a ON a.skey=i.skey "
-                + "WHERE i.kind=?" + safe("i.") + " GROUP BY CASE WHEN i.multi=1 THEN i.grp ELSE i.skey END ORDER BY " + (live ? "f.ts DESC" : recent ? (last.length() == 0 ? "" : "i.sid IN (" + last + "), ") + RECENT + " DESC, f.ts DESC" : sortBy(sort, "i."))
-                + (limit > 0 ? " LIMIT " + limit : ""),
-                recent ? new String[] {u(), kind, u()} : new String[] {u(), kind});
+                + ", MAX(f.ts) FROM fav f CROSS JOIN item i ON i.skey=f.skey LEFT JOIN art a ON a.skey=i.skey " + (recent ? LAST_ACT : "")
+                + "WHERE f.usr=?1 AND +i.kind=?2" + safe("i.") + " GROUP BY CASE WHEN i.multi=1 THEN i.grp ELSE i.skey END ORDER BY "
+                + (live ? "f.ts DESC" : recent ? (last.length() == 0 ? "" : "i.sid IN (" + last + "), ") + RECENT + " DESC, f.ts DESC" : sortBy(sort, "i."))
+                + (limit > 0 ? " LIMIT " + limit : ""), new String[] {u(), kind});
     }
 
     // ---------- capas melhores e "Já assistidos" ----------
@@ -1630,7 +1639,7 @@ public final class Db extends SQLiteOpenHelper {
     /** Canais vistos por último (mais recente primeiro), para a categoria "Recentes" da TV ao Vivo. */
     public Cursor recentChannels(int limit) {
         return getReadableDatabase().rawQuery("SELECT " + prefixed("i") + " FROM item i JOIN hist h ON h.skey=i.skey AND h.usr=? "
-                + "WHERE i.kind='live' AND h.kind='live'" + safe("i.") + " GROUP BY i.skey ORDER BY h.ts DESC LIMIT " + limit, new String[] {u()});
+                + "WHERE +i.kind='live' AND h.kind='live'" + safe("i.") + " GROUP BY i.skey ORDER BY h.ts DESC LIMIT " + limit, new String[] {u()});
     }
 
     // ---------- escrita em lote (sincronização) ----------
