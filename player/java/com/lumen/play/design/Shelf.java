@@ -15,12 +15,19 @@ import java.util.ArrayList;
  * Fileira horizontal ("swimlane") estilo tvOS: título + cards.
  * - Rolagem animada que mantém o card em foco alinhado à margem esquerda.
  * - Memória de foco: ao voltar para a fileira, o foco cai no último card visitado, não no mais próximo.
+ * - Leve: carrega só as capas perto do que está na tela e, numa página com muitas fileiras, os cards podem ser montados
+ *   aos poucos ({@link #later}), com o espaço da fileira já reservado para nada pular.
  */
 public final class Shelf extends LinearLayout {
     public final LinearLayout row;
     private final TextView h;
     private final Scroller scroller;
     private View last;
+    /** Cards que ainda não foram montados. */
+    private java.util.function.IntFunction<Cards.Slot> make;
+    private int made, total;
+    /** A fileira está perto da tela: as capas podem carregar. */
+    private boolean near = true;
 
     public Shelf(Context c, String title) {
         super(c);
@@ -56,6 +63,12 @@ public final class Shelf extends LinearLayout {
             public void requestChildFocus(View child, View focused) {
                 super.requestChildFocus(child, focused);
                 last = focused;
+            }
+
+            @Override
+            protected void onLayout(boolean changed, int l, int t, int r, int b) {
+                super.onLayout(changed, l, t, r, b);
+                covers(scroller.getScrollX(), scroller.getScrollX());
             }
         };
         row.setOrientation(HORIZONTAL);
@@ -144,7 +157,48 @@ public final class Shelf extends LinearLayout {
     public void add(Cards.Slot s) {
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, -2);
         if (row.getChildCount() > 0) lp.leftMargin = Theme.dp(Theme.GAP);
+        if (s.cover != null) s.cover.managed = true; // carrega em covers(), depois que a fileira tem lugar na tela
         row.addView(s, lp);
+    }
+
+    /** n cards, montados aos poucos com {@link #fill}. O primeiro já entra: é ele que dá a altura da fileira. */
+    public void later(int n, java.util.function.IntFunction<Cards.Slot> make) {
+        this.make = make;
+        total = n;
+        fill(1);
+    }
+
+    /** Monta até n cards dos que faltam. true = montou algum. */
+    public boolean fill(int n) {
+        if (make == null) return false;
+        java.util.function.IntFunction<Cards.Slot> mk = make;
+        for (; n > 0 && made < total; n--) add(mk.apply(made++));
+        if (made >= total) make = null;
+        return true;
+    }
+
+    /** Longe da tela a fileira solta as capas (elas voltam da memória ou do disco quando ela chega perto). */
+    public void setNear(boolean on) {
+        if (on == near) return;
+        near = on;
+        if (on) covers(scroller.getScrollX(), scroller.getScrollX());
+        else for (int i = 0; i < row.getChildCount(); i++) {
+            View v = row.getChildAt(i);
+            if (v instanceof Cards.Slot && ((Cards.Slot) v).cover != null) ((Cards.Slot) v).cover.show(false);
+        }
+    }
+
+    /** Carrega as capas do trecho que está (ou vai ficar) à vista, com folga para os dois lados. */
+    private void covers(int from, int to) {
+        int w = scroller.getWidth();
+        if (!near || w == 0) return;
+        int l = Math.min(from, to) - w / 2, r = Math.max(from, to) + w + w / 2;
+        for (int i = 0; i < row.getChildCount(); i++) {
+            View v = row.getChildAt(i);
+            if (v.getLeft() > r) break;
+            if (v.getRight() < l || v.getWidth() == 0) continue;
+            if (v instanceof Cards.Slot && ((Cards.Slot) v).cover != null) ((Cards.Slot) v).cover.show(true);
+        }
     }
 
     /** Rolagem horizontal própria: anima até deixar o card focado na margem (sem "pulos"). */
@@ -165,6 +219,13 @@ public final class Shelf extends LinearLayout {
 
         @Override
         protected int computeScrollDeltaToGetChildRectOnScreen(Rect rect) { return 0; }
+
+        /** Dedo na tela (celular): as capas acompanham a rolagem. */
+        @Override
+        protected void onScrollChanged(int l, int t, int ol, int ot) {
+            super.onScrollChanged(l, t, ol, ot);
+            covers(l, l);
+        }
 
         /** ← no primeiro e → no último card ficam na fileira (não pulam para a fileira de baixo). */
         @Override
@@ -194,6 +255,7 @@ public final class Shelf extends LinearLayout {
             int max = Math.max(0, row.getWidth() - (getWidth() - getPaddingLeft() - getPaddingRight()));
             int target = Math.max(0, Math.min(max, slot.getLeft()));
             if (target == getScrollX()) return;
+            covers(getScrollX(), target); // antes de a rolagem chegar lá
             if (anim != null) anim.cancel();
             anim = ObjectAnimator.ofInt(this, "scrollX", getScrollX(), target);
             anim.setDuration(Theme.DUR_SLOW);

@@ -352,6 +352,7 @@ export default function App() {
         const a = await findArt(api, k, it.name, prefsRef.current.tmdbKey || '', { order: prefsRef.current.artOrder, always: prefsRef.current.artAlways !== false });
         if (!alive) return;
         update((d) => {
+          if (d.art[k] && d.art[k].manual) return d; // chegou uma escolhida à mão (sincronização) no meio da busca
           d.art = { ...d.art, [k]: { img: a.img || '', wide: a.wide || '', at: Date.now() } };
           return d;
         });
@@ -1159,7 +1160,10 @@ export default function App() {
           onReset={() => {
             update((d) => {
               const art = { ...d.art };
-              for (const x of keysOf(artFor)) delete art[x];
+              for (const x of keysOf(artFor)) {
+                delete art[x];
+                markDel(d, 'art', x); // desfaz também na TV e nos outros aparelhos
+              }
               d.art = art;
               return d;
             });

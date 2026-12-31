@@ -30,7 +30,7 @@ import javax.crypto.Mac;
 import javax.crypto.spec.SecretKeySpec;
 
 /**
- * Sincroniza Minha Lista, histórico (retomada), assistidos, joinhas e canais favoritos de cada pessoa com o
+ * Sincroniza Minha Lista, histórico (retomada), assistidos, joinhas, canais favoritos e capas trocadas de cada pessoa com o
  * Holos TV do iPad, pela rede de casa (protocolo em /mnt/project-files/dev/holos-sync-protocolo.md).
  * A TV é o servidor (rotas /sync* do {@link CastServer}); o iPad pede. Só conversa com aparelho pareado por PIN
  * e com a mesma conta: a chave da dupla sai do usuário+senha do Xtream, que nunca trafegam.
@@ -50,7 +50,7 @@ public final class LanSync {
 
     public static void setUi(Ui u) { ui = u; }
 
-    private static final String[] CATS = {"list", "favs", "hist", "seen", "rate"};
+    private static final String[] CATS = {"list", "favs", "hist", "seen", "rate", "art"};
     private static final long KEEP_DEL = 90L * 24 * 3600 * 1000;
     private static final long SKEW = 30L * 60 * 1000;
 
@@ -399,15 +399,29 @@ public final class LanSync {
                 if (k != null) rate.put(k, new JSONArray().put(q.getInt(1)).put(Math.max(1, q.getLong(2))));
             }
         }
+        // Capas escolhidas em "Trocar capa": na TV valem para todas as pessoas, então vão no documento de cada uma. wide vai
+        // sempre, mesmo vazio: senão a junção completaria a capa nova com o fundo da antiga.
+        JSONObject art = new JSONObject();
+        try (Cursor q = r.rawQuery("SELECT skey, poster, backdrop, ts FROM art WHERE manual=1 AND poster IS NOT NULL", null)) {
+            while (q.moveToNext()) {
+                String k = wire(q.getString(0));
+                if (k != null && titled(k) && isUrl(q.getString(1))) art.put(k, new JSONObject().put("t", Math.max(1, q.getLong(3)))
+                        .put("img", q.getString(1)).put("wide", q.getString(2) == null ? "" : q.getString(2)));
+            }
+        }
         long old = System.currentTimeMillis() - KEEP_DEL;
-        try (Cursor q = r.rawQuery("SELECT what, skey, ts FROM tomb WHERE usr=? AND ts>?", new String[] {usr, String.valueOf(old)})) {
+        try (Cursor q = r.rawQuery("SELECT what, skey, ts FROM tomb WHERE usr IN (?, '" + Db.ALL + "') AND ts>?", new String[] {usr, String.valueOf(old)})) {
             while (q.moveToNext()) {
                 String k = wire(q.getString(1));
                 if (k != null) del.put(q.getString(0) + "|" + k, q.getLong(2));
             }
         }
-        return new JSONObject().put("list", list).put("favs", favs).put("hist", hist).put("seen", seen).put("rate", rate).put("del", del);
+        return new JSONObject().put("list", list).put("favs", favs).put("hist", hist).put("seen", seen).put("rate", rate).put("art", art).put("del", del);
     }
+
+    private static boolean titled(String k) { return k.startsWith("movie:") || k.startsWith("series:"); }
+
+    private static boolean isUrl(String u) { return u != null && u.length() < 2000 && (u.startsWith("https://") || u.startsWith("http://")); }
 
     /** Quando o item da categoria aconteceu (0 = não tem). */
     private static long when(String cat, Object v) {
@@ -479,7 +493,7 @@ public final class LanSync {
 
     /** Grava na TV o documento juntado. Devolve quantas coisas mudaram. */
     static int apply(Context c, Db db, String usr, JSONObject mine, JSONObject doc) throws Exception {
-        int changes = 0;
+        int changes = 0, arts = 0;
         SQLiteDatabase w = db.getWritableDatabase();
         boolean active = usr.equals(Users.active(c));
         java.util.List<String[]> unpublish = new java.util.ArrayList<>();
@@ -623,16 +637,44 @@ public final class LanSync {
                 w.insert("rate", null, v);
                 changes++;
             }
+            // Capas trocadas: vale a mais nova; "Capa original" em um aparelho desfaz aqui também.
+            JSONObject wantArt = doc.optJSONObject("art"), haveArt = mine.optJSONObject("art");
+            for (Iterator<String> it = haveArt.keys(); it.hasNext(); ) {
+                String k = it.next();
+                if (!wantArt.has(k)) arts += w.delete("art", "skey=? AND manual=1", new String[] {local(k)});
+            }
+            for (Iterator<String> it = wantArt.keys(); it.hasNext(); ) {
+                String k = it.next(), sk = local(k);
+                JSONObject a = wantArt.optJSONObject(k), cur = haveArt.optJSONObject(k);
+                if (sk == null || !titled(k) || a == null || !isUrl(a.optString("img")) || (cur != null && cur.optLong("t") >= a.optLong("t"))) continue;
+                ContentValues v = new ContentValues();
+                v.put("skey", sk);
+                v.put("poster", a.optString("img"));
+                v.put("backdrop", isUrl(a.optString("wide")) ? a.optString("wide") : null);
+                v.put("ts", a.optLong("t"));
+                v.put("manual", 1);
+                w.insertWithOnConflict("art", null, v, SQLiteDatabase.CONFLICT_REPLACE);
+                arts++;
+            }
+            changes += arts;
             // Remoções: a TV passa a lembrar as do iPad também (para repassar a outros aparelhos).
-            JSONObject del = doc.optJSONObject("del");
-            w.delete("tomb", "usr=?", new String[] {usr});
-            for (Iterator<String> it = del.keys(); it.hasNext(); ) {
+            JSONObject del = doc.optJSONObject("del"), had = mine.optJSONObject("del");
+            boolean same = del.length() == had.length();
+            for (Iterator<String> it = del.keys(); same && it.hasNext(); ) {
+                String k = it.next();
+                same = had.optLong(k) == del.optLong(k);
+            }
+            if (!same) {
+                w.delete("tomb", "usr=?", new String[] {usr});
+                w.delete("tomb", "usr=?", new String[] {Db.ALL});
+            }
+            for (Iterator<String> it = del.keys(); !same && it.hasNext(); ) {
                 String k = it.next();
                 int bar = k.indexOf('|');
                 String sk = bar > 0 ? local(k.substring(bar + 1)) : null;
                 if (sk == null) continue;
                 ContentValues v = new ContentValues();
-                v.put("usr", usr);
+                v.put("usr", k.startsWith("art|") ? Db.ALL : usr);
                 v.put("what", k.substring(0, bar));
                 v.put("skey", sk);
                 v.put("ts", del.optLong(k));
@@ -642,6 +684,7 @@ public final class LanSync {
         } finally {
             w.endTransaction();
         }
+        if (arts > 0) Db.artChanged();
         // Watch Next da TV (tela inicial): só da pessoa ativa, como no player.
         if (active) {
             for (String[] u : unpublish) WatchNext.remove(c, u[0]);

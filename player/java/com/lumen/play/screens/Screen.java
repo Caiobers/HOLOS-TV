@@ -45,8 +45,10 @@ public interface Screen {
         PinScreen askPin(String title, String subtitle, PinScreen.Listener l);
         /** Fecha a janela sobreposta (PIN, série…). */
         void closePopup();
-        /** Recarrega todas as abas (troca de pessoa, controle parental, histórico). */
+        /** Recarrega todas as abas (troca de pessoa, controle parental). */
         void refreshAll();
+        /** Lista, histórico, joinhas ou capas mudaram, o catálogo não: cada aba atualiza só o que mudou. */
+        void refreshLists();
         /** Abre Filmes ou Séries já numa categoria (null = todos). */
         void openCatalog(String kind, String cid);
         /** Busca por voz (microfone do controle ou botão de microfone). */
@@ -70,6 +72,9 @@ public interface Screen {
 
     /** O catálogo mudou (sincronização terminou ou lista trocada). */
     default void onCatalogChanged() {}
+
+    /** Lista, histórico, joinhas ou capas da pessoa mudaram (sincronização com o iPhone/iPad): sem redesenhar o resto. */
+    default void onListsChanged() {}
 
     /** Texto falado na busca por voz. true = a tela usou (busca dentro dela); false = vai para a busca geral. */
     default boolean onVoice(String text) { return false; }

@@ -105,20 +105,23 @@ public final class Db extends SQLiteOpenHelper {
     public boolean mergePending() {
         SQLiteDatabase db = getWritableDatabase();
         boolean any = false;
+        android.content.SharedPreferences sp = app.getSharedPreferences("title_rules", Context.MODE_PRIVATE);
+        final boolean rules = sp.getInt(getDatabaseName(), 1) < Versions.RULES; // os nomes passaram a ser limpos de outro jeito
         for (String kind : new String[] {VOD, SERIES}) {
             db.beginTransactionNonExclusive();
             try {
                 boolean old;
-                try (Cursor c = db.rawQuery("SELECT 1 FROM item WHERE kind=? AND raw IS NULL LIMIT 1", new String[] {kind})) {
+                try (Cursor c = db.rawQuery("SELECT 1 FROM item WHERE kind=?" + (rules ? "" : " AND raw IS NULL") + " LIMIT 1", new String[] {kind})) {
                     old = c.moveToFirst();
                 }
-                if (old) Versions.apply(db, kind);
+                if (old) Versions.apply(db, "item", kind);
                 any |= old;
                 db.setTransactionSuccessful();
             } finally {
                 db.endTransaction();
             }
         }
+        if (rules) sp.edit().putInt(getDatabaseName(), Versions.RULES).apply();
         return any;
     }
 
@@ -685,22 +688,40 @@ public final class Db extends SQLiteOpenHelper {
         }
     }
 
+    /** Dono das remoções de capa: na TV a capa trocada vale para todas as pessoas. */
+    public static final String ALL = "*";
+
+    /** A sincronização trocou alguma capa. */
+    public static void artChanged() { artRev++; }
+
+    private static volatile int artRev;
+
+    /** Muda sempre que uma capa escolhida à mão entra ou sai. */
+    public static int artRev() { return artRev; }
+
     /** Capa escolhida à mão em "Trocar capa" (wide pode ser null: aí a capa faz as vezes de fundo). */
     public void setManualArt(String skey, String poster, String wide) {
+        long now = System.currentTimeMillis();
         for (String k : keys(skey)) {
             ContentValues v = new ContentValues();
             v.put("skey", k);
             v.put("poster", poster);
             v.put("backdrop", wide);
-            v.put("ts", System.currentTimeMillis());
+            v.put("ts", now);
             v.put("manual", 1);
             getWritableDatabase().insertWithOnConflict("art", null, v, SQLiteDatabase.CONFLICT_REPLACE);
         }
+        artRev++;
     }
 
     /** Volta à capa do provedor (a próxima atualização busca de novo). */
     public void clearManualArt(String skey) {
-        for (String k : keys(skey)) getWritableDatabase().delete("art", "skey=? AND manual=1", new String[] {k});
+        SQLiteDatabase db = getWritableDatabase();
+        for (String k : keys(skey)) {
+            db.delete("art", "skey=? AND manual=1", new String[] {k});
+            tomb(db, ALL, "art", k); // desfaz também no iPhone e no iPad
+        }
+        artRev++;
     }
 
     /** {_id} de um canal pela chave (transmissão do iPad), ou null. */
@@ -1612,68 +1633,79 @@ public final class Db extends SQLiteOpenHelper {
 
     // ---------- escrita em lote (sincronização) ----------
 
-    /** Grava um catálogo inteiro dentro de uma transação; os dados antigos só somem se tudo der certo. */
+    /**
+     * Grava um catálogo inteiro; os dados antigos só somem se tudo der certo. O que chega da rede vai em blocos curtos
+     * para uma tabela à parte, e só a troca final segura o banco: a sincronização com o iPhone/iPad e os favoritos não
+     * esperam o download.
+     */
     public final class Writer implements AutoCloseable {
+        private static final String COLS = "kind, cid, skey, name, num, logo, url, epg, rating, added, sid, norm, raw, label, grp, multi, rnk, rnkl";
+        private static final int BLOCK = 400;
+
         private final SQLiteDatabase db = getWritableDatabase();
-        private final SQLiteStatement insItem, insCat;
         private final String[] kinds;
-        private int catPos;
+        private final List<Object[]> rows = new ArrayList<>(BLOCK), cats = new ArrayList<>();
 
         Writer(String... kinds) {
             this.kinds = kinds;
-            db.beginTransaction();
-            for (String kind : kinds) {
-                db.delete("item", "kind=?", new String[] {kind});
-                db.delete("cat", "kind=?", new String[] {kind});
-            }
-            insItem = db.compileStatement("INSERT INTO item (kind, cid, skey, name, num, logo, url, epg, rating, added, sid, norm) "
-                    + "VALUES (?,?,?,?,?,?,?,?,?,?,?,?)");
-            insCat = db.compileStatement("INSERT OR IGNORE INTO cat (kind, cid, name, pos, adult) VALUES (?,?,?,?,?)");
+            db.execSQL("DROP TABLE IF EXISTS item_new");
+            db.execSQL("CREATE TABLE item_new (_id INTEGER PRIMARY KEY, kind TEXT, cid TEXT, skey TEXT, name TEXT, num INTEGER, logo TEXT, "
+                    + "url TEXT, epg TEXT, rating TEXT, added INTEGER, sid TEXT, norm TEXT, raw TEXT, label TEXT, grp TEXT, "
+                    + "multi INTEGER DEFAULT 0, rnk INTEGER DEFAULT 0, rnkl INTEGER DEFAULT 0)");
         }
 
         void cat(String kind, String cid, String name) {
-            insCat.clearBindings();
-            insCat.bindString(1, kind);
-            insCat.bindString(2, cid);
-            insCat.bindString(3, name == null || name.isEmpty() ? "Sem categoria" : name);
-            insCat.bindLong(4, catPos++);
-            insCat.bindLong(5, Prefs.adultName(name) ? 1 : 0);
-            insCat.executeInsert();
+            cats.add(new Object[] {kind, cid, name == null || name.isEmpty() ? "Sem categoria" : name, cats.size(), Prefs.adultName(name) ? 1 : 0});
         }
 
         void item(String kind, String cid, String skey, String name, long num, String logo, String url,
                   String epg, String rating, long added, String sid) {
-            insItem.clearBindings();
-            insItem.bindString(1, kind);
-            bind(insItem, 2, cid);
-            insItem.bindString(3, skey);
-            insItem.bindString(4, name);
-            insItem.bindLong(5, num);
-            bind(insItem, 6, logo);
-            insItem.bindString(7, url == null ? "" : url);
-            bind(insItem, 8, epg);
-            bind(insItem, 9, rating);
-            insItem.bindLong(10, added);
-            bind(insItem, 11, sid);
-            insItem.bindString(12, norm(name));
-            insItem.executeInsert();
+            rows.add(new Object[] {kind, cid, skey, name, num, logo, url == null ? "" : url, epg, rating, added, sid, norm(name)});
+            if (rows.size() >= BLOCK) flush();
+        }
+
+        private void flush() {
+            if (rows.isEmpty()) return;
+            db.beginTransaction();
+            try (SQLiteStatement ins = db.compileStatement("INSERT INTO item_new (kind, cid, skey, name, num, logo, url, epg, rating, added, sid, norm) "
+                    + "VALUES (?,?,?,?,?,?,?,?,?,?,?,?)")) {
+                for (Object[] r : rows) {
+                    ins.clearBindings();
+                    for (int i = 0; i < r.length; i++) {
+                        if (r[i] instanceof Long) ins.bindLong(i + 1, (Long) r[i]);
+                        // Vazio vira nulo, menos no que a tabela exige (tipo, chave, nome, link e o nome da busca).
+                        else if (r[i] != null && (!((String) r[i]).isEmpty() || i == 0 || i == 2 || i == 3 || i == 6 || i == 11)) ins.bindString(i + 1, (String) r[i]);
+                    }
+                    ins.executeInsert();
+                }
+                db.setTransactionSuccessful();
+            } finally {
+                db.endTransaction();
+            }
+            rows.clear();
         }
 
         void commit() {
-            for (String k : kinds) if (!LIVE.equals(k)) Versions.apply(db, k);
-            db.setTransactionSuccessful();
+            flush();
+            for (String k : kinds) if (!LIVE.equals(k)) Versions.apply(db, "item_new", k);
+            db.beginTransaction();
+            try {
+                for (String kind : kinds) {
+                    db.delete("item", "kind=?", new String[] {kind});
+                    db.delete("cat", "kind=?", new String[] {kind});
+                }
+                for (Object[] k : cats) db.execSQL("INSERT OR IGNORE INTO cat (kind, cid, name, pos, adult) VALUES (?,?,?,?,?)", k);
+                db.execSQL("INSERT INTO item (" + COLS + ") SELECT " + COLS + " FROM item_new ORDER BY _id");
+                db.setTransactionSuccessful();
+            } finally {
+                db.endTransaction();
+            }
         }
 
         @Override
         public void close() {
-            insItem.close();
-            insCat.close();
-            db.endTransaction();
-        }
-
-        private void bind(SQLiteStatement s, int i, String v) {
-            if (v == null || v.isEmpty()) s.bindNull(i);
-            else s.bindString(i, v);
+            rows.clear();
+            db.execSQL("DROP TABLE IF EXISTS item_new");
         }
     }
 }

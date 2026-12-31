@@ -431,7 +431,7 @@ public final class SeriesScreen implements Screen {
                 adapter.notifyDataSetChanged();
                 updatePlayLabel();
                 host.hint(on ? "Marcado como assistido" : "Desmarcado");
-                host.refreshAll();
+                host.refreshLists();
             });
         });
     }

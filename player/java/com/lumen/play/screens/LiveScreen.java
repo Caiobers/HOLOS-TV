@@ -900,12 +900,10 @@ public final class LiveScreen implements Screen {
             logo.setTag(url);
             logo.setImageDrawable(null);
             if (url != null && !url.isEmpty()) {
-                Images.get(ctx, url, Theme.dp(52), Theme.dp(30), b -> {
-                    if (b != null && url.equals(logo.getTag())) {
-                        logo.setImageBitmap(b);
-                        ini.setVisibility(View.INVISIBLE);
-                        box.setBackground(Theme.round(0x14FFFFFF, 8));
-                    }
+                Images.into(logo, url, Theme.dp(52), Theme.dp(30), false, b -> {
+                    logo.setImageBitmap(b);
+                    ini.setVisibility(View.INVISIBLE);
+                    box.setBackground(Theme.round(0x14FFFFFF, 8));
                 });
             }
             ((TextView) h[2]).setText(nm);
@@ -1002,7 +1000,33 @@ public final class LiveScreen implements Screen {
     }
 
     @Override
-    public void onCatalogChanged() { load(); }
+    public void onCatalogChanged() {
+        if (shown) load();
+        else loaded = false; // fora da tela: carrega quando for aberta
+    }
+
+    /** Favoritos mudaram em outro aparelho: só as estrelas (e a lista, se for a dos favoritos aberta) atualizam. */
+    @Override
+    public void onListsChanged() {
+        if (!loaded) return;
+        Bg.run(() -> {
+            Set<String> f = Db.get(c).favKeys(Db.LIVE);
+            Bg.ui(() -> {
+                if (!shown && Db.CAT_RECENT.equals(currentCid)) loaded = false;
+                if (f.equals(favs)) return;
+                favs.clear();
+                favs.addAll(f);
+                chanAdapter.notifyDataSetChanged();
+                catAdapter.notifyDataSetChanged();
+                bindCatBtn();
+                markFav(at(infoPos));
+                if (Db.CAT_FAV.equals(currentCid)) {
+                    if (shown) loadChannels();
+                    else loaded = false;
+                }
+            });
+        });
+    }
 
     @Override
     public void onGuideChanged() {

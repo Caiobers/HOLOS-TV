@@ -12,7 +12,6 @@ import android.widget.BaseAdapter;
 import android.widget.CursorAdapter;
 import android.widget.FrameLayout;
 import android.widget.GridView;
-import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ListView;
 import android.widget.TextView;
@@ -29,7 +28,6 @@ import com.lumen.play.design.GlassButton;
 import com.lumen.play.design.NavBar;
 import com.lumen.play.design.Theme;
 import com.lumen.play.util.Bg;
-import com.lumen.play.util.Images;
 
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -71,6 +69,9 @@ public final class CatalogScreen implements Screen {
     private int favTotal;
     /** Roda quando a grade recebe os títulos pedidos. */
     private Runnable whenLoaded;
+    private boolean shown;
+    /** Capas escolhidas à mão que a grade já mostra ({@link Db#artRev}). */
+    private int artSeen = Db.artRev();
     private static final String[] SORTS = {"Novidades", "A\u2013Z", "Z\u2013A", "Avaliação"};
     private final Set<String> favs = new HashSet<>();
     private FocusCard activeCard;
@@ -550,7 +551,10 @@ public final class CatalogScreen implements Screen {
         });
     }
 
-    private void loadItems() {
+    private void loadItems() { loadItems(false); }
+
+    /** stay: os títulos foram só atualizados, a grade continua onde está. */
+    private void loadItems(boolean stay) {
         final String cid = currentCid, q = query;
         final int sort = sort();
         sortBtn.setText(SORTS[sort]);
@@ -568,7 +572,7 @@ public final class CatalogScreen implements Screen {
                 activate(null);
                 Cursor old = gridAdapter.swapCursor(cu);
                 if (old != null) old.close();
-                grid.setSelection(0);
+                if (!stay) grid.setSelection(0);
                 if (whenLoaded != null) whenLoaded.run();
                 if (focusGridOnLoad && n > 0) {
                     focusGridOnLoad = false;
@@ -676,8 +680,7 @@ public final class CatalogScreen implements Screen {
 
     private static final class Cell {
         FocusCard card;
-        FrameLayout art;
-        ImageView img;
+        Cards.Cover art;
         TextView title, badge;
     }
 
@@ -696,10 +699,7 @@ public final class CatalogScreen implements Screen {
             h.card.setFocusable(false);
             h.card.setClickable(false);
             h.card.focusScale = Theme.SCALE_POSTER;
-            h.art = new FrameLayout(ctx);
-            h.img = new ImageView(ctx);
-            h.img.setScaleType(ImageView.ScaleType.CENTER_CROP);
-            h.art.addView(h.img, new FrameLayout.LayoutParams(-1, -1));
+            h.art = Cards.posterCover(ctx);
             h.card.addView(h.art, new FrameLayout.LayoutParams(-1, -1));
             h.card.setArt(h.art);
             h.badge = Theme.text(ctx, "", Theme.T_MICRO, Theme.TEXT, Theme.BOLD);
@@ -730,8 +730,7 @@ public final class CatalogScreen implements Screen {
             h.title.setTranslationY(0);
             h.title.setTextColor(Theme.TEXT2);
             String name = cu.getString(Db.C_NAME);
-            h.art.setBackground(new Art(Art.POSTER, cu.getLong(Db.C_ID) * 31 + name.hashCode(), name));
-            Images.load(h.img, cu.getString(Db.C_LOGO), Theme.dp(Cards.POSTER_W), Theme.dp(Cards.POSTER_H));
+            h.art.bind(new Art(Art.POSTER, cu.getLong(Db.C_ID) * 31 + name.hashCode(), name), cu.getString(Db.C_LOGO));
             h.title.setText(name);
             boolean fav = favs.contains(cu.getString(Db.C_KEY));
             String r = cu.getString(Db.C_RATING);
@@ -788,11 +787,47 @@ public final class CatalogScreen implements Screen {
     public void onShow() {
         if (!loaded) load();
         else onNewEpisodes(); // viu um episódio novo: o selo sai
+        shown = true;
     }
 
-    @Override public void onHide() { dropDrawer(); }
+    @Override
+    public void onHide() {
+        shown = false;
+        dropDrawer();
+    }
 
-    @Override public void onCatalogChanged() { load(); }
+    /** Fora da tela, espera ser aberta: depois de baixar a lista a TV não refaz todas as abas de uma vez. */
+    @Override
+    public void onCatalogChanged() {
+        if (shown) load();
+        else loaded = false;
+    }
+
+    /** Minha Lista ou capas mudaram em outro aparelho: marca o que mudou sem voltar ao começo da grade. */
+    @Override
+    public void onListsChanged() {
+        if (!loaded) return;
+        Bg.run(() -> {
+            Db db = Db.get(c);
+            Set<String> f = db.favKeys(kind);
+            final int ft = db.favCount(kind), art = Db.artRev();
+            Bg.ui(() -> {
+                boolean mine = Db.CAT_FAV.equals(currentCid), same = f.equals(favs);
+                boolean pics = art != artSeen;
+                artSeen = art;
+                if (same && !(pics && mine)) return;
+                favs.clear();
+                favs.addAll(f);
+                favTotal = ft;
+                catAdapter.notifyDataSetChanged();
+                bindCatBtn();
+                if (mine && f.isEmpty()) load();
+                else if (mine) loadItems(true);
+                else gridAdapter.notifyDataSetChanged();
+            });
+        });
+        onNewEpisodes();
+    }
 
     @Override
     public void onNewEpisodes() {

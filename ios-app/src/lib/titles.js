@@ -7,8 +7,8 @@ const DUB = 'Dublado', LEG = 'Legendado';
 const CLEAR = { '4k': '4K', uhd: '4K', '2160p': '4K', fhd: 'Full HD', fullhd: 'Full HD', '1080p': 'Full HD', '720p': 'HD', hdr: 'HDR', hdr10: 'HDR', dublado: DUB, dublada: DUB, legendado: LEG, legendada: LEG, hdcam: 'Cinema', hdts: 'Cinema' };
 // Também são palavras comuns: só entre colchetes/parênteses, ou logo depois de uma clara ("Duna 4K Cinema").
 const LOOSE = { hd: 'HD', sd: 'SD', cinema: 'Cinema', cam: 'Cinema', ts: 'Cinema', dub: DUB, leg: LEG, nacional: 'Nacional', dual: 'Dual áudio', audio: '', 'áudio': '' };
-// Letra sozinha só entre colchetes ou parênteses.
-const LETTER = { l: LEG, d: DUB };
+// Só entre colchetes ou parênteses: letra sozinha e avisos do servidor ("Duna (Lançamento)", "Duna [Hybrid]").
+const LETTER = { l: LEG, d: DUB, 'lançamento': '', lancamento: '', 'lançamentos': '', lancamentos: '', hybrid: 'Hybrid' };
 
 const low = (w) => w.toLowerCase();
 const clear = (w) => Object.hasOwn(CLEAR, low(w));
@@ -65,7 +65,7 @@ export function parseTitle(name) {
   return out;
 }
 
-const ORDER = [DUB, 'Nacional', 'Dual áudio', LEG, 'Cinema', '4K', 'HDR', 'Full HD', 'HD', 'SD'];
+const ORDER = [DUB, 'Nacional', 'Dual áudio', LEG, 'Cinema', '4K', 'HDR', 'Hybrid', 'Full HD', 'HD', 'SD'];
 export const versionLabel = (t) => [...t.tags].sort((a, b) => ORDER.indexOf(a) - ORDER.indexOf(b)).join(' · ') || 'Padrão';
 
 /** Mesma capa: compara o arquivo da imagem, sem o tamanho pedido ao TMDB. */
