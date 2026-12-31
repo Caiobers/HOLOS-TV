@@ -27,6 +27,7 @@ public final class NextEps {
     public static void refresh(Context ctx, Runnable done) {
         final Context c = ctx.getApplicationContext();
         if (!Store.configured(c) || !Store.XTREAM.equals(Store.type(c)) || EpDur.paused || !running.compareAndSet(false, true)) return;
+        final String me = Users.active(c);
         Bg.net(() -> {
             boolean got = false;
             try {
@@ -55,6 +56,8 @@ public final class NextEps {
             } finally {
                 running.set(false);
             }
+            // Trocaram de pessoa no meio: faltam as séries da nova.
+            if (!me.equals(Users.onScreen(c))) Bg.ui(() -> refresh(c, done));
             if (!got) return;
             ContinueProvider.changed(c);
             Bg.ui(done);

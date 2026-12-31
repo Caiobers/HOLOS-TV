@@ -499,6 +499,7 @@ public final class CatalogScreen implements Screen {
 
     private void load() {
         loaded = true;
+        final String me = Users.active(c);
         Bg.run(() -> {
             Db db = Db.get(c);
             List<String[]> list = new ArrayList<>();
@@ -523,6 +524,7 @@ public final class CatalogScreen implements Screen {
             int total = db.count(kind);
             final Set<String> ns = Db.SERIES.equals(kind) ? com.lumen.play.data.NewEps.badges(c, com.lumen.play.data.NewEps.forActive(c).keySet()) : new HashSet<>();
             Bg.ui(() -> {
+                if (!me.equals(Users.active(c))) return; // da pessoa anterior: a leitura da nova já foi pedida
                 favCats.clear();
                 favCats.addAll(fc);
                 favs.clear();
@@ -556,6 +558,7 @@ public final class CatalogScreen implements Screen {
     /** stay: os títulos foram só atualizados, a grade continua onde está. */
     private void loadItems(boolean stay) {
         final String cid = currentCid, q = query;
+        final String me = Users.active(c);
         final int sort = sort();
         sortBtn.setText(SORTS[sort]);
         bindCatBtn();
@@ -563,7 +566,7 @@ public final class CatalogScreen implements Screen {
             Cursor cu = Db.get(c).titles(kind, cid, q, sort);
             int n = cu.getCount();
             Bg.ui(() -> {
-                if (!cid.equals(currentCid) || !q.equals(query) || sort != sort()) {
+                if (!me.equals(Users.active(c)) || !cid.equals(currentCid) || !q.equals(query) || sort != sort()) {
                     cu.close();
                     return;
                 }
@@ -807,11 +810,13 @@ public final class CatalogScreen implements Screen {
     @Override
     public void onListsChanged() {
         if (!loaded) return;
+        final String me = Users.active(c);
         Bg.run(() -> {
             Db db = Db.get(c);
             Set<String> f = db.favKeys(kind);
             final int ft = db.favCount(kind), art = Db.artRev();
             Bg.ui(() -> {
+                if (!me.equals(Users.active(c))) return;
                 boolean mine = Db.CAT_FAV.equals(currentCid), same = f.equals(favs);
                 boolean pics = art != artSeen;
                 artSeen = art;

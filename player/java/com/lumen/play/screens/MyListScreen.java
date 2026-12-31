@@ -105,7 +105,7 @@ public final class MyListScreen implements Screen {
             return;
         }
         loading = true;
-        final String who = Users.name(c, Users.active(c));
+        final String me = Users.active(c), who = Users.name(c, me);
         Bg.run(() -> {
             Db db = Db.get(c);
             List<Media> cw = db.continueWatching(20);
@@ -121,6 +121,13 @@ public final class MyListScreen implements Screen {
             for (Media m : done) (m.kind == Media.SERIES ? doneSer : doneVod).add(m);
             Bg.ui(() -> {
                 loading = false;
+                if (!me.equals(Users.active(c))) {
+                    // Trocaram de pessoa no meio da leitura: isto é da anterior.
+                    again = false;
+                    reload();
+                    return;
+                }
+                content.animate().alpha(1f).setDuration(com.lumen.play.design.Theme.DUR);
                 subtitle.setText(who + " · segure OK num título para tirar da lista ou trocar a capa");
                 setShelf("cw", "Continuar Assistindo", cw);
                 com.lumen.play.data.NextEps.refresh(c, this::reload);
@@ -148,7 +155,8 @@ public final class MyListScreen implements Screen {
     private com.lumen.play.design.GlassButton eyeBtn;
 
     private void setShelf(String key, String name, List<Media> items) {
-        StringBuilder sig = new StringBuilder();
+        // O olho de Já assistidos é de cada pessoa.
+        StringBuilder sig = new StringBuilder(key.startsWith("done") ? Users.active(c) : "");
         for (Media m : items) sig.append('|').append(m.skey).append(':').append(m.id).append(':').append(Math.round(m.progress * 50)).append(':').append(m.myRate).append(':').append(m.poster).append(':').append(m.backdrop).append(':').append(m.subtitle).append(m.isNew).append(m.isNext);
         if (sig.toString().equals(signatures.get(key)) && (items.isEmpty() || shelves.containsKey(key))) return;
         signatures.put(key, sig.toString());
@@ -344,6 +352,14 @@ public final class MyListScreen implements Screen {
     }
 
     @Override public void onNewEpisodes() { reload(); }
+
+    /** As fileiras da pessoa anterior somem na hora; voltam já com as da nova. */
+    @Override
+    public void onUserChanged() {
+        content.animate().cancel();
+        content.setAlpha(0f);
+        reload();
+    }
 
     @Override public void onListsChanged() { reload(); }
 

@@ -73,7 +73,7 @@ public final class PlayerActivity extends Activity {
     public static final String EXTRA_MODE = "mode", EXTRA_CID = "cid", EXTRA_ID = "id",
             EXTRA_URL = "url", EXTRA_TITLE = "title", EXTRA_SUB = "sub", EXTRA_KEY = "skey",
             EXTRA_KIND = "kind", EXTRA_POSTER = "poster", EXTRA_RESUME = "resume", EXTRA_SERIES = "series",
-            EXTRA_SERIES_TITLE = "series_title", EXTRA_START = "start_ms", EXTRA_CAST_KIND = "cast_kind", EXTRA_CAST_ID = "cast_id";
+            EXTRA_SERIES_TITLE = "series_title", EXTRA_START = "start_ms", EXTRA_CAST_KIND = "cast_kind", EXTRA_CAST_ID = "cast_id", EXTRA_USER = "user";
     private static final long HIDE_MS = 4000; // barra de progresso some em até 4 s
     private static final long PANEL_MS = 5000; // Áudio e legendas fecha sozinho se nada for escolhido
 
@@ -155,11 +155,15 @@ public final class PlayerActivity extends Activity {
     /** Posição pedida pelo iPad (ms; -1 = nenhuma): toca dali sem perguntar "Retomar?". */
     private long castStartMs = -1;
     private String castKind, castId;
+    /** De quem é o que está tocando: quem abriu na TV ou quem mandou do celular ("" = ninguém daqui: não guarda o ponto). */
+    private String owner;
     private boolean started;
 
     private void load(Intent i) {
         castStartMs = i.getLongExtra(EXTRA_START, -1);
         castKind = i.getStringExtra(EXTRA_CAST_KIND);
+        owner = i.getStringExtra(EXTRA_USER);
+        if (owner == null) owner = com.lumen.play.data.Users.active(this);
         castId = i.getStringExtra(EXTRA_CAST_ID);
         resumeAsked = castStartMs >= 0;
         liveMode = "live".equals(i.getStringExtra(EXTRA_MODE));
@@ -525,7 +529,7 @@ public final class PlayerActivity extends Activity {
         showInfo();
         loadEpg(m);
         // "Vistos recentemente" da TV ao Vivo (e "Limpar histórico · Canais" em Ajustes).
-        if (m.skey != null) Bg.run(() -> Db.get(this).saveHistory(m.skey, Db.LIVE, m.title, null, m.poster, m.url, 0, 0));
+        if (m.skey != null) Bg.run(com.lumen.play.data.Users.as(owner, () -> Db.get(this).saveHistory(m.skey, Db.LIVE, m.title, null, m.poster, m.url, 0, 0)));
     }
 
     private void zap(int dir) { playIndex(index + dir); }
@@ -836,7 +840,7 @@ public final class PlayerActivity extends Activity {
         nextEp = null;
         nextOffered = false;
         resumeAsked = true;
-        long resume = Db.get(this).resumePos(m.skey);
+        long resume = resumeOf(m.skey);
         start(m, resume > 0 ? resume : 0);
         bindInfo(m);
         showInfo();
@@ -1475,15 +1479,23 @@ public final class PlayerActivity extends Activity {
 
     private boolean infoVisible() { return infoBar.getAlpha() > 0.5f; }
 
+    /** Onde a dona do que está tocando parou. */
+    private long resumeOf(String skey) {
+        long[] r = new long[1];
+        com.lumen.play.data.Users.as(owner, () -> r[0] = Db.get(this).resumePos(skey)).run();
+        return r[0];
+    }
+
     private void saveProgress(boolean ended) {
         if (liveMode || player == null || current == null || current.skey == null) return;
         long dur = player.getDuration(), pos = ended ? dur : player.getCurrentPosition();
         if (dur <= 0) return;
         final Media m = current;
-        Bg.run(() -> {
-            Db.get(this).saveHistory(m.skey, vodKind, m.title, m.subtitle, vodPoster, m.url, pos, dur);
-            if (Db.EPISODE.equals(vodKind)) com.lumen.play.util.EpDur.learned(this, m.skey, dur);
-        });
+        final String kind = vodKind, poster = vodPoster; // um título novo pode entrar antes de gravar
+        Bg.run(com.lumen.play.data.Users.as(owner, () -> {
+            Db.get(this).saveHistory(m.skey, kind, m.title, m.subtitle, poster, m.url, pos, dur);
+            if (Db.EPISODE.equals(kind)) com.lumen.play.util.EpDur.learned(this, m.skey, dur);
+        }));
     }
 
     // ---------- toque (celular/tablet) ----------
@@ -1843,7 +1855,7 @@ public final class PlayerActivity extends Activity {
                 showInfo();
                 return;
             }
-            long resume = current.skey == null ? 0 : Db.get(this).resumePos(current.skey);
+            long resume = current.skey == null ? 0 : resumeOf(current.skey);
             if (player != null && player.getCurrentPosition() > 0) resume = player.getCurrentPosition();
             bindInfo(current);
             if (resume > 0 && !resumeAsked) {

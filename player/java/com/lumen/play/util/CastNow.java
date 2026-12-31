@@ -35,6 +35,8 @@ public final class CastNow {
 
     /** Título mandado por este celular (null = só assumiu o controle: o ponto é de quem está vendo na TV). */
     private static Media sent;
+    /** Quem mandou: o ponto é dessa pessoa, mesmo que troquem aqui depois. */
+    private static String owner;
     private static long sentAt, savedAt;
     private static boolean seen;
 
@@ -53,8 +55,9 @@ public final class CastNow {
     }
 
     /** Título mandado agora para a TV. */
-    public static void sent(Media m) {
+    public static void sent(Context c, Media m) {
         sent = m;
+        owner = com.lumen.play.data.Users.active(c);
         sentAt = savedAt = SystemClock.elapsedRealtime();
         seen = false;
         set(null, "", false);
@@ -112,7 +115,7 @@ public final class CastNow {
         savedAt = now;
         final Context app = c.getApplicationContext();
         final String url = m.url != null && m.url.startsWith("file:") ? null : m.url;
-        Bg.run(() -> Db.get(app).saveHistory(k, k.startsWith("x:episode:") ? Db.EPISODE : Db.VOD, m.title, m.subtitle, m.poster, url, pos, dur));
+        Bg.run(com.lumen.play.data.Users.as(owner, () -> Db.get(app).saveHistory(k, k.startsWith("x:episode:") ? Db.EPISODE : Db.VOD, m.title, m.subtitle, m.poster, url, pos, dur)));
     }
 
     private static void set(JSONObject s, String k, boolean p) {

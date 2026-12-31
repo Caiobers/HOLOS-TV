@@ -336,6 +336,12 @@ public final class CastScreen implements Screen {
             fail("Este item não pode ser transmitido (só listas Xtream).");
             return;
         }
+        try {
+            // A TV guarda o ponto para esta pessoa, e não para quem está ativo nela.
+            body.put("person", new JSONObject().put("name", com.lumen.play.data.Users.name(c, com.lumen.play.data.Users.active(c))));
+        } catch (org.json.JSONException ignored) {
+            // sem o nome a TV usa quem está ativo nela, como antes
+        }
         final Media what = m;
         busy = id(tv);
         rows();
@@ -356,7 +362,7 @@ public final class CastScreen implements Screen {
                 }
                 CastClient.current = tv;
                 CastClient.lastPoster = what.poster;
-                CastNow.sent(what);
+                CastNow.sent(c, what);
                 CastNotice.start(c, what.title);
                 m = null; // daqui em diante é só o controle
                 if (!shown) return;

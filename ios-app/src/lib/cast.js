@@ -3,6 +3,7 @@ import { isTouch } from './device.js';
 import { VlcPlayer, isNativeAndroid, isNativeIOS } from './player.js';
 import { castable, downloadKey, getDownload, localUrl } from './downloads.js';
 import { peekInfo, storedInfo } from './infocache.js';
+import { castPerson } from './lansync.js';
 import { castLook, followTv, nowKey, onNow, tvLook } from './castlook.js';
 
 /**
@@ -39,11 +40,16 @@ export const canCast = () => isNativeIOS() || (isNativeAndroid() && isTouch);
 
 let wired = false;
 let onProgress = null;
+let personNow = () => null;
 let lastSave = 0;
 
-/** Liga os eventos (uma vez). saveProgress(meta, {position, duration}) guarda o Continuar Assistindo. */
-export async function initCast(saveProgress) {
+/**
+ * Liga os eventos (uma vez). saveProgress(meta, {position, duration}, pessoa) guarda o Continuar Assistindo de quem mandou
+ * o título; person() diz quem está na tela.
+ */
+export async function initCast(saveProgress, person = () => null) {
   onProgress = saveProgress;
+  personNow = person;
   if (wired || !canCast()) return;
   wired = true;
   try {
@@ -74,7 +80,7 @@ function save(force, st) {
   lastSave = now;
   const position = st.position != null ? st.position : state.status && state.status.position;
   const duration = st.duration || (state.status && state.status.duration) || 0;
-  if (position > 5) onProgress(s.meta, { position, duration, ended: !!st.ended });
+  if (position > 5) onProgress(s.meta, { position, duration, ended: !!st.ended }, s.who);
 }
 
 /** Abre o card "Transmitir para". req: { sources, title, startAt, live, meta, local } (local = tocar no iPad). */
@@ -137,6 +143,7 @@ export const setCompatOffer = (fn) => (compatOffer = fn);
 
 /** Começa a transmitir req para o aparelho device ({id, name, kind}). */
 export async function castTo(device, req, api) {
+  const who = personNow();
   let url = req.sources[0];
   let src = url;
   if (device.kind === 'cast' && !req.live && !castable(src)) {
@@ -175,13 +182,13 @@ export async function castTo(device, req, api) {
     image: req.poster || (req.meta && req.meta.img) || '',
     startAt: req.live ? 0 : req.startAt || 0,
     live: !!req.live,
-    holos: holosBody(req),
+    holos: { ...holosBody(req), ...castPerson(who) },
   });
   lastSave = Date.now();
   const m = req.meta || {};
   const type = m.type === 'series' ? 'series' : 'movie';
   const look = castLook(req, peekInfo(type, m.id));
-  const session = { device, ...look, meta: req.meta, live: !!req.live, at: Date.now() };
+  const session = { device, ...look, meta: req.meta, who: who ? who.id : '', live: !!req.live, at: Date.now() };
   // Ficha ainda não carregada nesta abertura do app: a guardada no aparelho completa a imagem, o ano e o gênero.
   if (!req.live && m.id && !peekInfo(type, m.id))
     storedInfo(type, m.id).then((i) => {

@@ -939,6 +939,7 @@ public final class Db extends SQLiteOpenHelper {
     }
 
     public void saveHistory(String skey, String kind, String name, String sub, String logo, String url, long pos, long dur) {
+        if (u().isEmpty()) return; // mandado por alguém que não existe nesta TV: o celular guarda o dele
         ContentValues v = new ContentValues();
         v.put("usr", u());
         v.put("skey", skey);
@@ -966,7 +967,8 @@ public final class Db extends SQLiteOpenHelper {
             db.insertWithOnConflict("seen", null, sv, SQLiteDatabase.CONFLICT_IGNORE);
         }
         if (app != null && (VOD.equals(kind) || EPISODE.equals(kind))) {
-            com.lumen.play.util.WatchNext.publish(app, u(), skey, EPISODE.equals(kind), name, sub, logo, pos, dur);
+            // Tela inicial da TV: só de quem está na tela.
+            if (u().equals(Users.onScreen(app))) com.lumen.play.util.WatchNext.publish(app, u(), skey, EPISODE.equals(kind), name, sub, logo, pos, dur);
             com.lumen.play.util.ContinueProvider.changed(app);
         }
     }

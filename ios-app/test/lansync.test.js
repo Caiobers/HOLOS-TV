@@ -76,3 +76,10 @@ test('TV fora do ar: a última vez que deu certo continua guardada', async () =>
   assert.equal(L.lastSync(L.lanState().tvs), last);
   assert.equal(L.lastSync({}), 0);
 });
+
+test('título mandado para a TV leva a pessoa e o par dela em cada TV', async () => {
+  const { castPerson, tvUserFor } = await import('../src/lib/lansync.js');
+  assert.deepEqual(castPerson(null), {});
+  assert.equal(castPerson({ id: 'caio', name: 'Caio' }).person.name, 'Caio');
+  assert.equal(tvUserFor({ people: [{ id: 'u1', name: 'caio' }], map: {} }, { id: 'caio', name: 'Caio' }), 'u1');
+});

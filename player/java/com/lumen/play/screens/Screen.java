@@ -45,7 +45,9 @@ public interface Screen {
         PinScreen askPin(String title, String subtitle, PinScreen.Listener l);
         /** Fecha a janela sobreposta (PIN, série…). */
         void closePopup();
-        /** Recarrega todas as abas (troca de pessoa, controle parental). */
+        /** Outra pessoa assistindo: cada aba mostra só o que é dela. */
+        void userChanged();
+        /** Recarrega todas as abas (controle parental, conta). */
         void refreshAll();
         /** Lista, histórico, joinhas ou capas mudaram, o catálogo não: cada aba atualiza só o que mudou. */
         void refreshLists();
@@ -72,6 +74,9 @@ public interface Screen {
 
     /** O catálogo mudou (sincronização terminou ou lista trocada). */
     default void onCatalogChanged() {}
+
+    /** Trocaram de pessoa (o catálogo é o mesmo): nada da anterior pode continuar na tela. */
+    default void onUserChanged() { onCatalogChanged(); }
 
     /** Lista, histórico, joinhas ou capas da pessoa mudaram (sincronização com o iPhone/iPad): sem redesenhar o resto. */
     default void onListsChanged() {}

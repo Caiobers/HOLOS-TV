@@ -495,7 +495,7 @@ public final class LanSync {
     static int apply(Context c, Db db, String usr, JSONObject mine, JSONObject doc) throws Exception {
         int changes = 0, arts = 0;
         SQLiteDatabase w = db.getWritableDatabase();
-        boolean active = usr.equals(Users.active(c));
+        boolean active = usr.equals(Users.onScreen(c));
         java.util.List<String[]> unpublish = new java.util.ArrayList<>();
         java.util.List<Object[]> publish = new java.util.ArrayList<>();
         w.beginTransaction();

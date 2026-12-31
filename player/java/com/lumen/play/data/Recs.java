@@ -447,7 +447,8 @@ public final class Recs {
     public static void refresh(Context ctx, Runnable changed) {
         final Context c = ctx.getApplicationContext();
         if (Prefs.tmdbKey(c).isEmpty() || !running.compareAndSet(false, true)) return;
-        Bg.thread(() -> {
+        final String me = Users.active(c);
+        Bg.thread(Users.pin(() -> {
             boolean any = false;
             try {
                 any = update(c, () -> Bg.ui(changed));
@@ -457,8 +458,10 @@ public final class Recs {
             } finally {
                 running.set(false);
             }
-            if (any) Bg.ui(changed);
-        });
+            // Trocaram de pessoa no meio: a fileira da nova ainda não foi conferida.
+            if (!me.equals(Users.onScreen(c))) Bg.ui(() -> refresh(c, changed));
+            else if (any) Bg.ui(changed);
+        }));
     }
 
     /** O trabalho de {@link #refresh} (fora da thread principal). partial avisa quando já há uma fileira pelo que está guardado. */

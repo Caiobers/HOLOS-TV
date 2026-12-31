@@ -303,6 +303,7 @@ public final class CastServer {
         } else {
             return err("tipo desconhecido");
         }
+        i.putExtra(PlayerActivity.EXTRA_USER, com.lumen.play.data.Users.from(app, r.optJSONObject("person"), LanSync.tvId(app)));
         i.putExtra(PlayerActivity.EXTRA_CAST_KIND, kind).putExtra(PlayerActivity.EXTRA_CAST_ID, id);
         i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
         final Intent fi = i;

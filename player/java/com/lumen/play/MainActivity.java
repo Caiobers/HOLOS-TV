@@ -138,6 +138,13 @@ public final class MainActivity extends Activity implements Screen.Host, NavBar.
     public void closePopup() { closeOverlay(); }
 
     @Override
+    public void userChanged() {
+        refreshNavUser();
+        for (Screen s : screens) if (s != null) s.onUserChanged();
+        checkNewEpisodes();
+    }
+
+    @Override
     public void refreshAll() {
         refreshNavUser();
         for (Screen s : screens) if (s != null) s.onCatalogChanged();
@@ -175,9 +182,9 @@ public final class MainActivity extends Activity implements Screen.Host, NavBar.
         showOverlay(new WhoScreen(this, id -> {
             boolean changed = !id.equals(Users.active(this));
             Users.setActive(this, id);
-            refreshNavUser();
             closeOverlay();
-            if (changed) for (Screen s : screens) if (s != null) s.onCatalogChanged();
+            if (changed) userChanged();
+            else refreshNavUser();
             hint("Olá, " + Users.name(this, id) + "!");
         }));
         whoExits = exitOnBack;
@@ -210,7 +217,7 @@ public final class MainActivity extends Activity implements Screen.Host, NavBar.
         if (key == null) return;
         if (usr != null && Users.all(this).contains(usr) && !usr.equals(Users.active(this))) {
             Users.setActive(this, usr);
-            refreshAll();
+            userChanged();
         }
         closeOverlay();
         Bg.run(() -> {

@@ -41,9 +41,10 @@ public final class Bg {
         t.start();
     }
 
-    public static void run(Runnable r) { EX.execute(r); }
+    /** O trabalho todo vale para quem está assistindo agora ({@link com.lumen.play.data.Users#pin}). */
+    public static void run(Runnable r) { EX.execute(com.lumen.play.data.Users.pin(r)); }
 
-    public static void net(Runnable r) { NET.execute(r); }
+    public static void net(Runnable r) { NET.execute(com.lumen.play.data.Users.pin(r)); }
 
     /** Capa que já está no disco: ler e decodificar. */
     public static void art(Runnable r) { ART.execute(r); }

@@ -524,6 +524,7 @@ public final class LiveScreen implements Screen {
 
     private void load() {
         loaded = true;
+        final String me = com.lumen.play.data.Users.active(c);
         Bg.run(() -> {
             Db db = Db.get(c);
             List<String[]> list = new ArrayList<>();
@@ -550,6 +551,7 @@ public final class LiveScreen implements Screen {
             }
             int total = db.count(Db.LIVE);
             Bg.ui(() -> {
+                if (!me.equals(com.lumen.play.data.Users.active(c))) return; // da pessoa anterior: a leitura da nova já foi pedida
                 favCats.clear();
                 favCats.addAll(fc);
                 favs.clear();
@@ -578,13 +580,13 @@ public final class LiveScreen implements Screen {
     }
 
     private void loadChannels() {
-        final String cid = currentCid;
+        final String cid = currentCid, me = com.lumen.play.data.Users.active(c);
         bindCatBtn();
         Bg.run(() -> {
             Cursor cu = Db.get(c).liveItems(cid, query);
             cu.getCount(); // executa a consulta fora da thread principal
             Bg.ui(() -> {
-                if (!cid.equals(currentCid)) {
+                if (!me.equals(com.lumen.play.data.Users.active(c)) || !cid.equals(currentCid)) {
                     cu.close();
                     return;
                 }
@@ -1009,9 +1011,11 @@ public final class LiveScreen implements Screen {
     @Override
     public void onListsChanged() {
         if (!loaded) return;
+        final String me = com.lumen.play.data.Users.active(c);
         Bg.run(() -> {
             Set<String> f = Db.get(c).favKeys(Db.LIVE);
             Bg.ui(() -> {
+                if (!me.equals(com.lumen.play.data.Users.active(c))) return;
                 if (!shown && Db.CAT_RECENT.equals(currentCid)) loaded = false;
                 if (f.equals(favs)) return;
                 favs.clear();

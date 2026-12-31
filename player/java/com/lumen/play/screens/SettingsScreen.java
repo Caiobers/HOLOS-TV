@@ -436,7 +436,7 @@ public final class SettingsScreen implements Screen {
                 if (id.equals(Users.active(c))) return;
                 Users.setActive(c, id);
                 host.hint("Agora é " + Users.name(c, id) + " assistindo.");
-                host.refreshAll();
+                host.userChanged();
             });
             b.setOnLongClickListener(v -> {
                 personMenu(id);

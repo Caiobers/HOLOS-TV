@@ -260,7 +260,7 @@ public final class HomeScreen implements Screen {
             return;
         }
         loading = true;
-        final String draw = Hero.seed() + "|" + com.lumen.play.data.Users.active(c);
+        final String me = com.lumen.play.data.Users.active(c), draw = Hero.seed() + "|" + me;
         final String keep = draw.equals(drawn) && !featured.isEmpty() ? featured.get(heroIndex).skey : null;
         Bg.run(() -> {
             Db db = Db.get(c);
@@ -308,6 +308,13 @@ public final class HomeScreen implements Screen {
             for (Media m : feat) if (db.isFav(m.skey)) mine.add(m.skey);
             Bg.ui(() -> {
                 loading = false;
+                if (!me.equals(com.lumen.play.data.Users.active(c))) {
+                    // Trocaram de pessoa no meio da leitura: isto é da anterior.
+                    again = false;
+                    reload();
+                    return;
+                }
+                content.animate().alpha(1f).setDuration(com.lumen.play.design.Theme.DUR);
                 myList.clear();
                 myList.addAll(mine);
                 real = !(cw.isEmpty() && fchans.isEmpty() && others.isEmpty() && recent.isEmpty() && ser.isEmpty());
@@ -631,6 +638,15 @@ public final class HomeScreen implements Screen {
     private static void paint(android.widget.ImageView target, android.graphics.Bitmap b) {
         target.setImageBitmap(b);
         target.setBackground(null);
+    }
+
+    /** As fileiras da pessoa anterior somem na hora; voltam já com as da nova. */
+    @Override
+    public void onUserChanged() {
+        if (!Store.configured(c)) return;
+        content.animate().cancel();
+        content.setAlpha(0f);
+        reload();
     }
 
     /** Só o que mudou é refeito: as fileiras com o mesmo conteúdo ficam como estão. */

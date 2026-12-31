@@ -411,6 +411,17 @@ export function tvUserFor(tv, person) {
   return m ? m.id : null;
 }
 
+/**
+ * De quem é o título mandado para a TV: ela guarda o ponto no histórico dessa pessoa, e não no de quem está ativo lá.
+ * users: par em cada TV pareada ('' = nenhum); em TV não pareada vale o nome.
+ */
+export function castPerson(p) {
+  if (!p) return {};
+  const users = {};
+  for (const [tvId, tv] of Object.entries(state.tvs)) if (!isPeer(tv)) users[tvId] = tvUserFor(tv, p) || '';
+  return { person: { name: p.name, users } };
+}
+
 /** Outro iPhone ou iPad (e não uma TV). */
 export const isPeer = (tv) => !!tv && tv.kind === 'ios';
 /** As mensagens da rede dizem sempre "TV": com outro iPhone/iPad, mostra o nome dele. */
