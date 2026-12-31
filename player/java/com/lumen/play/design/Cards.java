@@ -24,6 +24,8 @@ public final class Cards {
     /** Container vertical (card + legenda). O card focável fica em getChildAt(0). */
     public static final class Slot extends LinearLayout {
         public final FocusCard card;
+        /** Capa do card, quando ele tem uma (a fileira decide quando carregar e quando soltar). */
+        Cover cover;
 
         Slot(Context c, FocusCard card) {
             super(c);
@@ -43,7 +45,8 @@ public final class Cards {
         FocusCard card = new FocusCard(c, Theme.R_POSTER);
         card.focusScale = Theme.SCALE_POSTER;
         card.setContentDescription(m.title);
-        card.setArt(art(c, card, new Art(Art.POSTER, m.seed, m.title), m.poster, POSTER_W, POSTER_H, true, hq));
+        Cover cover = art(c, card, new Art(Art.POSTER, m.seed, m.title), m.poster, POSTER_W, POSTER_H, true, hq);
+        card.setArt(cover);
         if (m.myRate != 0) {
             // Selo da avaliação da pessoa (joinha) no canto do pôster.
             android.widget.TextView b = new android.widget.TextView(c);
@@ -60,6 +63,7 @@ public final class Cards {
         if (m.isNew) card.addView(newBadge(c), newLp());
 
         Slot s = new Slot(c, card);
+        s.cover = cover;
         s.addView(card, new LinearLayout.LayoutParams(Theme.dp(POSTER_W), Theme.dp(POSTER_H)));
         // tvOS: o título aparece sob o pôster só quando ele está em foco.
         TextView cap = Theme.text(c, m.title, Theme.T_CAPTION + 0.5f, Theme.TEXT, Theme.SEMI);
@@ -79,7 +83,8 @@ public final class Cards {
         FocusCard card = new FocusCard(c, Theme.R_CARD);
         // Sem imagem larga: a capa em pé aparece inteira sobre a arte do card, em vez de cortada numa faixa.
         boolean hasWide = m.backdrop != null && !Images.portrait(m.backdrop);
-        card.setArt(art(c, card, new Art(Art.STILL, m.seed, null), hasWide ? m.backdrop : m.poster, WIDE_W, WIDE_H, hasWide));
+        Cover cover = art(c, card, new Art(Art.STILL, m.seed, null), hasWide ? m.backdrop : m.poster, WIDE_W, WIDE_H, hasWide, false);
+        card.setArt(cover);
 
         View shade = new View(c);
         shade.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
@@ -101,20 +106,17 @@ public final class Cards {
 
         if (m.progress > 0) card.addView(progress(c, m.progress, 3), progressLp(14, 9));
         if (m.progress > 0 || m.isNext) {
-            TextView left = Theme.text(c, m.progress > 0 ? "Restam " + duration(m.remainingMin) : "Próximo episódio", Theme.T_MICRO, Theme.TEXT2, Theme.MED);
+            // Discreto: texto menor e vidro bem leve, sem competir com a capa. Na TV agora: "Assistindo agora".
+            NowBadge left = new NowBadge(c, m.progress > 0 ? "Restam " + duration(m.remainingMin) : "Próximo episódio", m.skey);
             FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(-2, -2, Gravity.TOP | Gravity.END);
             lp.setMargins(0, Theme.dp(10), Theme.dp(10), 0);
-            // Discreto: texto menor e vidro bem leve, sem competir com a capa.
-            left.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, Theme.T_MICRO - 0.5f);
-            left.setAlpha(0.85f);
-            left.setPadding(Theme.dp(7), Theme.dp(3), Theme.dp(7), Theme.dp(3));
-            left.setBackground(Theme.glass(0x66101014, 0x14FFFFFF, Theme.R_PILL));
             card.addView(left, lp);
         }
         if (m.isNew) card.addView(newBadge(c), newLp());
         card.setContentDescription(m.title);
 
         Slot s = new Slot(c, card);
+        s.cover = cover;
         s.addView(card, new LinearLayout.LayoutParams(Theme.dp(WIDE_W), Theme.dp(WIDE_H)));
         return s;
     }
@@ -141,10 +143,7 @@ public final class Cards {
         FrameLayout.LayoutParams llp = new FrameLayout.LayoutParams(-1, -1);
         llp.setMargins(Theme.dp(20), Theme.dp(24), Theme.dp(20), Theme.dp(22));
         if (m.poster != null && !m.poster.isEmpty()) {
-            final String url = m.poster;
-            logo.setTag(url);
-            Images.get(c, url, Theme.dp(CHANNEL_W - 40), Theme.dp(CHANNEL_H - 44), b -> {
-                if (b == null || !url.equals(logo.getTag())) return;
+            Images.into(logo, m.poster, Theme.dp(CHANNEL_W - 40), Theme.dp(CHANNEL_H - 44), false, b -> {
                 logo.setImageBitmap(b);
                 fill.setVisibility(View.GONE);
                 name.setVisibility(View.GONE);
@@ -248,52 +247,132 @@ public final class Cards {
      * Camada de arte do card: a arte gerada fica embaixo (placeholder instantâneo) e a capa real,
      * se houver, entra por cima com fade quando termina de baixar.
      */
-    public static View art(Context c, FrameLayout card, Art placeholder, String url, int wDp, int hDp, boolean crop) {
-        return art(c, card, placeholder, url, wDp, hDp, crop, false);
-    }
-
-    public static View art(Context c, FrameLayout card, Art placeholder, String url, int wDp, int hDp, boolean crop, boolean hq) {
-        FrameLayout layer = new FrameLayout(c);
-        layer.setBackground(placeholder);
-        if (url != null && !url.isEmpty()) {
-            final boolean wideBox = wDp > hDp;
-            ImageView iv = new ImageView(c) {
-                private boolean topCrop;
-
-                @Override
-                public void setImageDrawable(android.graphics.drawable.Drawable d) {
-                    // Capa em pé num card largo: preenche a moldura inteira, recortada perto do topo
-                    // (onde ficam o nome e os rostos), em vez de cortar uma faixa do meio.
-                    topCrop = wideBox && d != null && d.getIntrinsicHeight() > d.getIntrinsicWidth();
-                    setScaleType(topCrop ? ImageView.ScaleType.MATRIX
-                            : crop ? ImageView.ScaleType.CENTER_CROP : ImageView.ScaleType.FIT_CENTER);
-                    super.setImageDrawable(d);
-                    fit();
-                }
-
-                @Override
-                protected void onSizeChanged(int w, int h, int ow, int oh) {
-                    super.onSizeChanged(w, h, ow, oh);
-                    fit();
-                }
-
-                private void fit() {
-                    android.graphics.drawable.Drawable d = getDrawable();
-                    if (!topCrop || d == null || getWidth() == 0) return;
-                    float sc = (float) getWidth() / d.getIntrinsicWidth();
-                    float extra = d.getIntrinsicHeight() * sc - getHeight();
-                    android.graphics.Matrix mx = new android.graphics.Matrix();
-                    mx.setScale(sc, sc);
-                    mx.postTranslate(0, -Math.max(0f, extra) * 0.12f);
-                    setImageMatrix(mx);
-                }
-            };
-            iv.setScaleType(crop ? ImageView.ScaleType.CENTER_CROP : ImageView.ScaleType.FIT_CENTER);
-            layer.addView(iv, new FrameLayout.LayoutParams(-1, -1));
-            Images.load(iv, url, Theme.dp(wDp), Theme.dp(hDp), hq);
-        }
+    static Cover art(Context c, FrameLayout card, Art placeholder, String url, int wDp, int hDp, boolean crop, boolean hq) {
+        Cover layer = new Cover(c, placeholder, url, wDp, hDp, crop, hq);
         card.addView(layer, 0, new FrameLayout.LayoutParams(-1, -1));
         return layer;
+    }
+
+    /**
+     * Arte de um card. A capa carrega quando o card entra na tela ou, dentro de uma fileira ({@link Shelf}), quando ela
+     * chega perto. Coberta pela capa, a arte gerada deixa de ser desenhada.
+     */
+    public static final class Cover extends FrameLayout {
+        private final ImageView iv;
+        private final int w, h;
+        private final boolean crop, hq;
+        private Art placeholder;
+        private String url;
+        /** Quem criou cuida da hora de carregar. */
+        boolean managed;
+        private boolean on, quiet;
+
+        Cover(Context c, Art placeholder, String url, int wDp, int hDp, boolean crop, boolean hq) {
+            super(c);
+            this.placeholder = placeholder;
+            this.url = url;
+            this.crop = crop;
+            this.hq = hq;
+            w = Theme.dp(wDp);
+            h = Theme.dp(hDp);
+            iv = new Fit(c, wDp > hDp, crop);
+            addView(iv, new FrameLayout.LayoutParams(-1, -1));
+            setBackground(placeholder);
+        }
+
+        /** Célula de grade reciclada: passa a mostrar outro título. */
+        public void bind(Art placeholder, String url) {
+            managed = true;
+            this.placeholder = placeholder;
+            this.url = url;
+            setBackground(placeholder);
+            on = false;
+            show(true);
+        }
+
+        void show(boolean yes) {
+            if (yes == on) return;
+            on = yes;
+            if (!yes) setBackground(placeholder);
+            Images.load(iv, yes ? url : null, w, h, hq, b -> {
+                // Imagem com transparência ou que não cobre o card inteiro: a arte continua embaixo.
+                boolean full = crop || w > h && b.getHeight() > b.getWidth();
+                if (on && full && !b.hasAlpha()) setBackground(null);
+            });
+        }
+
+        @Override
+        protected void onAttachedToWindow() {
+            super.onAttachedToWindow();
+            if (!managed) show(true);
+        }
+
+        /** O tamanho é sempre o do card: trocar a arte não pede para medir a tela inteira de novo. */
+        @Override
+        public void setBackground(android.graphics.drawable.Drawable d) {
+            quiet = true;
+            super.setBackground(d);
+            quiet = false;
+        }
+
+        @Override
+        public void requestLayout() { if (!quiet) super.requestLayout(); }
+    }
+
+    /** Capa de pôster para células de grade (o conteúdo vem em {@link Cover#bind}). */
+    public static Cover posterCover(Context c) {
+        Cover v = new Cover(c, null, null, POSTER_W, POSTER_H, true, false);
+        v.managed = true;
+        return v;
+    }
+
+    /** Imagem de tamanho fixo que preenche o espaço dela sem fazer a tela ser medida de novo a cada troca. */
+    public static ImageView still(Context c) { return new Fit(c, false, true); }
+
+    /** Imagem que preenche o card; capa em pé num card largo é recortada perto do topo. */
+    private static final class Fit extends ImageView {
+        private final boolean wideBox, crop;
+        private boolean topCrop, quiet;
+
+        Fit(Context c, boolean wideBox, boolean crop) {
+            super(c);
+            this.wideBox = wideBox;
+            this.crop = crop;
+            setScaleType(crop ? ImageView.ScaleType.CENTER_CROP : ImageView.ScaleType.FIT_CENTER);
+        }
+
+        @Override
+        public void setImageDrawable(android.graphics.drawable.Drawable d) {
+            // Capa em pé num card largo: preenche a moldura inteira, recortada perto do topo
+            // (onde ficam o nome e os rostos), em vez de cortar uma faixa do meio.
+            quiet = true;
+            topCrop = wideBox && d != null && d.getIntrinsicHeight() > d.getIntrinsicWidth();
+            setScaleType(topCrop ? ImageView.ScaleType.MATRIX
+                    : crop ? ImageView.ScaleType.CENTER_CROP : ImageView.ScaleType.FIT_CENTER);
+            super.setImageDrawable(d);
+            quiet = false;
+            fit();
+        }
+
+        @Override
+        public void requestLayout() { if (!quiet) super.requestLayout(); }
+
+        @Override
+        protected void onSizeChanged(int w, int h, int ow, int oh) {
+            super.onSizeChanged(w, h, ow, oh);
+            fit();
+        }
+
+        private void fit() {
+            android.graphics.drawable.Drawable d = getDrawable();
+            if (!topCrop || d == null || getWidth() == 0) return;
+            float sc = (float) getWidth() / d.getIntrinsicWidth();
+            float extra = d.getIntrinsicHeight() * sc - getHeight();
+            android.graphics.Matrix mx = new android.graphics.Matrix();
+            mx.setScale(sc, sc);
+            mx.postTranslate(0, -Math.max(0f, extra) * 0.12f);
+            setImageMatrix(mx);
+        }
     }
 
     /** Barra de progresso fina em pílula (trilho translúcido + preenchimento branco), desenhada direto no canvas. */

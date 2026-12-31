@@ -13,6 +13,12 @@ test('nomes de verdade ficam inteiros', () => {
   for (const n of ['Cinema Paradiso', 'Cinema', 'O Legendado', 'Dublado', 'Identidade Nacional', 'Noite no Cinema', '1984', '1984 (1956)', '(1984)', 'Blade Runner 2049', '2012', '(500) Dias com Ela (2009)', 'Duna (Parte 2)', 'Duna [Versão Estendida]', 'Era Uma Vez... [D]o', 'Dual', '4K', 'E.T.', '[REC]', 'Plano B'])
     assert.deepEqual([T(n), parseTitle(n).tags], [n, []], n);
 });
+test('avisos do servidor entre parênteses saem do título', () => {
+  for (const n of ['Duna (Lançamento)', 'Duna [LANÇAMENTO]', 'Duna (Lancamento) 4K', 'Duna (Hybrid)', 'Duna [4K Hybrid]', '(Lançamento) Duna']) assert.equal(T(n), 'Duna', n);
+  assert.equal(T('Duna (2021) (Lançamento) (Hybrid)'), 'Duna (2021)');
+  for (const n of ['Lançamento', 'O Lançamento', 'Hybrid', 'Hybrid Theory', 'Duna (O Lançamento do Livro)']) assert.equal(T(n), n);
+  assert.deepEqual([parseTitle('Duna (Lançamento)').tags, parseTitle('Duna (Hybrid)').tags], [[], ['Hybrid']]);
+});
 test('junta só título e ano iguais', () => {
   const g = (...n) => groupTitles(n.map((name) => ({ name }))).map((x) => x.map((i) => i.name));
   assert.deepEqual(g('Duna (1984)', 'Duna (2021)', 'Duna (2021) [L]', 'Duna 4K'), [['Duna (1984)'], ['Duna (2021)', 'Duna (2021) [L]'], ['Duna 4K']]);

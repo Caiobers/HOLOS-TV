@@ -38,13 +38,14 @@ public final class MyListScreen implements Screen {
     private final FrameLayout root;
     private final Page page;
     private final LinearLayout content;
+    private final com.lumen.play.design.Rows rows;
     private final TextView title, subtitle;
     private final LinearLayout empty;
     private final TextView emptyBody;
     private final GlassButton emptyBtn;
     private final Map<String, Shelf> shelves = new HashMap<>();
     private final Map<String, String> signatures = new HashMap<>();
-    private boolean loading, shown;
+    private boolean loading, again, shown;
 
     public MyListScreen(Context ctx, Host host) {
         this.c = ctx;
@@ -58,6 +59,7 @@ public final class MyListScreen implements Screen {
         content.setClipChildren(false);
         content.setClipToPadding(false);
         content.setPadding(0, Theme.dp(100), 0, Math.round(c.getResources().getDisplayMetrics().heightPixels * 0.5f));
+        rows = new com.lumen.play.design.Rows(content);
         page.addView(content, new ViewGroup.LayoutParams(-1, -2));
         root.addView(page, new FrameLayout.LayoutParams(-1, -1));
 
@@ -98,9 +100,12 @@ public final class MyListScreen implements Screen {
     }
 
     private void reload() {
-        if (loading) return;
+        if (loading) {
+            again = true; // algo mudou no meio da leitura: lê de novo ao terminar
+            return;
+        }
         loading = true;
-        final String who = Users.name(c, Users.active(c));
+        final String me = Users.active(c), who = Users.name(c, me);
         Bg.run(() -> {
             Db db = Db.get(c);
             List<Media> cw = db.continueWatching(20);
@@ -116,6 +121,13 @@ public final class MyListScreen implements Screen {
             for (Media m : done) (m.kind == Media.SERIES ? doneSer : doneVod).add(m);
             Bg.ui(() -> {
                 loading = false;
+                if (!me.equals(Users.active(c))) {
+                    // Trocaram de pessoa no meio da leitura: isto é da anterior.
+                    again = false;
+                    reload();
+                    return;
+                }
+                content.animate().alpha(1f).setDuration(com.lumen.play.design.Theme.DUR);
                 subtitle.setText(who + " · segure OK num título para tirar da lista ou trocar a capa");
                 setShelf("cw", "Continuar Assistindo", cw);
                 com.lumen.play.data.NextEps.refresh(c, this::reload);
@@ -131,6 +143,11 @@ public final class MyListScreen implements Screen {
                         ? "Em Filmes ou Séries, segure OK (ou aperte Menu) num título para guardá-lo aqui. O que você começar a assistir também aparece aqui."
                         : "Cadastre sua lista em Ajustes para começar.");
                 emptyBtn.setText(Store.configured(c) ? "Ver filmes" : "Ir para Ajustes");
+                rows.changed();
+                if (again) {
+                    again = false;
+                    reload();
+                }
             });
         });
     }
@@ -138,8 +155,9 @@ public final class MyListScreen implements Screen {
     private com.lumen.play.design.GlassButton eyeBtn;
 
     private void setShelf(String key, String name, List<Media> items) {
-        StringBuilder sig = new StringBuilder();
-        for (Media m : items) sig.append('|').append(m.skey).append(':').append(Math.round(m.progress * 50)).append(':').append(m.myRate).append(':').append(m.poster).append(':').append(m.subtitle).append(m.isNew).append(m.isNext);
+        // O olho de Já assistidos é de cada pessoa.
+        StringBuilder sig = new StringBuilder(key.startsWith("done") ? Users.active(c) : "");
+        for (Media m : items) sig.append('|').append(m.skey).append(':').append(m.id).append(':').append(Math.round(m.progress * 50)).append(':').append(m.myRate).append(':').append(m.poster).append(':').append(m.backdrop).append(':').append(m.subtitle).append(m.isNew).append(m.isNext);
         if (sig.toString().equals(signatures.get(key)) && (items.isEmpty() || shelves.containsKey(key))) return;
         signatures.put(key, sig.toString());
         Shelf old = shelves.remove(key);
@@ -149,6 +167,9 @@ public final class MyListScreen implements Screen {
             if (old.hasFocus()) {
                 View f = old.findFocus();
                 for (int i = 0; i < old.row.getChildCount(); i++) if (old.row.getChildAt(i).findFocus() == f) focusIndex = i;
+                // O mesmo título continua em foco, mesmo que a sincronização tenha posto outros antes dele.
+                Object k = focusIndex < 0 ? null : old.row.getChildAt(focusIndex).getTag();
+                for (int i = 0; k != null && i < items.size(); i++) if (k.equals(items.get(i).skey)) focusIndex = i;
             }
             content.removeView(old);
         }
@@ -156,7 +177,6 @@ public final class MyListScreen implements Screen {
             if (focusIndex >= 0) root.post(() -> { View d = defaultFocus(); if (d != null) d.requestFocus(); });
             return;
         }
-        boolean wide = key.equals("cw");
         Shelf s = new Shelf(c, name + "  ·  " + items.size());
         if (key.startsWith("done")) {
             final String pk = Users.active(c) + ":" + key;
@@ -164,57 +184,13 @@ public final class MyListScreen implements Screen {
             eyeBtn = s.eye(sp.getBoolean(pk, false), off -> sp.edit().putBoolean(pk, off).apply());
             eyeBtn.setId(View.generateViewId());
         }
-        for (Media m : items) {
-            // Minha Lista: poucos itens, capa no maior tamanho do TMDB.
-            Cards.Slot slot = wide ? Cards.wide(c, m) : Cards.poster(c, m, true);
-            slot.card.setOnClickListener(v -> {
-                if (wide) host.playVod(m);
-                else if (m.kind == Media.SERIES) host.openSeries(m);
-                else host.openMovie(m);
-            });
-            if (key.equals("dl")) {
-                slot.card.setOnClickListener(v -> {
-                    com.lumen.play.util.Downloads.Info i = com.lumen.play.util.Downloads.info(c, m.skey);
-                    if (i != null && i.status == com.lumen.play.util.Downloads.DONE) host.playVod(m);
-                    else host.hint(i == null ? "Download apagado" : com.lumen.play.util.Downloads.label(i));
-                });
-                slot.card.setOnLongClickListener(v -> {
-                    host.openPopup(new ConfirmScreen(c, host, "Apagar o download de " + m.title + (m.subtitle != null && m.kind == Media.EPISODE ? " · " + m.subtitle.trim() : "") + "?", "Apagar", () -> {
-                        com.lumen.play.util.Downloads.remove(c, m.skey);
-                        reload();
-                    }));
-                    return true;
-                });
-                s.add(slot);
-                continue;
-            }
-            if (key.startsWith("done")) {
-                // ↑ num card de Já assistidos vai para o olho da fileira.
-                slot.card.setNextFocusUpId(eyeBtn.getId());
-                // Já assistidos: abre para rever ou mudar o joinha; segurar só troca a capa.
-                slot.card.setOnLongClickListener(v -> {
-                    host.openPopup(new OptionsScreen(c, host, m.title, null, new String[] {"Trocar capa"},
-                            new Runnable[] {() -> host.openPopup(new ArtPicker(c, host, m))}));
-                    return true;
-                });
-                s.add(slot);
-                continue;
-            }
-            if (wide) {
-                slot.card.setOnLongClickListener(v -> {
-                    TitleMenu.continuing(c, host, m, this::reload, "Remover da lista");
-                    return true;
-                });
-                s.add(slot);
-                continue;
-            }
-            // Segurar: Ir para Episódios (série), Remover da lista ou Trocar capa (como no iPad).
-            slot.card.setOnLongClickListener(v -> {
-                TitleMenu.list(c, host, m, this::reload);
-                return true;
-            });
-            s.add(slot);
-        }
+        final int up = key.startsWith("done") ? eyeBtn.getId() : 0;
+        s.later(items.size(), i -> {
+            Cards.Slot v = slot(items.get(i), key, up);
+            v.setTag(items.get(i).skey);
+            return v;
+        });
+        if (focusIndex >= 0) s.fill(Integer.MAX_VALUE); // o foco volta para o mesmo card
         int pos = 1; // depois do cabeçalho
         for (String k : ORDER) {
             if (k.equals(key)) break;
@@ -228,6 +204,57 @@ public final class MyListScreen implements Screen {
             View t = s.row.getChildAt(Math.min(focusIndex, s.row.getChildCount() - 1));
             if (t instanceof Cards.Slot) ((Cards.Slot) t).card.requestFocus();
         }
+    }
+
+    /** Um card da fileira, com o que o OK e o segurar fazem. up: o olho da fileira, para onde ↑ vai. */
+    private Cards.Slot slot(Media m, String key, int up) {
+        final boolean wide = key.equals("cw");
+        // Minha Lista: poucos itens, capa no maior tamanho do TMDB.
+        Cards.Slot slot = wide ? Cards.wide(c, m) : Cards.poster(c, m, true);
+        slot.card.setOnClickListener(v -> {
+            if (wide) CastScreen.open(c, host, m);
+            else if (m.kind == Media.SERIES) host.openSeries(m);
+            else host.openMovie(m);
+        });
+        if (key.equals("dl")) {
+            slot.card.setOnClickListener(v -> {
+                com.lumen.play.util.Downloads.Info i = com.lumen.play.util.Downloads.info(c, m.skey);
+                if (i != null && i.status == com.lumen.play.util.Downloads.DONE) host.playVod(m);
+                else host.hint(i == null ? "Download apagado" : com.lumen.play.util.Downloads.label(i));
+            });
+            slot.card.setOnLongClickListener(v -> {
+                host.openPopup(new ConfirmScreen(c, host, "Apagar o download de " + m.title + (m.subtitle != null && m.kind == Media.EPISODE ? " · " + m.subtitle.trim() : "") + "?", "Apagar", () -> {
+                    com.lumen.play.util.Downloads.remove(c, m.skey);
+                    reload();
+                }));
+                return true;
+            });
+            return slot;
+        }
+        if (key.startsWith("done")) {
+            // ↑ num card de Já assistidos vai para o olho da fileira.
+            slot.card.setNextFocusUpId(up);
+            // Já assistidos: abre para rever ou mudar o joinha; segurar só troca a capa.
+            slot.card.setOnLongClickListener(v -> {
+                host.openPopup(new OptionsScreen(c, host, m.title, null, new String[] {"Trocar capa"},
+                        new Runnable[] {() -> host.openPopup(new ArtPicker(c, host, m))}));
+                return true;
+            });
+            return slot;
+        }
+        if (wide) {
+            slot.card.setOnLongClickListener(v -> {
+                TitleMenu.continuing(c, host, m, this::reload, "Remover da lista");
+                return true;
+            });
+            return slot;
+        }
+        // Segurar: Ir para Episódios (série), Remover da lista ou Trocar capa (como no iPad).
+        slot.card.setOnLongClickListener(v -> {
+            TitleMenu.list(c, host, m, this::reload);
+            return true;
+        });
+        return slot;
     }
 
     /** Leva a fileira em foco para perto do topo, com ease-out. */
@@ -254,6 +281,7 @@ public final class MyListScreen implements Screen {
             if (section == null) return;
             int first = 1;
             int target = content.indexOfChild(section) <= first ? 0 : Math.max(0, section.getTop() - Theme.dp(100));
+            rows.going(target);
             if (target == getScrollY()) return;
             if (anim != null) anim.cancel();
             anim = ObjectAnimator.ofInt(this, "scrollY", getScrollY(), target);
@@ -266,6 +294,7 @@ public final class MyListScreen implements Screen {
         protected void onScrollChanged(int l, int t, int ol, int ot) {
             super.onScrollChanged(l, t, ol, ot);
             host.setNavHidden(t > Theme.dp(24));
+            rows.scrolled(t);
         }
     }
 
@@ -311,10 +340,7 @@ public final class MyListScreen implements Screen {
             boolean any = com.lumen.play.data.Sync.fillArt(c, 12);
             Bg.ui(() -> {
                 artRunning = false;
-                if (any) {
-                    signatures.clear();
-                    reload();
-                }
+                if (any) reload();
             });
         });
     }
@@ -326,6 +352,16 @@ public final class MyListScreen implements Screen {
     }
 
     @Override public void onNewEpisodes() { reload(); }
+
+    /** As fileiras da pessoa anterior somem na hora; voltam já com as da nova. */
+    @Override
+    public void onUserChanged() {
+        content.animate().cancel();
+        content.setAlpha(0f);
+        reload();
+    }
+
+    @Override public void onListsChanged() { reload(); }
 
     @Override
     public void onCatalogChanged() {

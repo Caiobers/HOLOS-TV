@@ -95,7 +95,7 @@ export const acctHash = (acc) => sha256('holos-sync|' + String(acc.user || '').t
 
 // ---------- documento de cada pessoa e merge (igual ao LanSync.java) ----------
 
-const CATS = ['list', 'favs', 'hist', 'seen', 'rate'];
+const CATS = ['list', 'favs', 'hist', 'seen', 'rate', 'art'];
 const KEEP_DEL = 90 * 864e5;
 const T = (x) => Math.max(1, Math.round(Number(x) || 0));
 const when = (v) => (v == null ? 0 : Array.isArray(v) ? v[1] || 0 : typeof v === 'object' ? v.t || 0 : Number(v) || 0);
@@ -160,6 +160,9 @@ function takePhoto(host, id, theirs) {
   return true;
 }
 
+const isUrl = (u) => typeof u === 'string' && /^https?:\/\//.test(u) && u.length < 2000;
+const okArt = (a) => !!a && a.manual === true && isUrl(a.img);
+
 /** Dados da pessoa no iPad → documento de sincronização. */
 export function toDoc(p) {
   const list = {};
@@ -198,9 +201,13 @@ export function toDoc(p) {
     if (hist[ek]) for (const [f, v] of Object.entries(meta)) if (v != null && v !== '' && hist[ek][f] == null) hist[ek][f] = v;
     if (e.done === true && !seen[ek]) seen[ek] = T(e.doneAt);
   }
+  // Capas escolhidas em "Trocar capa" (as buscadas sozinhas não vão). wide vai sempre, mesmo vazio: senão a junção
+  // completaria a capa nova com o fundo da antiga.
+  const art = {};
+  for (const [k, a] of Object.entries(p.art || {})) if (isVod(k) && okArt(a)) art[k] = { t: T(a.at), img: a.img, wide: a.wide || '' };
   const old = Date.now() - KEEP_DEL;
   for (const [k, t] of Object.entries(del)) if (t < old) delete del[k];
-  return { list, favs, hist, seen, rate, del };
+  return { list, favs, hist, seen, rate, art, del };
 }
 
 /** Aplica um documento já juntado nos dados da pessoa (devolve uma cópia nova). */
@@ -232,6 +239,15 @@ export function applyDoc(p, doc) {
   for (const [k, [v, t]] of Object.entries(doc.rate || {})) {
     d.ratings[k] = v;
     d.rateAt[k] = t;
+  }
+  // Capas escolhidas à mão: vale a troca mais nova; "Capa original" em um aparelho desfaz nos outros.
+  const da = doc.del || {};
+  d.art = { ...d.art };
+  for (const [k, a] of Object.entries(d.art)) if (a && a.manual && (da['art|' + k] || 0) >= (a.at || 1)) delete d.art[k];
+  for (const [k, x] of Object.entries(doc.art || {})) {
+    const cur = d.art[k];
+    if (!isVod(k) || !x || !isUrl(x.img) || (cur && cur.manual && (cur.at || 0) >= x.t)) continue;
+    d.art[k] = { img: x.img, wide: isUrl(x.wide) ? x.wide : '', at: x.t, manual: true };
   }
   // Histórico: o que foi tirado (remoção mais nova que o item) sai daqui também.
   const dl = doc.del || {};
@@ -393,6 +409,17 @@ export function tvUserFor(tv, person) {
   if (person.id in map) return map[person.id] || null;
   const m = (tv.people || []).find((x) => norm(x.name) === norm(person.name));
   return m ? m.id : null;
+}
+
+/**
+ * De quem é o título mandado para a TV: ela guarda o ponto no histórico dessa pessoa, e não no de quem está ativo lá.
+ * users: par em cada TV pareada ('' = nenhum); em TV não pareada vale o nome.
+ */
+export function castPerson(p) {
+  if (!p) return {};
+  const users = {};
+  for (const [tvId, tv] of Object.entries(state.tvs)) if (!isPeer(tv)) users[tvId] = tvUserFor(tv, p) || '';
+  return { person: { name: p.name, users } };
 }
 
 /** Outro iPhone ou iPad (e não uma TV). */

@@ -28,8 +28,8 @@ public final class Epg {
     private Epg() {}
 
     private static final long BACK = 3L * 3600_000, AHEAD = 36L * 3600_000;
-    /** Baixa de novo no máximo a cada 8 h (o guia muda pouco e o arquivo é grande). */
-    private static final long REFRESH = 8L * 3600_000;
+    /** O guia já traz um dia e meio à frente e se renova de madrugada; sozinho no app, só se essa vez falhou. */
+    private static final long REFRESH = com.lumen.play.util.Nightly.OLD_MS;
 
     public static boolean due(Context c) {
         return !Store.epgUrl(c).isEmpty() && System.currentTimeMillis() - Store.lastEpg(c) > REFRESH;
@@ -50,9 +50,11 @@ public final class Epg {
             x.setFeature(XmlPullParser.FEATURE_PROCESS_NAMESPACES, false);
             x.setInput(raw, null);
             long now = System.currentTimeMillis(), from = now - BACK, to = now + AHEAD;
-            w.beginTransaction();
-            try (SQLiteStatement ins = w.compileStatement("INSERT INTO prog (ch, start, stop, title, descr) VALUES (?,?,?,?,?)")) {
-                w.delete("prog", null, null);
+            // Vai para uma tabela à parte, em blocos curtos: o banco fica livre enquanto o arquivo (grande) chega.
+            w.execSQL("DROP TABLE IF EXISTS prog_new");
+            w.execSQL("CREATE TABLE prog_new (ch TEXT, start INTEGER, stop INTEGER, title TEXT, descr TEXT)");
+            List<Object[]> rows = new java.util.ArrayList<>(BLOCK);
+            try {
                 String ch = null, title = null, desc = null;
                 long start = 0, stop = 0;
                 boolean keep = false;
@@ -62,9 +64,12 @@ public final class Epg {
                         String tag = x.getName();
                         if ("programme".equals(tag)) {
                             ch = x.getAttributeValue(null, "channel");
-                            start = time(x.getAttributeValue(null, "start"));
-                            stop = time(x.getAttributeValue(null, "stop"));
-                            keep = ch != null && ids.contains(ch) && start > 0 && stop > from && start < to;
+                            keep = ch != null && ids.contains(ch); // o horário (caro de ler) só dos canais da lista
+                            if (keep) {
+                                start = time(x.getAttributeValue(null, "start"));
+                                stop = time(x.getAttributeValue(null, "stop"));
+                                keep = start > 0 && stop > from && start < to;
+                            }
                             title = null;
                             desc = null;
                             if (++seen % 5000 == 0) p.on("Guia: " + saved + " programas…");
@@ -77,21 +82,24 @@ public final class Epg {
                     } else if (ev == XmlPullParser.END_TAG && "programme".equals(x.getName())) {
                         if (keep && title != null) {
                             if (stop <= start) stop = start + 3600_000;
-                            ins.clearBindings();
-                            ins.bindString(1, ch);
-                            ins.bindLong(2, start);
-                            ins.bindLong(3, stop);
-                            ins.bindString(4, title);
-                            if (desc != null) ins.bindString(5, desc);
-                            ins.executeInsert();
+                            rows.add(new Object[] {ch, start, stop, title, desc});
+                            if (rows.size() >= BLOCK) flush(w, rows);
                             saved++;
                         }
                         keep = false;
                     }
                 }
-                w.setTransactionSuccessful();
+                flush(w, rows);
+                w.beginTransaction();
+                try {
+                    w.delete("prog", null, null);
+                    w.execSQL("INSERT INTO prog (ch, start, stop, title, descr) SELECT ch, start, stop, title, descr FROM prog_new");
+                    w.setTransactionSuccessful();
+                } finally {
+                    w.endTransaction();
+                }
             } finally {
-                w.endTransaction();
+                w.execSQL("DROP TABLE IF EXISTS prog_new");
             }
         } catch (org.xmlpull.v1.XmlPullParserException e) {
             throw new IOException("O guia (XMLTV) veio num formato inválido.");
@@ -100,6 +108,27 @@ public final class Epg {
         }
         Store.setLastEpg(c, System.currentTimeMillis());
         return saved;
+    }
+
+    private static final int BLOCK = 400;
+
+    private static void flush(SQLiteDatabase w, List<Object[]> rows) {
+        w.beginTransaction();
+        try (SQLiteStatement ins = w.compileStatement("INSERT INTO prog_new (ch, start, stop, title, descr) VALUES (?,?,?,?,?)")) {
+            for (Object[] r : rows) {
+                ins.clearBindings();
+                ins.bindString(1, (String) r[0]);
+                ins.bindLong(2, (Long) r[1]);
+                ins.bindLong(3, (Long) r[2]);
+                ins.bindString(4, (String) r[3]);
+                if (r[4] != null) ins.bindString(5, (String) r[4]);
+                ins.executeInsert();
+            }
+            w.setTransactionSuccessful();
+        } finally {
+            w.endTransaction();
+        }
+        rows.clear();
     }
 
     /** Alguns provedores mandam .xml.gz sem avisar no cabeçalho: detecta pelo início do arquivo. */

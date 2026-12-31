@@ -13,12 +13,13 @@ import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.net.HttpURLConnection;
-import java.util.HashSet;
-import java.util.Set;
+import java.util.HashMap;
+import java.util.Map;
+import java.util.function.BooleanSupplier;
 
 /**
  * Capas e logotipos sem bibliotecas: baixa uma vez, guarda em disco (cache do app, até ~60 MB)
- * e mantém só o que está na tela num cache de memória pequeno, decodificado no tamanho do card (RGB_565).
+ * e mantém um cache de memória pequeno, com cada imagem já reduzida ao tamanho em que aparece na tela.
  */
 public final class Images {
     private Images() {}
@@ -26,16 +27,35 @@ public final class Images {
     public interface Callback { void done(Bitmap b); }
 
     // Cores completas (ARGB_8888) para não aparecer degradê "em faixas" nas capas; a TV dá 192 MB por app.
-    private static final LruCache<String, Bitmap> MEM = new LruCache<String, Bitmap>(28 * 1024 * 1024) {
-        @Override
-        protected int sizeOf(String key, Bitmap value) { return value.getByteCount(); }
-    };
-    /** Endereços que falharam nesta sessão (não tenta de novo a cada rolagem). */
-    private static final Set<String> FAILED = new HashSet<>();
+    // Imagens de tela cheia ficam à parte: um destaque (8 MB) não expulsa as capas dos cards.
+    private static final LruCache<String, Bitmap> MEM = cache(16), BIG = cache(12);
+    private static final int BIG_BYTES = 3 * 1024 * 1024;
+
+    private static LruCache<String, Bitmap> cache(int mb) {
+        return new LruCache<String, Bitmap>(mb * 1024 * 1024) {
+            @Override
+            protected int sizeOf(String key, Bitmap value) { return value.getByteCount(); }
+        };
+    }
+
+    /** Endereço que falhou → até quando não insistir (não tenta de novo a cada rolagem). */
+    private static final Map<String, Long> FAILED = new HashMap<>();
+    /** Rede fora ou servidor lento: tenta de novo logo. Link que não existe ou não é imagem: espera bem mais. */
+    private static final long RETRY_NET = 8_000, RETRY_BAD = 10 * 60_000;
+    /** Novas tentativas de um card que continua na tela sem a capa. */
+    private static final long[] AGAIN = {10_000, 40_000, 120_000};
     private static final long DISK_MAX = 60L * 1024 * 1024;
     private static volatile boolean trimmed;
 
-    public static void clearMemory() { MEM.evictAll(); }
+    public static void clearMemory() {
+        MEM.evictAll();
+        BIG.evictAll();
+    }
+
+    private static Bitmap cached(String k) {
+        Bitmap b = MEM.get(k);
+        return b != null ? b : BIG.get(k);
+    }
 
     /** Carrega na ImageView (some se a URL for nula/ruim, deixando a arte de fundo do card). */
     public static void load(ImageView iv, String url, int w, int h) { load(iv, url, w, h, false); }
@@ -44,25 +64,47 @@ public final class Images {
      * hq = baixa o maior tamanho do TMDB (original) e decodifica no tamanho do card: para poucos itens (Minha Lista),
      * a capa fica mais nítida sem gastar mais memória que um card comum.
      */
-    public static void load(ImageView iv, String url, int w, int h, boolean hq) {
+    public static void load(ImageView iv, String url, int w, int h, boolean hq) { load(iv, url, w, h, hq, null); }
+
+    /** covered: a imagem já cobre tudo (fim do fade), então o que está embaixo dela pode parar de ser desenhado. */
+    public static void load(ImageView iv, String url, int w, int h, boolean hq, Callback covered) {
         iv.setTag(url);
-        if (url == null || url.isEmpty()) {
-            iv.setImageDrawable(null);
-            return;
-        }
-        Bitmap hit = MEM.get(key(source(url, w, h, hq), w, h));
+        iv.animate().cancel();
+        iv.setImageDrawable(null);
+        if (url == null || url.isEmpty()) return;
+        Bitmap hit = cached(key(source(url, w, h, hq), w, h));
         if (hit != null) {
             iv.setImageBitmap(hit);
             iv.setAlpha(1f);
+            if (covered != null) covered.done(hit);
             return;
         }
-        iv.setImageDrawable(null);
-        get(iv.getContext(), url, w, h, hq, b -> {
-            if (b != null && url.equals(iv.getTag())) {
-                iv.setImageBitmap(b);
-                iv.setAlpha(0f);
-                iv.animate().alpha(1f).setDuration(220).start();
-            }
+        into(iv, url, w, h, hq, b -> {
+            iv.setImageBitmap(b);
+            iv.setAlpha(0f);
+            iv.animate().alpha(1f).setDuration(220).withEndAction(() -> {
+                if (covered != null && url.equals(iv.getTag())) covered.done(b);
+            }).start();
+        });
+    }
+
+    /**
+     * Busca a imagem que a view espera (o endereço fica no tag dela) e só entrega se ela ainda espera a mesma. Quem já
+     * saiu da tela não ocupa a fila; se a imagem falhar e o card continuar na tela, tenta de novo depois.
+     */
+    public static void into(ImageView iv, String url, int w, int h, boolean hq, Callback cb) {
+        iv.setTag(url);
+        if (url == null || url.isEmpty()) return;
+        into(iv, url, w, h, hq, cb, 0);
+    }
+
+    private static void into(ImageView iv, String url, int w, int h, boolean hq, Callback cb, int tries) {
+        get(iv.getContext(), url, w, h, hq, () -> url.equals(iv.getTag()), b -> {
+            if (!url.equals(iv.getTag())) return;
+            if (b != null) cb.done(b);
+            else if (tries < AGAIN.length) Bg.UI.postDelayed(() -> {
+                if (url.equals(iv.getTag()) && iv.isAttachedToWindow()) into(iv, url, w, h, hq, cb, tries + 1);
+            }, AGAIN[tries]);
         });
     }
 
@@ -133,7 +175,10 @@ public final class Images {
 
     public static void get(Context ctx, String src, int w, int h, Callback cb) { get(ctx, src, w, h, false, cb); }
 
-    public static void get(Context ctx, String src, int w, int h, boolean hq, Callback cb) {
+    public static void get(Context ctx, String src, int w, int h, boolean hq, Callback cb) { get(ctx, src, w, h, hq, null, cb); }
+
+    /** wanted: ainda interessa? Conferido quando chega a vez na fila; se não, sai sem gastar nada (e sem chamar cb). */
+    private static void get(Context ctx, String src, int w, int h, boolean hq, BooleanSupplier wanted, Callback cb) {
         final String url = source(src, w, h, hq);
         if (w >= FULL) { // tamanho real: largura da tela
             int sw = ctx.getResources().getDisplayMetrics().widthPixels;
@@ -143,30 +188,51 @@ public final class Images {
         final int fw = w, fh = h;
         Context app = ctx.getApplicationContext();
         String k = key(url, fw, fh);
-        Bitmap hit = MEM.get(k);
+        Bitmap hit = cached(k);
         if (hit != null) {
             cb.done(hit);
             return;
         }
         synchronized (FAILED) {
-            if (FAILED.contains(url)) {
+            Long until = FAILED.get(url);
+            if (until != null && until > System.currentTimeMillis()) {
                 cb.done(null);
                 return;
             }
         }
-        Bg.net(() -> {
-            Bitmap b = null;
+        Bg.art(() -> {
+            if (wanted != null && !wanted.getAsBoolean()) return;
+            if (saved(app, url).isFile()) open(app, url, k, fw, fh, cb);
+            else Bg.artNet(() -> {
+                if (wanted == null || wanted.getAsBoolean()) open(app, url, k, fw, fh, cb);
+            });
+        });
+    }
+
+    /** Lê do disco (ou baixa), decodifica no tamanho pedido e entrega na thread principal. */
+    private static void open(Context app, String url, String k, int w, int h, Callback cb) {
+        Bitmap b = cached(k); // dois cards com a mesma capa: o segundo aproveita
+        long wait = RETRY_BAD;
+        if (b == null) {
             try {
                 byte[] data = bytes(app, url);
-                if (data != null) b = decode(data, fw, fh);
+                if (data != null) b = decode(data, w, h);
+            } catch (IOException e) {
+                wait = RETRY_NET;
             } catch (Exception | OutOfMemoryError ignored) {
                 // sem imagem: o card fica com a arte gerada
             }
-            if (b != null) MEM.put(k, b);
-            else synchronized (FAILED) { FAILED.add(url); }
-            final Bitmap fb = b;
-            Bg.ui(() -> cb.done(fb));
-        });
+            if (b != null) {
+                (b.getByteCount() > BIG_BYTES ? BIG : MEM).put(k, b);
+                b.prepareToDraw(); // manda para a GPU já, sem travar o quadro em que ela aparece
+            }
+            synchronized (FAILED) {
+                if (b == null) FAILED.put(url, System.currentTimeMillis() + wait);
+                else FAILED.remove(url);
+            }
+        }
+        final Bitmap fb = b;
+        Bg.ui(() -> cb.done(fb));
     }
 
     /** Baixa para o disco sem decodificar (Minha Lista: já fica pronta antes de aparecer). */
@@ -193,8 +259,10 @@ public final class Images {
         return d;
     }
 
+    private static File saved(Context c, String url) { return new File(dir(c), Integer.toHexString(url.hashCode()) + "_" + url.length()); }
+
     private static byte[] bytes(Context c, String url) throws IOException {
-        File f = new File(dir(c), Integer.toHexString(url.hashCode()) + "_" + url.length());
+        File f = saved(c, url);
         if (f.isFile() && f.length() > 0) {
             byte[] b = readAll(new FileInputStream(f), 8 * 1024 * 1024);
             f.setLastModified(System.currentTimeMillis());
@@ -207,12 +275,20 @@ public final class Images {
         conn.setInstanceFollowRedirects(true);
         conn.setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 11) HolosTV");
         try {
-            if (conn.getResponseCode() >= 400) return null;
+            int code = conn.getResponseCode();
+            if (code >= 500 || code == 429) throw new IOException("HTTP " + code); // passageiro: vale tentar de novo
+            if (code >= 400) return null;
             byte[] b = readAll(conn.getInputStream(), 6 * 1024 * 1024);
             if (b != null && b.length > 0) {
-                try (FileOutputStream o = new FileOutputStream(f)) {
+                // Só ganha o nome final depois de inteiro: ninguém lê uma imagem pela metade.
+                File tmp = new File(f.getPath() + "." + Thread.currentThread().getId());
+                try (FileOutputStream o = new FileOutputStream(tmp)) {
                     o.write(b);
+                } catch (IOException e) {
+                    tmp.delete(); // disco cheio: a imagem aparece mesmo assim
+                    return b;
                 }
+                if (!tmp.renameTo(f)) tmp.delete();
                 trim(c);
             }
             return b;
@@ -253,7 +329,11 @@ public final class Images {
         }
     }
 
-    private static Bitmap decode(byte[] data, int w, int h) {
+    /**
+     * Decodifica cobrindo w x h, no tamanho em que vai aparecer. Um card cresce até 6% no foco: a folga de 7% mantém a
+     * mesma nitidez. Antes a redução era só por metades e um pôster de 264 px ficava com 500 px (três vezes a memória).
+     */
+    static Bitmap decode(byte[] data, int w, int h) {
         BitmapFactory.Options o = new BitmapFactory.Options();
         o.inJustDecodeBounds = true;
         BitmapFactory.decodeByteArray(data, 0, data.length, o);
@@ -263,7 +343,16 @@ public final class Images {
         BitmapFactory.Options o2 = new BitmapFactory.Options();
         o2.inSampleSize = s;
         o2.inPreferredConfig = Bitmap.Config.ARGB_8888;
-        return BitmapFactory.decodeByteArray(data, 0, data.length, o2);
+        float room = w < 900 ? 1.07f : 1f;
+        float fit = Math.max(w * room / (o.outWidth / (float) s), h * room / (o.outHeight / (float) s));
+        if (fit < 0.92f) {
+            o2.inScaled = true;
+            o2.inDensity = 10_000;
+            o2.inTargetDensity = Math.round(10_000 * fit);
+        }
+        Bitmap b = BitmapFactory.decodeByteArray(data, 0, data.length, o2);
+        if (b != null) b.setDensity(Bitmap.DENSITY_NONE);
+        return b;
     }
 
     /**

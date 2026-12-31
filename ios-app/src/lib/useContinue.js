@@ -21,7 +21,7 @@ export function useContinue({ api, pdata, cat, tick }) {
   // Só séries do catálogo visível: ocultas ou travadas pelo controle parental não voltam para a fileira.
   const ids = pdata && cat ? seriesToLoad(pdata).filter((id) => cat.byKey.has('series:' + id)).sort().join(',') : '';
   useEffect(() => {
-    if (!api || !ids) return setById({});
+    if (!api || !ids) return;
     let alive = true;
     (async () => {
       const all = ids.split(',');
@@ -31,7 +31,8 @@ export function useContinue({ api, pdata, cat, tick }) {
         if (!alive) return;
         if (info) got[id] = seasonsFrom(info);
       }
-      setById(got);
+      // As fichas valem para todo mundo: ao trocar de pessoa, as que já estão aqui aparecem na hora.
+      setById((cur) => ({ ...cur, ...got }));
       let fails = 0;
       for (const id of all) {
         if (got[id]) continue;

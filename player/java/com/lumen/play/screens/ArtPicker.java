@@ -125,7 +125,7 @@ final class ArtPicker implements Screen {
     private void done(Host host, String msg) {
         host.closePopup();
         host.hint(msg);
-        host.refreshAll();
+        host.refreshLists();
     }
 
     @Override public View view() { return root; }

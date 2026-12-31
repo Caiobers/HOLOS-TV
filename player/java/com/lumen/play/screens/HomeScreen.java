@@ -50,6 +50,7 @@ public final class HomeScreen implements Screen {
     private int front;
     private final FrameLayout heroBg;
     private final Page page;
+    private final com.lumen.play.design.Rows rows;
     private final LinearLayout info;
     private final TextView eyebrow, title, synopsis;
     private final LinearLayout meta, dots;
@@ -104,8 +105,7 @@ public final class HomeScreen implements Screen {
         FrameLayout arts = new FrameLayout(c);
         heroBg.addView(arts, new FrameLayout.LayoutParams(-1, -1));
         for (int i = 0; i < 2; i++) {
-            backs[i] = new android.widget.ImageView(c);
-            backs[i].setScaleType(android.widget.ImageView.ScaleType.CENTER_CROP);
+            backs[i] = Cards.still(c);
             backs[i].setAlpha(i == 0 ? 1f : 0f);
             arts.addView(backs[i], new FrameLayout.LayoutParams(-1, -1));
         }
@@ -124,6 +124,7 @@ public final class HomeScreen implements Screen {
         content.setClipChildren(false);
         content.setClipToPadding(false);
         content.setPadding(0, 0, 0, Math.round(screenH * 0.45f));
+        rows = new com.lumen.play.design.Rows(content);
         page.addView(content, new ViewGroup.LayoutParams(-1, -2));
         root.addView(page, new FrameLayout.LayoutParams(-1, -1));
 
@@ -259,7 +260,7 @@ public final class HomeScreen implements Screen {
             return;
         }
         loading = true;
-        final String draw = Hero.seed() + "|" + com.lumen.play.data.Users.active(c);
+        final String me = com.lumen.play.data.Users.active(c), draw = Hero.seed() + "|" + me;
         final String keep = draw.equals(drawn) && !featured.isEmpty() ? featured.get(heroIndex).skey : null;
         Bg.run(() -> {
             Db db = Db.get(c);
@@ -307,6 +308,13 @@ public final class HomeScreen implements Screen {
             for (Media m : feat) if (db.isFav(m.skey)) mine.add(m.skey);
             Bg.ui(() -> {
                 loading = false;
+                if (!me.equals(com.lumen.play.data.Users.active(c))) {
+                    // Trocaram de pessoa no meio da leitura: isto é da anterior.
+                    again = false;
+                    reload();
+                    return;
+                }
+                content.animate().alpha(1f).setDuration(com.lumen.play.design.Theme.DUR);
                 myList.clear();
                 myList.addAll(mine);
                 real = !(cw.isEmpty() && fchans.isEmpty() && others.isEmpty() && recent.isEmpty() && ser.isEmpty());
@@ -344,6 +352,7 @@ public final class HomeScreen implements Screen {
                 setShelf("addcat", cats.isEmpty() ? "Suas categorias" : "Mais categorias", hc ? none : ADD_CAT, 5, null);
                 setShelf("ch", "Canais Assistidos Recentemente", hid.contains("ch") ? none : fchans, 2, Db.CAT_RECENT);
                 setShelf("other", "Canais Favoritos", hid.contains("other") ? none : others, 2, Db.CAT_FAV);
+                rows.changed();
                 boolean again0 = !draw.equals(drawn);
                 if (again0) refills = 0;
                 if (!feat.isEmpty() && (again0 || !sameKeys(picked, feat))) {
@@ -442,7 +451,7 @@ public final class HomeScreen implements Screen {
     /** kind: 0 continuar, 2 canais (cid = lista para o zapping), 3 filmes, 4 séries. Refaz só se o conteúdo mudou. */
     private void setShelf(String key, String title, List<Media> items, int kind, String cid) {
         StringBuilder sig = new StringBuilder(title);
-        for (Media m : items) sig.append('|').append(m.skey).append(':').append(Math.round(m.progress * 50)).append(':').append(m.myRate).append(':').append(m.poster).append(m.isNew || m.isNext ? ":n" + m.subtitle : "");
+        for (Media m : items) sig.append('|').append(m.skey).append(':').append(m.id).append(':').append(Math.round(m.progress * 50)).append(':').append(m.myRate).append(':').append(m.poster).append(':').append(m.backdrop).append(m.isNew || m.isNext ? ":n" + m.subtitle : "");
         if (sig.toString().equals(signatures.get(key))) return;
         signatures.put(key, sig.toString());
         Shelf old = shelves.remove(key);
@@ -453,79 +462,23 @@ public final class HomeScreen implements Screen {
             if (old.hasFocus()) {
                 View f = old.findFocus();
                 for (int i = 0; i < old.row.getChildCount(); i++) if (old.row.getChildAt(i).findFocus() == f) focusIndex = i;
+                // O mesmo título continua em foco, mesmo que a sincronização tenha posto outros antes dele.
+                Object k = focusIndex < 0 ? null : old.row.getChildAt(focusIndex).getTag();
+                for (int i = 0; k != null && i < items.size(); i++) if (k.equals(items.get(i).skey)) focusIndex = i;
             }
             content.removeView(old);
         }
         if (items.isEmpty()) return;
         Shelf s = new Shelf(c, title);
-        for (Media m : items) {
-            Cards.Slot slot;
-            if (kind == 5) {
-                slot = Cards.action(c, "Adicionar categoria", "Fixe uma categoria no Início", false);
-                slot.card.setOnClickListener(v -> host.openPopup(new CategoryPicker(c, host)));
-                s.add(slot);
-                continue;
-            }
-            if (kind == 6 || kind == 7) {
-                slot = Cards.action(c, kind == 6 ? "Adicionar séries" : "Adicionar filmes", "Use + Minha Lista na página do título", false);
-                slot.card.setOnClickListener(v -> host.openTab(kind == 6 ? NavBar.SERIES : NavBar.MOVIES));
-                s.add(slot);
-                continue;
-            }
-            if (kind == 9) {
-                slot = Cards.action(c, "Ligar recomendações", "Adicione a chave do TMDB em Ajustes › Servidor › Capas", true);
-                slot.card.setOnClickListener(v -> host.openTab(NavBar.SETTINGS));
-                s.add(slot);
-                continue;
-            }
-            if (kind == 8) {
-                slot = Cards.wide(c, m);
-                // Lê a novidade na hora do clique: ela pode ter mudado sem o card mudar.
-                slot.card.setOnClickListener(v -> {
-                    com.lumen.play.data.NewEps.Row r = newsRows.get(m.skey);
-                    if (r != null) host.openSeries(r.series);
-                });
-                slot.card.setOnLongClickListener(v -> {
-                    com.lumen.play.data.NewEps.Row r = newsRows.get(m.skey);
-                    if (r != null) newsMenu(r);
-                    return true;
-                });
-                s.add(slot);
-                continue;
-            }
-            if (kind == 0) slot = Cards.wide(c, m);
-            else if (kind == 1 || kind == 2) slot = Cards.channel(c, m);
-            else slot = Cards.poster(c, m);
-            final Media fm = m;
-            slot.card.setOnClickListener(v -> {
-                if (kind == 0) host.playVod(fm);
-                else if (kind == 3 || (kind == 10 && fm.kind != Media.SERIES)) host.openMovie(fm);
-                else if (kind == 4 || kind == 10) host.openSeries(fm);
-                else host.playChannel(cid == null ? Db.CAT_ALL : cid, fm.id);
-            });
-            if (kind == 1 || kind == 2) slot.card.setOnLongClickListener(v -> {
-                TitleMenu.channel(c, host, fm, Db.CAT_RECENT.equals(cid), this::reload, this::reload);
-                return true;
-            });
-            if (kind == 0) slot.card.setOnLongClickListener(v -> {
-                TitleMenu.continuing(c, host, fm, this::reload);
-                return true;
-            });
-            if (kind == 3 || kind == 4 || kind == 10) slot.card.setOnLongClickListener(v -> {
-                TitleMenu.list(c, host, fm, this::reload);
-                return true;
-            });
-            s.add(slot);
-        }
         // Filmes/séries: termina com a moldura "Ver todos", que abre a aba já na categoria.
-        if ((kind == 3 || kind == 4) && (key.equals("vod") || key.equals("ser") || key.startsWith("cat:"))) {
-            String what = kind == 4 ? "Ver todas as séries" : "Ver todos os filmes";
-            if (cid != null) what = (kind == 4 ? "Ver todas em " : "Ver todos em ") + title.replace("★ ", "");
-            Cards.Slot more = Cards.seeAll(c, what);
-            final String k = kind == 4 ? Db.SERIES : Db.VOD;
-            more.card.setOnClickListener(v -> host.openCatalog(k, cid));
-            s.add(more);
-        }
+        final boolean all = (kind == 3 || kind == 4) && (key.equals("vod") || key.equals("ser") || key.startsWith("cat:"));
+        s.later(items.size() + (all ? 1 : 0), i -> {
+            if (i == items.size()) return seeAll(title, kind, cid);
+            Cards.Slot v = slot(items.get(i), kind, cid);
+            v.setTag(items.get(i).skey);
+            return v;
+        });
+        if (focusIndex >= 0) s.fill(Integer.MAX_VALUE); // o foco volta para o mesmo card
         // Mantém a ordem das fileiras (lista montada no reload).
         int pos = 1;
         for (String k : order) {
@@ -540,6 +493,70 @@ public final class HomeScreen implements Screen {
         }
     }
 
+    /** Um card da fileira, com o que o OK e o segurar fazem. */
+    private Cards.Slot slot(Media m, int kind, String cid) {
+        Cards.Slot slot;
+        if (kind == 5) {
+            slot = Cards.action(c, "Adicionar categoria", "Fixe uma categoria no Início", false);
+            slot.card.setOnClickListener(v -> host.openPopup(new CategoryPicker(c, host)));
+            return slot;
+        }
+        if (kind == 6 || kind == 7) {
+            slot = Cards.action(c, kind == 6 ? "Adicionar séries" : "Adicionar filmes", "Use + Minha Lista na página do título", false);
+            slot.card.setOnClickListener(v -> host.openTab(kind == 6 ? NavBar.SERIES : NavBar.MOVIES));
+            return slot;
+        }
+        if (kind == 9) {
+            slot = Cards.action(c, "Ligar recomendações", "Adicione a chave do TMDB em Ajustes › Servidor › Capas", true);
+            slot.card.setOnClickListener(v -> host.openTab(NavBar.SETTINGS));
+            return slot;
+        }
+        if (kind == 8) {
+            slot = Cards.wide(c, m);
+            // Lê a novidade na hora do clique: ela pode ter mudado sem o card mudar.
+            slot.card.setOnClickListener(v -> {
+                com.lumen.play.data.NewEps.Row r = newsRows.get(m.skey);
+                if (r != null) host.openSeries(r.series);
+            });
+            slot.card.setOnLongClickListener(v -> {
+                com.lumen.play.data.NewEps.Row r = newsRows.get(m.skey);
+                if (r != null) newsMenu(r);
+                return true;
+            });
+            return slot;
+        }
+        if (kind == 0) slot = Cards.wide(c, m);
+        else if (kind == 1 || kind == 2) slot = Cards.channel(c, m);
+        else slot = Cards.poster(c, m);
+        slot.card.setOnClickListener(v -> {
+            if (kind == 0) CastScreen.open(c, host, m);
+            else if (kind == 3 || (kind == 10 && m.kind != Media.SERIES)) host.openMovie(m);
+            else if (kind == 4 || kind == 10) host.openSeries(m);
+            else host.playChannel(cid == null ? Db.CAT_ALL : cid, m.id);
+        });
+        if (kind == 1 || kind == 2) slot.card.setOnLongClickListener(v -> {
+            TitleMenu.channel(c, host, m, Db.CAT_RECENT.equals(cid), this::reload, this::reload);
+            return true;
+        });
+        if (kind == 0) slot.card.setOnLongClickListener(v -> {
+            TitleMenu.continuing(c, host, m, this::reload);
+            return true;
+        });
+        if (kind == 3 || kind == 4 || kind == 10) slot.card.setOnLongClickListener(v -> {
+            TitleMenu.list(c, host, m, this::reload);
+            return true;
+        });
+        return slot;
+    }
+
+    private Cards.Slot seeAll(String title, int kind, String cid) {
+        String what = kind == 4 ? "Ver todas as séries" : "Ver todos os filmes";
+        if (cid != null) what = (kind == 4 ? "Ver todas em " : "Ver todos em ") + title.replace("★ ", "");
+        Cards.Slot more = Cards.seeAll(c, what);
+        more.card.setOnClickListener(v -> host.openCatalog(kind == 4 ? Db.SERIES : Db.VOD, cid));
+        return more;
+    }
+
     /** Segurar OK num card de Novos Episódios. */
     private void newsMenu(com.lumen.play.data.NewEps.Row r) {
         int n = r.skeys.size();
@@ -551,7 +568,7 @@ public final class HomeScreen implements Screen {
                         Db.get(c).setSeen(r.skeys, true);
                         Bg.ui(() -> {
                             host.hint("Marcado como assistido");
-                            host.refreshAll();
+                            host.refreshLists();
                         });
                     })
                 }));
@@ -623,6 +640,18 @@ public final class HomeScreen implements Screen {
         target.setBackground(null);
     }
 
+    /** As fileiras da pessoa anterior somem na hora; voltam já com as da nova. */
+    @Override
+    public void onUserChanged() {
+        if (!Store.configured(c)) return;
+        content.animate().cancel();
+        content.setAlpha(0f);
+        reload();
+    }
+
+    /** Só o que mudou é refeito: as fileiras com o mesmo conteúdo ficam como estão. */
+    @Override public void onListsChanged() { reload(); }
+
     @Override
     public void onCatalogChanged() {
         if (!Store.configured(c)) return;
@@ -680,6 +709,8 @@ public final class HomeScreen implements Screen {
             if (real) loadHeroArt(m, backs[front]);
         } else {
             int back = 1 - front;
+            final android.widget.ImageView gone = backs[front];
+            backs[back].setVisibility(View.VISIBLE);
             backs[back].setBackground(art);
             backs[back].setImageDrawable(null);
             if (real) loadHeroArt(m, backs[back]);
@@ -687,7 +718,13 @@ public final class HomeScreen implements Screen {
             backs[back].setScaleX(1.04f);
             backs[back].setScaleY(1.04f);
             backs[back].bringToFront();
-            backs[back].animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(700).setInterpolator(Theme.OUT).start();
+            backs[back].animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(700).setInterpolator(Theme.OUT)
+                    .withEndAction(() -> {
+                        // Coberta por inteiro: a TV para de desenhar a anterior, que era outra tela cheia, e solta a imagem.
+                        if (backs[front] == gone) return;
+                        gone.setVisibility(View.INVISIBLE);
+                        gone.setImageDrawable(null);
+                    }).start();
             front = back;
             float dx = Theme.dp(18) * dir;
             info.animate().alpha(0f).translationX(-dx).setDuration(160).setInterpolator(Theme.OUT).withEndAction(() -> {
@@ -801,6 +838,7 @@ public final class HomeScreen implements Screen {
             while (section != null && section.getParent() != content) section = (View) section.getParent();
             if (section == null) return;
             int target = content.indexOfChild(section) == 0 ? 0 : Math.max(0, section.getTop() - Theme.dp(34));
+            rows.going(target);
             if (target == getScrollY()) return;
             if (anim != null) anim.cancel();
             anim = ObjectAnimator.ofInt(this, "scrollY", getScrollY(), target);
@@ -813,6 +851,7 @@ public final class HomeScreen implements Screen {
         protected void onScrollChanged(int l, int t, int ol, int ot) {
             super.onScrollChanged(l, t, ol, ot);
             onScroll(t);
+            rows.scrolled(t);
         }
     }
 

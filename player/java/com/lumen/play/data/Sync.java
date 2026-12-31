@@ -109,7 +109,7 @@ public final class Sync {
         try {
             return Epg.download(c, p) > 0;
         } catch (Exception e) {
-            Store.setLastEpg(c, System.currentTimeMillis() - 6L * 3600_000); // tenta de novo em ~2 h
+            Store.setLastEpg(c, System.currentTimeMillis() - com.lumen.play.util.Nightly.OLD_MS + 2L * 3600_000); // tenta de novo em ~2 h
             return false;
         }
     }

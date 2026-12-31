@@ -5,7 +5,7 @@ import { Leaving } from './lib/leave.jsx';
 import WebPlayer from './components/WebPlayer.jsx';
 import ArtPicker from './components/ArtPicker.jsx';
 import { CastControl, CastPicker } from './components/Cast.jsx';
-import { castNow, castTo, initCast, openCastHub, openCastPicker, setCompatOffer, useCast } from './lib/cast.js';
+import { castNow, castTo, initCast, openCastHub, openCastPicker, setCastFinder, setCompatOffer, useCast } from './lib/cast.js';
 import { epName, nextEpisodeOf, playEpisode, seasonsOf } from './lib/actions.js';
 import { peekInfo } from './lib/infocache.js';
 import { dismissNext, keepDur } from './lib/continue.js';
@@ -14,6 +14,7 @@ import { artOf, followVersion, keysOf, oneCont, ratingOf } from './lib/versions.
 import { indexCatalog, loadCatalog, cachedCatalog } from './lib/catalog.js';
 import { NativePlayer, VlcPlayer, isNativeIOS, isNativeAndroid, unsupportedOnIOS } from './lib/player.js';
 import * as S from './lib/store.js';
+import { personStore } from './lib/who.js';
 import { catMaxAge } from './lib/store.js';
 import { idbClear } from './lib/idb.js';
 import { isAdultCat, isAdultTitle, makeApi } from './lib/xtream.js';
@@ -51,8 +52,11 @@ export default function App() {
   const [account, setAccountState] = useState(S.getAccount);
   const [people, setPeopleState] = useState(S.getPeople);
   const [prefs, setPrefsState] = useState(S.getPrefs);
-  const [personId, setPersonId] = useState('');
-  const [pdata, setPdata] = useState(null);
+  // Pessoa e dados dela andam juntos (lib/who.js): trocar de pessoa nunca mistura uma com a outra.
+  const [who, setWho] = useState({ id: '', data: null });
+  const [persons] = useState(() => personStore(S, setWho));
+  const personId = who.id;
+  const pdata = who.data;
   const pdataRef = useRef(pdata);
   pdataRef.current = pdata;
   const castSt = useCast();
@@ -101,7 +105,28 @@ export default function App() {
     if (api) initDownloads(api);
   }, [api]);
   useEffect(() => {
-    initCast((meta, r) => saveRef.current && saveRef.current(meta, r));
+    // O ponto é de quem mandou para a TV, mesmo que outra pessoa esteja na tela agora.
+    initCast(
+      (meta, r, id) => saveRef.current && saveRef.current(meta, r, id),
+      () => S.getPeople().find((p) => p.id === persons.now().id) || null,
+    );
+  }, []);
+
+  // Título que a TV está passando → item do catálogo (com a capa escolhida pela pessoa).
+  useEffect(() => {
+    setCastFinder((st) => {
+      const c = catRef.current;
+      const d = pdataRef.current;
+      if (!c || !st || !st.id) return null;
+      const h = st.kind === 'episode' && d && d.history['ep:' + st.id];
+      const it =
+        st.kind === 'episode'
+          ? (h && h.series && c.byKey.get('series:' + h.series)) || [...c.byKey.values()].find((x) => x.type === 'series' && x.name === st.title)
+          : c.byKey.get((st.kind === 'live' ? 'live:' : 'movie:') + st.id);
+      if (!it) return null;
+      const a = d && d.art && st.kind !== 'live' ? artOf(d, it) : null;
+      return { id: it.id, img: it.img || it.logo || '', poster: (a && a.manual && a.img) || '', wide: (a && a.manual && a.wide) || it.backdrop || '' };
+    });
   }, []);
 
   // Vídeo que não vai por transmissão (MKV/AVI): oferece baixar em MP4 (convertido no iPad) ou ver aqui.
@@ -216,20 +241,16 @@ export default function App() {
   }, [api, refresh]);
 
   const choosePerson = (id) => {
-    setPersonId(id);
-    setPdata(S.getPersonData(id));
+    persons.pick(id);
+    setUpNext(null);
     setPrefs({ ...prefs, lastPerson: id });
     setTab('Início');
   };
 
-  /** Altera os dados da pessoa atual (Minha Lista, histórico, joinhas, favoritos) e salva. */
+  /** Altera os dados da pessoa (Minha Lista, histórico, joinhas, favoritos) e salva: a desta tela, ou a de id. */
   const update = useCallback(
-    (fn) => {
-      setPdata((cur) => {
-        const next = fn(structuredClone(cur));
-        S.setPersonData(personId, next);
-        return next;
-      });
+    (fn, id = personId) => {
+      persons.write(id, fn);
       lanSoon.current && lanSoon.current();
     },
     [personId],
@@ -249,16 +270,9 @@ export default function App() {
             S.setPeople(next);
             return next;
           }),
-        read: (id) => (id === personId && pdataRef.current ? pdataRef.current : S.getPersonData(id)),
-        write: (id, fn) => {
-          if (id === personId) {
-            setPdata((cur) => {
-              const next = fn(cur || S.getPersonData(id));
-              S.setPersonData(id, next);
-              return next;
-            });
-          } else S.setPersonData(id, fn(S.getPersonData(id)));
-        },
+        read: persons.read,
+        // Pessoa excluída no meio da sincronização não volta.
+        write: (id, fn) => S.getPeople().some((p) => p.id === id) && persons.write(id, fn),
       }
     : null;
   const lanSync = useCallback((manual = false) => syncNow(lanHost.current, { manual }), []);
@@ -335,6 +349,7 @@ export default function App() {
         const a = await findArt(api, k, it.name, prefsRef.current.tmdbKey || '', { order: prefsRef.current.artOrder, always: prefsRef.current.artAlways !== false });
         if (!alive) return;
         update((d) => {
+          if (d.art[k] && d.art[k].manual) return d; // chegou uma escolhida à mão (sincronização) no meio da busca
           d.art = { ...d.art, [k]: { img: a.img || '', wide: a.wide || '', at: Date.now() } };
           return d;
         });
@@ -480,7 +495,7 @@ export default function App() {
   };
 
   const saveProgress = useCallback(
-    (meta, r) => {
+    (meta, r, id) => {
       if (!meta || !r) return;
       const pos = Number(r.position) || 0;
       if (pos < 5) return;
@@ -510,7 +525,7 @@ export default function App() {
           };
         }
         return d;
-      });
+      }, id);
     },
     [update],
   );
@@ -1019,11 +1034,12 @@ export default function App() {
     refresh,
     loading,
     open: (item) => setDetail(item),
+    byKey: (key) => (key && cat ? cat.byKey.get(key) : null) || null,
     logout: () => {
       setAccount(null);
-      setPersonId('');
+      persons.pick('');
     },
-    switchPerson: () => setPersonId(''),
+    switchPerson: () => persons.pick(''),
     /** Limpar cache: catálogo, fichas, durações e capas automáticas. Minha Lista, histórico e capas escolhidas à mão ficam. */
     clearCache: async () => {
       try {
@@ -1052,8 +1068,7 @@ export default function App() {
         onCreate={(name) => {
           const p = S.newPerson(people, name);
           setPeople([...people, p]);
-          setPersonId(p.id);
-          setPdata(S.getPersonData(p.id));
+          persons.pick(p.id);
           setPrefs({ ...prefs, lastPerson: p.id });
           setTab('Início');
         }}
@@ -1108,21 +1123,21 @@ export default function App() {
         onHold={() => {
           setSwitcher(false);
           setDetail(null);
-          setPersonId('');
+          persons.pick('');
         }}
         onSwipe={(dir) => {
           const i = people.findIndex((p) => p.id === personId);
           if (people.length < 2 || i < 0) return;
           const next = people[(i + dir + people.length) % people.length];
-          setPersonId(next.id);
-          setPdata(S.getPersonData(next.id));
+          persons.pick(next.id);
+          setUpNext(null);
           setPrefs({ ...prefs, lastPerson: next.id });
           setDetail(null);
           say(next.name);
         }}
         cast={{ on: castSt.target ? castSt.target.name : '', onClick: openCastHub }} />
       <CastPicker ctx={ctx} />
-      <CastControl />
+      <CastControl ctx={ctx} />
       {artFor && (
         <ArtPicker
           item={artFor}
@@ -1141,7 +1156,10 @@ export default function App() {
           onReset={() => {
             update((d) => {
               const art = { ...d.art };
-              for (const x of keysOf(artFor)) delete art[x];
+              for (const x of keysOf(artFor)) {
+                delete art[x];
+                markDel(d, 'art', x); // desfaz também na TV e nos outros aparelhos
+              }
               d.art = art;
               return d;
             });

@@ -80,10 +80,10 @@ export const catsOf = (it) => (it.versions ? [...new Set(it.versions.map((v) => 
 export const histOf = (pdata, it) =>
   keysOf(it).map((k) => pdata.history[k]).filter(Boolean).sort((a, b) => (b.at || 0) - (a.at || 0))[0];
 export const ratingOf = (pdata, it) => pdata.ratings[keysOf(it).find((k) => pdata.ratings[k])] || 0;
-/** Capa trocada, de qualquer versão; a escolhida à mão vale mais. */
+/** Capa trocada, de qualquer versão; a escolhida à mão vale mais (a mais nova). */
 export function artOf(pdata, it) {
   const all = keysOf(it).map((k) => pdata.art[k]).filter(Boolean);
-  return all.find((a) => a.manual) || all.find((a) => a.img || a.wide) || all[0];
+  return all.filter((a) => a.manual).sort((a, b) => (b.at || 0) - (a.at || 0))[0] || all.find((a) => a.img || a.wide) || all[0];
 }
 
 /** Versão que a página abre: a vista por último; sem histórico, a do item. */

@@ -25,14 +25,17 @@ import java.util.regex.Pattern;
 public final class Versions {
     private Versions() {}
 
+    /** Aumentar quando as regras dos nomes mudarem: o catálogo já baixado é refeito na próxima abertura. */
+    static final int RULES = 2;
+
     private static final String DUB = "Dublado", LEG = "Legendado", CINE = "Cinema", NAC = "Nacional", DUAL = "Dual áudio";
     /** Claras: podem sair soltas no fim do nome. */
     private static final Map<String, String> CLEAR = new HashMap<>();
     /** Também são palavras comuns: só entre colchetes/parênteses, ou logo depois de uma clara ("Duna 4K Cinema"). */
     private static final Map<String, String> LOOSE = new HashMap<>();
-    /** Letra sozinha só entre colchetes ou parênteses. */
+    /** Só entre colchetes ou parênteses: letra sozinha e avisos do servidor ("Duna (Lançamento)", "Duna [Hybrid]"). */
     private static final Map<String, String> LETTER = new HashMap<>();
-    private static final List<String> ORDER = Arrays.asList(DUB, NAC, DUAL, LEG, CINE, "4K", "HDR", "Full HD", "HD", "SD");
+    private static final List<String> ORDER = Arrays.asList(DUB, NAC, DUAL, LEG, CINE, "4K", "HDR", "Hybrid", "Full HD", "HD", "SD");
 
     static {
         String[] c = {"4k", "4K", "uhd", "4K", "2160p", "4K", "fhd", "Full HD", "fullhd", "Full HD", "1080p", "Full HD", "720p", "HD",
@@ -43,6 +46,8 @@ public final class Versions {
         for (int i = 0; i < l.length; i += 2) LOOSE.put(l[i], l[i + 1]);
         LETTER.put("l", LEG);
         LETTER.put("d", DUB);
+        for (String w : new String[] {"lançamento", "lancamento", "lançamentos", "lancamentos"}) LETTER.put(w, "");
+        LETTER.put("hybrid", "Hybrid");
     }
 
     private static final Pattern BRACKETS = Pattern.compile("\\[([^\\]\\[]*)\\]|\\(([^()]*)\\)"),
@@ -203,10 +208,10 @@ public final class Versions {
         return ((r.n.tags.contains(CINE) ? 10 : 0) + (sub ? 2 - a : a)) * 100 + r.n.tags.size();
     }
 
-    /** Limpa os nomes e marca as versões de um tipo (vod ou series). Dentro da transação de quem chama. */
-    static void apply(SQLiteDatabase db, String kind) {
+    /** Limpa os nomes e marca as versões de um tipo (vod ou series) na tabela dada. Só a gravação segura o banco. */
+    static void apply(SQLiteDatabase db, String table, String kind) {
         List<Row> rows = new ArrayList<>();
-        try (Cursor c = db.rawQuery("SELECT _id, COALESCE(raw, name), logo, added, skey FROM item WHERE kind=? ORDER BY _id", new String[] {kind})) {
+        try (Cursor c = db.rawQuery("SELECT _id, COALESCE(raw, name), logo, added, skey FROM " + table + " WHERE kind=? ORDER BY _id", new String[] {kind})) {
             while (c.moveToNext()) {
                 Row r = new Row();
                 r.id = c.getLong(0);
@@ -217,9 +222,11 @@ public final class Versions {
                 rows.add(r);
             }
         }
-        db.execSQL("UPDATE item SET raw=name WHERE kind=? AND raw IS NULL", new Object[] {kind});
-        try (SQLiteStatement up = db.compileStatement("UPDATE item SET name=?, norm=?, label=?, grp=?, multi=?, rnk=?, rnkl=?, added=? WHERE _id=?")) {
-            for (List<Row> g : group(rows)) {
+        List<List<Row>> groups = group(rows);
+        db.beginTransaction();
+        try (SQLiteStatement up = db.compileStatement("UPDATE " + table + " SET name=?, norm=?, label=?, grp=?, multi=?, rnk=?, rnkl=?, added=? WHERE _id=?")) {
+            db.execSQL("UPDATE " + table + " SET raw=name WHERE kind=? AND raw IS NULL", new Object[] {kind});
+            for (List<Row> g : groups) {
                 boolean multi = g.size() > 1;
                 if (!multi && g.get(0).n.title.equals(g.get(0).n.raw)) continue; // a maioria: nada a mudar
                 Collections.sort(g, (a, b) -> Integer.compare(rank(a, false), rank(b, false)));
@@ -248,6 +255,9 @@ public final class Versions {
                     up.executeUpdateDelete();
                 }
             }
+            db.setTransactionSuccessful();
+        } finally {
+            db.endTransaction();
         }
     }
 

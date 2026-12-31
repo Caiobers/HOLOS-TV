@@ -62,10 +62,62 @@ public final class Users {
         return new ArrayList<>(Arrays.asList(sp(c).getString("ids", "u1").split(",")));
     }
 
-    public static String active(Context c) { return sp(c).getString("active", "u1"); }
+    /** Pessoa fixada na thread: um trabalho em segundo plano é inteiro de quem o começou, mesmo que troquem de pessoa no meio. */
+    private static final ThreadLocal<String> PINNED = new ThreadLocal<>();
+    private static volatile String now;
+
+    /** Quem está assistindo; dentro de um trabalho de {@link com.lumen.play.util.Bg}, quem estava quando ele foi pedido. */
+    public static String active(Context c) {
+        String p = PINNED.get();
+        return p != null ? p : onScreen(c);
+    }
+
+    /** Quem está na tela agora, também dentro de um trabalho em segundo plano. */
+    public static String onScreen(Context c) { return now = sp(c).getString("active", "u1"); }
+
+    /** O mesmo trabalho, fixado em quem o pede agora. */
+    public static Runnable pin(Runnable r) {
+        String p = PINNED.get();
+        return as(p != null ? p : now, r);
+    }
+
+    /** O trabalho em nome da pessoa id (null = quem estiver ativa na hora). */
+    public static Runnable as(String id, Runnable r) {
+        return () -> {
+            String old = PINNED.get();
+            PINNED.set(id);
+            try {
+                r.run();
+            } finally {
+                if (old == null) PINNED.remove();
+                else PINNED.set(old);
+            }
+        };
+    }
+
+    /**
+     * De quem é o título que o celular mandou (person: {name, users: {id desta TV: pessoa}}). Vale o par escolhido em "Parear
+     * usuários"; sem ele, o nome. "" = ninguém daqui; null = o celular não disse (versão antiga).
+     */
+    public static String from(Context c, org.json.JSONObject person, String tvId) {
+        if (person == null) return null;
+        org.json.JSONObject users = person.optJSONObject("users");
+        if (users != null && users.has(tvId)) {
+            String id = users.optString(tvId);
+            return all(c).contains(id) ? id : "";
+        }
+        String n = plain(person.optString("name"));
+        for (String id : all(c)) if (plain(name(c, id)).equals(n)) return id;
+        return "";
+    }
+
+    private static String plain(String s) {
+        return java.text.Normalizer.normalize(s, java.text.Normalizer.Form.NFD).replaceAll("\\p{M}", "").trim().toLowerCase(java.util.Locale.ROOT);
+    }
 
     public static void setActive(Context c, String id) {
         sp(c).edit().putString("active", id).commit();
+        now = id;
         com.lumen.play.util.ContinueProvider.changed(c);
     }
 
@@ -127,8 +179,9 @@ public final class Users {
         if (ids.size() <= 1 || !ids.remove(id)) return;
         SharedPreferences.Editor e = sp(c).edit().putString("ids", join(ids)).remove("name_" + id).remove("color_" + id).remove("photo_at_" + id);
         photoFile(c, id).delete();
-        if (id.equals(active(c))) e.putString("active", ids.get(0));
+        if (id.equals(onScreen(c))) e.putString("active", ids.get(0));
         e.commit();
+        onScreen(c);
         Db.get(c).clearUser(id);
     }
 

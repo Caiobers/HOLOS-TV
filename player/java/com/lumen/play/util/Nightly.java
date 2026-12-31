@@ -20,12 +20,15 @@ import java.util.Calendar;
 /**
  * Atualiza a lista sozinho de madrugada (por volta das 4h): um alarme diário acorda o {@link Receiver}, que pede ao
  * sistema um {@link Job} com rede; o job baixa catálogo e guia em segundo plano, sem abrir nada na tela.
- * Também renova as capas da Minha Lista. Se a TV estiver desligada da tomada nessa hora, o app já atualiza ao abrir quando a lista está velha.
+ * Também renova as capas da Minha Lista. Se a TV estiver desligada da tomada nessa hora, a lista velha se atualiza quando
+ * a TV ficar parada: em descanso (o segundo job) ou com o app aberto sem ninguém mexer (MainActivity).
  */
 public final class Nightly {
     private Nightly() {}
 
-    private static final int JOB_ID = 4004;
+    private static final int JOB_ID = 4004, JOB_IDLE = 4005;
+    /** Passou disto, a atualização da madrugada falhou (ela sempre roda a menos de 25 h da anterior). */
+    public static final long OLD_MS = 26L * 3600_000;
 
     /** (Re)programa o alarme diário, ou cancela se a opção estiver desligada. */
     public static void schedule(Context c) {
@@ -41,6 +44,11 @@ public final class Nightly {
         at.set(Calendar.SECOND, 0);
         if (at.getTimeInMillis() <= System.currentTimeMillis() + 60_000) at.add(Calendar.DAY_OF_YEAR, 1);
         am.setInexactRepeating(AlarmManager.RTC_WAKEUP, at.getTimeInMillis(), AlarmManager.INTERVAL_DAY, pi);
+        JobScheduler js = (JobScheduler) c.getSystemService(Context.JOB_SCHEDULER_SERVICE);
+        if (js != null) js.schedule(new JobInfo.Builder(JOB_IDLE, new ComponentName(c, Job.class))
+                .setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY)
+                .setRequiresDeviceIdle(true)
+                .build());
     }
 
     /** Alarme das 4h e TV religada (BOOT_COMPLETED): agenda o job ou reprograma o alarme. */
@@ -70,6 +78,7 @@ public final class Nightly {
         @Override
         public boolean onStartJob(JobParameters params) {
             final Context c = getApplicationContext();
+            if (params.getJobId() == JOB_IDLE && (!Store.configured(c) || System.currentTimeMillis() - Store.lastSync(c) < OLD_MS)) return false;
             worker = new Thread(() -> {
                 boolean retry = false;
                 try {

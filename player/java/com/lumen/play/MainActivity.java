@@ -36,8 +36,6 @@ import com.lumen.play.util.WatchNext;
 
 /** Casca do app: fundo ambiente, barra de abas flutuante, a tela da aba atual e a sincronização da lista. */
 public final class MainActivity extends Activity implements Screen.Host, NavBar.Listener {
-    /** Atualiza o catálogo sozinho se a última sincronização tiver mais que isso. */
-    private static final long AUTO_SYNC_MS = 12L * 60 * 60 * 1000;
 
     private final Ambient ambient = new Ambient();
     private final Screen[] screens = new Screen[NavBar.TABS.length];
@@ -96,12 +94,17 @@ public final class MainActivity extends Activity implements Screen.Host, NavBar.
         show(first, false);
         root.post(() -> current.defaultFocus().requestFocus());
 
-        if (Store.configured(this) && (System.currentTimeMillis() - Store.lastSync(this) > AUTO_SYNC_MS
-                || Db.get(this).count(Db.LIVE) + Db.get(this).count(Db.VOD) == 0)) {
-            sync();
-        } else {
-            refreshGuide(false);
-        }
+        if (Store.configured(this)) Bg.run(() -> {
+            Db db = Db.get(this);
+            // Primeira vez (ou lista vazia): baixa já. Lista velha: espera a TV ficar parada (idleUpdate).
+            boolean none = db.count(Db.LIVE) + db.count(Db.VOD) == 0;
+            boolean noGuide = !none && !Store.epgUrl(this).isEmpty() && Store.lastEpg(this) == 0;
+            Bg.ui(() -> {
+                if (isFinishing()) return;
+                if (none) sync();
+                else if (noGuide) refreshGuide(true);
+            });
+        });
         // Lista baixada por uma versão antiga do app: junta as versões de cada título e redesenha.
         Bg.thread(() -> {
             if (Db.get(this).mergePending()) Bg.ui(this::refreshAll);
@@ -135,9 +138,22 @@ public final class MainActivity extends Activity implements Screen.Host, NavBar.
     public void closePopup() { closeOverlay(); }
 
     @Override
+    public void userChanged() {
+        refreshNavUser();
+        for (Screen s : screens) if (s != null) s.onUserChanged();
+        checkNewEpisodes();
+    }
+
+    @Override
     public void refreshAll() {
         refreshNavUser();
         for (Screen s : screens) if (s != null) s.onCatalogChanged();
+        checkNewEpisodes();
+    }
+
+    @Override
+    public void refreshLists() {
+        for (Screen s : screens) if (s != null) s.onListsChanged();
         checkNewEpisodes();
     }
 
@@ -166,9 +182,9 @@ public final class MainActivity extends Activity implements Screen.Host, NavBar.
         showOverlay(new WhoScreen(this, id -> {
             boolean changed = !id.equals(Users.active(this));
             Users.setActive(this, id);
-            refreshNavUser();
             closeOverlay();
-            if (changed) for (Screen s : screens) if (s != null) s.onCatalogChanged();
+            if (changed) userChanged();
+            else refreshNavUser();
             hint("Olá, " + Users.name(this, id) + "!");
         }));
         whoExits = exitOnBack;
@@ -201,7 +217,7 @@ public final class MainActivity extends Activity implements Screen.Host, NavBar.
         if (key == null) return;
         if (usr != null && Users.all(this).contains(usr) && !usr.equals(Users.active(this))) {
             Users.setActive(this, usr);
-            refreshAll();
+            userChanged();
         }
         closeOverlay();
         Bg.run(() -> {
@@ -347,16 +363,17 @@ public final class MainActivity extends Activity implements Screen.Host, NavBar.
                 else if (e instanceof java.net.SocketTimeoutException) err = "O servidor demorou demais para responder.";
             }
             final String fe = err;
+            Db db = Db.get(this);
+            final String total = err != null ? null : "Lista atualizada: " + db.count(Db.LIVE) + " canais, " + db.count(Db.VOD) + " filmes, "
+                    + db.count(Db.SERIES) + " séries.";
             Bg.ui(() -> {
                 syncing = false;
                 if (fe != null) {
                     progress("Não deu certo: " + fe);
                     hint(fe);
                 } else {
-                    Db db = Db.get(this);
                     progress("");
-                    hint("Lista atualizada: " + db.count(Db.LIVE) + " canais, " + db.count(Db.VOD) + " filmes, "
-                            + db.count(Db.SERIES) + " séries.");
+                    hint(total);
                 }
                 for (Screen s : screens) if (s != null) s.onCatalogChanged();
                 if (fe == null) {
@@ -366,6 +383,38 @@ public final class MainActivity extends Activity implements Screen.Host, NavBar.
             });
         });
     }
+
+    /** Última vez que alguém mexeu no controle (ou na tela) com o app aberto. */
+    private long touched = android.os.SystemClock.uptimeMillis();
+    private boolean resumed;
+
+    @Override
+    public void onUserInteraction() {
+        super.onUserInteraction();
+        touched = android.os.SystemClock.uptimeMillis();
+    }
+
+    /**
+     * Lista e guia se atualizam de madrugada. Se a TV estava fora da tomada, atualizam aqui, com o app aberto e o
+     * controle parado há um tempo, para não disputar com quem está navegando. Só uma lista muito velha não espera tanto.
+     */
+    private final Runnable idleUpdate = new Runnable() {
+        @Override
+        public void run() {
+            if (!resumed) return;
+            stage.postDelayed(this, 60_000);
+            long now = System.currentTimeMillis(), still = android.os.SystemClock.uptimeMillis() - touched;
+            long old = now - Store.lastSync(MainActivity.this);
+            if (!Store.configured(MainActivity.this) || still < (old > VERY_OLD_MS ? 30_000 : IDLE_MS)) return;
+            if (old > com.lumen.play.util.Nightly.OLD_MS) {
+                if (now - triedSync < 3600_000) return; // servidor fora: não insiste a cada minuto
+                triedSync = now;
+                sync();
+            } else refreshGuide(false);
+        }
+    };
+    private static final long IDLE_MS = 5 * 60_000, VERY_OLD_MS = 4 * 86_400_000L;
+    private static long triedSync;
 
     private static boolean guideLoading;
 
@@ -462,7 +511,7 @@ public final class MainActivity extends Activity implements Screen.Host, NavBar.
                 long s = pos / 1000;
                 String at = s >= 3600 ? String.format(java.util.Locale.US, "%d:%02d:%02d", s / 3600, (s % 3600) / 60, s % 60)
                         : String.format(java.util.Locale.US, "%d:%02d", s / 60, s % 60);
-                showOverlay(new com.lumen.play.screens.OptionsScreen(this, this, m.title, "Assistir na TV " + com.lumen.play.util.CastClient.current.name,
+                showOverlay(new com.lumen.play.screens.OptionsScreen(this, this, m.title, com.lumen.play.util.CastClient.current.where(),
                         new String[] {"Retomar de " + at, "Assistir do começo"},
                         new Runnable[] {
                             () -> showOverlay(new com.lumen.play.screens.CastScreen(this, this, m, pos), true),
@@ -477,11 +526,13 @@ public final class MainActivity extends Activity implements Screen.Host, NavBar.
 
     @Override
     public void openMovie(Media m) {
+        if (overlay instanceof MovieScreen && ((MovieScreen) overlay).shows(m)) return; // o controle da TV foi aberto desta página
         showOverlay(new MovieScreen(this, this, m));
     }
 
     @Override
     public void openSeries(Media m) {
+        if (overlay instanceof SeriesScreen && ((SeriesScreen) overlay).shows(m)) return;
         showOverlay(new SeriesScreen(this, this, m));
     }
 
@@ -510,13 +561,13 @@ public final class MainActivity extends Activity implements Screen.Host, NavBar.
         @Override public void onPaired(String deviceName) {
             closePair();
             hint(deviceName + " pareado. Listas e histórico vão ficar iguais nos dois.");
-            refreshAll();
+            refreshLists();
         }
 
         @Override public void onSynced(String deviceName, int changes) {
             if (current instanceof SettingsScreen) ((SettingsScreen) current).lanSynced();
             if (changes <= 0) return;
-            refreshAll();
+            refreshLists();
             hint("Sincronizado com " + deviceName);
         }
     };
@@ -902,10 +953,14 @@ public final class MainActivity extends Activity implements Screen.Host, NavBar.
         com.lumen.play.util.LanSync.setUi(lanUi);
         if (lanChanged) {
             lanChanged = false;
-            refreshAll();
+            refreshLists();
         }
         if (current != null) current.onShow();
         if (overlay != null) overlay.onShow();
+        resumed = true;
+        touched = android.os.SystemClock.uptimeMillis();
+        stage.removeCallbacks(idleUpdate);
+        stage.postDelayed(idleUpdate, 30_000);
         stage.postDelayed(this::checkExpiry, 2500);
         stage.removeCallbacks(newEpsLater);
         stage.postDelayed(newEpsLater, 4000);
@@ -959,6 +1014,8 @@ public final class MainActivity extends Activity implements Screen.Host, NavBar.
     @Override
     protected void onPause() {
         super.onPause();
+        resumed = false;
+        stage.removeCallbacks(idleUpdate);
         com.lumen.play.util.CastServer.onVisible(false);
         com.lumen.play.util.EpDur.setVisible(this, false);
         stage.removeCallbacks(epTimesLater);

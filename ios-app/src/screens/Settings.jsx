@@ -387,7 +387,8 @@ function ArtRefresh({ ctx }) {
       if (a.img || a.wide) art[k] = { ...a, at: Date.now() };
     }
     ctx.update((d) => {
-      d.art = { ...d.art, ...art };
+      const chosen = Object.fromEntries(Object.entries(d.art || {}).filter(([, a]) => a && a.manual));
+      d.art = { ...d.art, ...art, ...chosen };
       return d;
     });
     setBusy('');

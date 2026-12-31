@@ -23,6 +23,10 @@
     </queries>
     <!-- Reprograma a atualização da madrugada quando a TV liga. -->
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <!-- Celular como controle da TV: mantém o cartão da tela bloqueada enquanto a TV toca (util/CastNotice). -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE" />
+    <uses-permission android:name="android.permission.CHANGE_NETWORK_STATE" />
     <!-- Publica o próprio Continuar Assistindo no Watch Next da TV. -->
     <uses-permission android:name="com.android.providers.tv.permission.WRITE_EPG_DATA" />
 
@@ -87,6 +91,11 @@
             android:name=".util.Nightly$Job"
             android:exported="false"
             android:permission="android.permission.BIND_JOB_SERVICE" />
+
+        <service
+            android:name=".util.CastNotice"
+            android:exported="false"
+            android:foregroundServiceType="connectedDevice" />
 
         <!-- Continuar Assistindo para a tela inicial (launcher Lumen). -->
         <provider
